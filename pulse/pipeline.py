@@ -197,9 +197,10 @@ def _gemini(prompt):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("no gemini key")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    # key goes in a header, never the URL: requests puts the full URL in its error messages, which end up in the logs
     r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                      params={"key": key}, timeout=60, json={
+                      headers={"x-goog-api-key": key}, timeout=60, json={
                           "contents": [{"parts": [{"text": prompt}]}],
                           "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
     r.raise_for_status()
@@ -233,14 +234,19 @@ def llm_json(con, prompt):
     row = con.execute("SELECT value FROM llm_cache WHERE key=?", (key,)).fetchone()
     if row:
         return json.loads(row["value"])
-    for fn in (_gemini, _groq):
+    # Groq is the main model (the prompt was tuned and benchmarked on it). Gemini is only a safety net, used when Groq has
+    # nothing left, and only if a key is set; it was NOT benchmarked on Tanglish. Better than the crude keyword rules.
+    fns = [_groq] + ([_gemini] if os.getenv("GEMINI_API_KEY") else [])
+    for n, fn in enumerate(fns):
+        last = n == len(fns) - 1
         for attempt in range(3):
             try:
                 out = json.loads(fn(prompt))
                 con.execute("INSERT OR REPLACE INTO llm_cache VALUES(?,?)", (key, json.dumps(out)))
                 return out
             except requests.HTTPError as e:
-                if e.response is not None and e.response.status_code == 429 and attempt < 2:
+                # rate limit or 'busy': wait and retry only when there is no other model to move on to
+                if e.response is not None and e.response.status_code in (429, 503) and attempt < 2 and last:
                     try: wait = float(e.response.headers.get("retry-after", 8))
                     except ValueError: wait = 8
                     time.sleep(min(wait + 1, 30)); continue   # free-tier rate limit: wait as told, retry twice
