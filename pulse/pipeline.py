@@ -48,8 +48,13 @@ MOBILITY_RE = re.compile(
     # more Tanglish that carries a report with no English word: bridge, collided, fell, tree, closed, way, street, not moving
     r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|"
     r"ambulance|breakdown|"
+    r"plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt|signel|waterloging|"
     # Tamil script: congestion, flood, rain, pothole, train, bus (பஸ்), vehicle, signal, water standing, stuck, closed
     r"நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|நிற்க|மூடப்பட்ட", re.I)
+
+# A post with no mobility keyword is still worth the LLM's time when it names a known Chennai place and reads like a complaint
+# ("Thousand lights la X neraya iruku enna pannurmaga"). The LLM then decides; sanitation and chatter are still rejected there.
+PLACE_CUE_RE = re.compile(r"neraya|romba|iruku|irukku|irukkudhu|problem|issue|worst|pathetic|mosam|please|plz|help|avoid|pannurm|pannuvanga|seyyala|fix", re.I)
 
 # ---------------------------------------------------------------- database
 def db():
@@ -141,8 +146,8 @@ class Gazetteer:
                                     "lat": float(r["lat"]), "lon": float(r["lon"]),
                                     "radius_m": int(r["radius_m"])})
 
-    def match(self, mention):
-        """Exact alias inside the mention first, then fuzzy match."""
+    def match(self, mention, fuzzy=True):
+        """Exact alias inside the mention first, then (unless fuzzy=False) fuzzy match."""
         m = mention.lower()
         best = None
         for p in self.places:
@@ -151,6 +156,8 @@ class Gazetteer:
                     best = (p, len(a))
         if best:
             return best[0]
+        if not fuzzy:
+            return None
         try:
             from rapidfuzz import fuzz
             # whole-word spans compared with ratio, not partial_ratio: partial_ratio matched Nanganallur to Sholinganallur
@@ -298,7 +305,7 @@ varala/varalai/varavae illa, la/le/ila = "in"), so read by sound. Judge what the
 Glossary - traffic: "semma traffic"/"jam"=heavy, "vandi nagara matengudhu"=vehicles not moving, "nikkudhu"=standing/stuck,
 "slow ah pogudhu"=moving slowly, "signal work aagala"=signal not working (congestion).
 Water: "thanni nikkudhu/thengi irukku/theengi irukku"=water standing, "vellam"=flood.
-Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
+Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "plot hole"/"pot hole"/"plothole"=a common misspelling of pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
 bad condition (road_damage), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
 through, "maram vizhundhuduchu"=a tree fell, "paalam"=bridge, "diversion la anuppuraanga"=being diverted.
 Accident: "mothiduchu/mothi"=collided, "vizhundhutaanga"=people fell, "adi pattuduchu"=got hurt, "ambulance vandhuruku"=ambulance came.
@@ -1034,7 +1041,7 @@ def process_batch(con, limit=10):
             inc_id, _ = fuse(con, p, ext, near["name"], p["lat"], p["lon"], 600)
             if inc_id:
                 mark_feed_only(con, inc_id)
-        elif MOBILITY_RE.search(p["text"] or ""):
+        elif MOBILITY_RE.search(p["text"] or "") or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
             llm_posts.append(p)
         else:
             reject(p, "No mobility keywords (prefilter)")

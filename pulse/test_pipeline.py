@@ -370,6 +370,13 @@ def demo():
     for t in ("Meenambakkam la vellam, vandi ellam nikkudhu", "தாம்பரத்தில் வெள்ளம், வாகனங்கள் நிற்கின்றன", "Adyar kuzhi romba mosam"):
         assert p.MOBILITY_RE.search(t), t                         # Tanglish / Tamil posts reach the LLM
     assert not p.MOBILITY_RE.search("meenapakam la sewage smell varudhu")   # sanitation is out of scope
+    # real posts misspell and split words: "plot hole" for pothole, "trafic", "acident"
+    for t in ("Thousand lights la plot hole neraya iruku enna pannurmaga parunga", "Egmore trafic jam", "Velachery la acident aayiduchu"):
+        assert p.MOBILITY_RE.search(t), t
+    # a complaint that names a known Chennai place but has no keyword still reaches the LLM; chatter without a place does not
+    assert p.PLACE_CUE_RE.search("Guindy la romba worst irukku") and p.GAZ.match("Guindy la romba worst irukku", fuzzy=False)
+    assert not p.GAZ.match("good morning everyone, nice weather", fuzzy=False)
+    assert p.GAZ.match("thousand lights la plot hole", fuzzy=False)["name"] == "Thousand Lights"
     print("ok")
 
 if __name__ == "__main__":
