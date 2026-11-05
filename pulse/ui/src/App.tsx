@@ -45,8 +45,8 @@ const go = (path: string) => {
   window.location.hash = '#/' + path;
 };
 
-// The dashboard lists the 20 highest-priority incidents. The rest stay in the system and still count in analytics.
-const MAX_SHOWN = 20;
+// The dashboard lists the 16 highest-priority incidents. The rest stay in the system and still count in analytics.
+const MAX_SHOWN = 16;
 
 function Dashboard() {
   const live = useLive();
