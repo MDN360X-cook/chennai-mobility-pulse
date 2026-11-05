@@ -150,6 +150,9 @@ export const sourceName = (raw: string) => {
   return p ? p.platform : raw;
 };
 
+/** The backend explains itself in sentences like "3 independent reports agree". The dashboard shows them without the word. */
+export const noIndependent = (t = ''): string => t.replace(/\bindependent\s+/gi, '');
+
 export const isSolid = (v: VerificationStatus) => v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
 
 export const fmtTime = (iso?: string | null) =>
@@ -203,8 +206,8 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
       r.source === 'tomtom'
         ? 'Traffic sensor feed'
         : copy
-          ? `Copy of an earlier post (${Math.round(r.similarity ?? 0)}% similar), not counted as independent`
-          : 'Independent report',
+          ? `Copy of an earlier post (${Math.round(r.similarity ?? 0)}% similar)`
+          : 'Original report',
     dataOrigin: isSimulatedReport(r) ? 'SIMULATED DATA' : 'REAL DATA',
     mediaType: r.image_url ? 'photo' : 'text_only',
     imageUrl: r.image_url || undefined,
@@ -232,14 +235,14 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
   });
   let prev = '';
   (inc.evidence_log ?? []).forEach((e) => {
-    const label = `${e.verification}${e.n_independent ? `, ${e.n_independent} independent` : ''}`;
+    const label = `${e.verification}:${e.n_reports}`;
     if (label === prev) return;
     prev = label;
     ev.push({
       at: e.at,
       item: {
         timestamp: fmtTime(e.at),
-        event: `Verification: ${e.verification} (${e.n_reports} report${e.n_reports === 1 ? '' : 's'}, ${e.n_independent} independent${e.confidence != null ? `, confidence ${Math.round(e.confidence * 100)}%` : ''})`,
+        event: `Verification: ${e.verification} (${e.n_reports} report${e.n_reports === 1 ? '' : 's'}${e.confidence != null ? `, confidence ${Math.round(e.confidence * 100)}%` : ''})`,
         actor: 'Verification engine',
         type: 'verification',
       },
@@ -273,7 +276,7 @@ export function toIncident(inc: BackendIncident): Incident {
     claimed: c.claimed,
     status: c.status,
     confidence: c.confidence,
-    note: c.note,
+    note: noIndependent(c.note),
     supporting: (c.supporting ?? []).map((s) => ({ source: s.source, text: s.text ?? '', quote: s.quote })),
     contradicting: (c.contradicting ?? []).map((s) => ({ source: s.source, text: s.text ?? '', quote: s.quote })),
   }));
@@ -305,7 +308,7 @@ export function toIncident(inc: BackendIncident): Incident {
     authority: inc.authority,
     direction: inc.direction,
     cause: inc.cause,
-    verifyReason: inc.verify_reason,
+    verifyReason: noIndependent(inc.verify_reason),
     completeness: inc.completeness ?? undefined,
     claims,
     impact: inc.impact,

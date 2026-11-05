@@ -188,7 +188,6 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
                 <span className="text-xs text-[#5A6472] font-medium block">Reports</span>
                 <span className="text-2xl font-bold text-[#14181F] mt-1 block">{incident.relatedReportCount}</span>
-                <span className="text-[11px] text-[#5A6472]">{incident.independentCount} independent</span>
               </div>
             </div>
 
@@ -201,8 +200,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
               <p className="text-[#14181F]">{incident.verifyReason || 'Checking other sources…'}</p>
               <p className="text-xs text-[#5A6472]">
-                {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'};
-                {' '}{incident.independentCount} counted as independent. Copies and reposts are not counted as extra confirmation.
+                {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'}.
               </p>
             </div>
 

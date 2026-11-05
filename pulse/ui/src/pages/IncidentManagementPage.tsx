@@ -53,11 +53,11 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   };
 
   const exportCsv = () => {
-    const headers = ['ID', 'Title', 'Category', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'IndependentReports', 'Status', 'DataOrigin'];
+    const headers = ['ID', 'Title', 'Category', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = incidents.map((inc) => [
       inc.id, inc.title, inc.category, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
-      VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.independentCount, inc.statusLabel, inc.dataOrigin,
+      VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
     ].map(q).join(','));
     const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
@@ -142,14 +142,14 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
             <span className="text-xs text-[#C77700] font-medium block">Unverified</span>
             <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{unverified}</span>
           </div>
-          <span className="text-[10px] text-[#C77700] text-right font-medium">No independent<br />support yet</span>
+          <span className="text-[10px] text-[#C77700] text-right font-medium">No other source<br />yet</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
             <span className="text-xs text-[#0F8F47] font-medium block">Corroborated or confirmed</span>
             <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{solid}</span>
           </div>
-          <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by independent<br />sources</span>
+          <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by<br />other sources</span>
         </div>
       </div>
 

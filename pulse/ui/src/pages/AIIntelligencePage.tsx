@@ -41,7 +41,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
                 <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-sm ${VERIFICATION_STYLE[i.verificationStatus]}`}>{VERIFICATION_LABEL[i.verificationStatus]}</span>
               </div>
               <p className="text-xs text-[#5A6472] mt-1">
-                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} ({i.independentCount} independent) · last report {ago(i.lastSeenAt)}
+                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} · last report {ago(i.lastSeenAt)}
               </p>
               <p className="text-xs text-[#14181F] mt-1.5">{i.verifyReason}</p>
               {i.impact && i.impact.factors.length > 0 && (
@@ -58,7 +58,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
             <h2 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5 mb-2">
               Sudden increases
             </h2>
-            <p className="text-[11px] text-[#5A6472] mb-2">Three or more independent reports in 30 minutes, at least twice the usual rate.</p>
+            <p className="text-[11px] text-[#5A6472] mb-2">Three or more reports in 30 minutes, at least twice the usual rate.</p>
             {(insights?.emerging ?? []).length === 0 ? (
               <p className="text-sm text-[#5A6472]">None detected right now.</p>
             ) : (

@@ -91,7 +91,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 <h3 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5">
                   Incident volume over time
                 </h3>
-                <p className="text-xs text-[#5A6472]">Unique incidents compared with independent public reports (UTC days)</p>
+                <p className="text-xs text-[#5A6472]">Unique incidents compared with public reports (UTC days)</p>
               </div>
               <div className="flex items-center gap-3 text-xs text-[#5A6472]">
                 <span className="flex items-center gap-1.5">
@@ -232,7 +232,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             ))}
             {byStatus.length === 0 && <p className="text-xs text-[#5A6472]">No active incidents.</p>}
           </div>
-          <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Corroborated means independent sources support the claim. Reports from one author never reach that.</p>
+          <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Corroborated means other sources support the claim.</p>
         </div>
 
         <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
