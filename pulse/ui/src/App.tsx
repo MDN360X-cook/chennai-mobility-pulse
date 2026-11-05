@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { Sidebar, NavigationPage } from './components/layout/Sidebar';
-import { Header } from './components/layout/Header';
+import { Masthead } from './components/layout/Masthead';
+import { NavigationPage } from './components/layout/nav';
 import { OverviewPage } from './pages/OverviewPage';
 import { LiveIntelligenceMapPage } from './pages/LiveIntelligenceMapPage';
 import { IncidentManagementPage } from './pages/IncidentManagementPage';
@@ -125,32 +125,25 @@ function Dashboard() {
   const feedCount = live.incidents.filter((i) => i.feedOnly).length;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F3F5F8] text-[#14181F]">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-white text-[#14181F]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#FFC20E] focus:text-[#14181F] focus:px-3 focus:py-2">
         Skip to content
       </a>
-      <Sidebar
+      <Masthead
         currentPage={currentPage}
         onSelectPage={(p) => go(p)}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        incidents={live.incidents}
         incidentCount={incidents.length}
+        connection={live.connection}
+        lastUpdate={live.lastUpdate}
+        showFeed={showFeed}
+        onToggleFeed={() => setShowFeed((v) => !v)}
+        onlyYouTube={onlyYouTube}
+        onToggleYouTube={() => setOnlyYouTube((v) => !v)}
+        feedCount={feedCount}
+        onNavigateToIncident={openIncident}
+        onRefreshData={live.refresh}
       />
-
-      <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
-        <Header
-          currentPage={currentPage}
-          incidents={live.incidents}
-          connection={live.connection}
-          lastUpdate={live.lastUpdate}
-          showFeed={showFeed}
-          onToggleFeed={() => setShowFeed((v) => !v)}
-          onlyYouTube={onlyYouTube}
-          onToggleYouTube={() => setOnlyYouTube((v) => !v)}
-          feedCount={feedCount}
-          onNavigateToIncident={openIncident}
-          onRefreshData={live.refresh}
-        />
 
         {live.failed && (
           <div role="alert" className="no-print px-6 py-2 bg-[#D12B1F]/10 border-b border-[#D12B1F]/30 text-xs text-[#9b1c13] flex items-center justify-between gap-4">
@@ -170,7 +163,7 @@ function Dashboard() {
           </div>
         )}
 
-        <main id="main" className="flex-1 overflow-y-auto bg-[#F3F5F8]">
+        <main id="main" className="flex-1 min-h-0 overflow-y-auto bg-white">
           {currentPage === 'overview' && (
             <OverviewPage
               incidents={incidents}
@@ -218,8 +211,12 @@ function Dashboard() {
           {currentPage === 'ai' && <AIIntelligencePage incidents={incidents} onNavigateToIncident={openIncident} />}
           {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
+          {currentPage !== 'map' && currentPage !== 'heat3d' && (
+            <footer className="px-6 py-5 text-xs text-[#5A6472] border-t border-[#E3E8EE] mt-6">
+              Chennai Mobility Pulse is a prototype built from public posts. It is not an official system. Anything simulated is tagged.
+            </footer>
+          )}
         </main>
-      </div>
 
       {route.incident && selectedIncident && (
         <IncidentDetailDrawer incident={selectedIncident} onClose={closeIncident} onSelectRelatedIncident={openIncident} onChanged={live.refresh} />

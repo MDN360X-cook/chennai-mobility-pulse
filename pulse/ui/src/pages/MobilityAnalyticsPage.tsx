@@ -16,7 +16,7 @@ export const MobilityAnalyticsPage: React.FC<{ incidents: Incident[] }> = ({ inc
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DDE2E8]">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Analytics</h1>
+          <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight text-[#14181F]">Analytics</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">Counts from collected reports. Not measured traffic.</p>
         </div>
 

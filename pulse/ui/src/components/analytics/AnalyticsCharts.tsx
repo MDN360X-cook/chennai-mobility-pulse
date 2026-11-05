@@ -75,7 +75,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
 
   return (
     <div className="space-y-4">
-      <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center gap-2.5 text-xs text-[#5A6472]">
+      <div className="py-2.5 px-3.5 border-t-2 border-t-[#14181F] flex items-center gap-2.5 text-xs text-[#5A6472]">
         <span className="leading-snug">
           <strong className="text-[#14181F]">What these numbers are:</strong> counts of reports and incidents from the sources we collect, not measured traffic.
           Copied posts are merged, so many posts about one flooded subway count as one incident. TomTom-only incidents are excluded from history.
@@ -84,11 +84,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
       {error && <div className="p-3 bg-[#D12B1F]/10 border border-[#D12B1F]/30 rounded-sm text-xs text-[#D12B1F]">Could not load analytics: {error}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-        <div className="lg:col-span-7 p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="lg:col-span-7 p-4 border-t-2 border-t-[#14181F] flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
-                <h3 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5">
+                <h3 className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5">
                   Incident volume over time
                 </h3>
                 <p className="text-xs text-[#5A6472]">Unique incidents compared with independent public reports (UTC days)</p>
@@ -129,11 +129,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           </div>
         </div>
 
-        <div className="lg:col-span-5 p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="lg:col-span-5 p-4 border-t-2 border-t-[#14181F] flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
-                <h3 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5">
+                <h3 className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5">
                   Area comparison
                 </h3>
                 <p className="text-xs text-[#5A6472]">Localities with reported incidents</p>
@@ -183,9 +183,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+        <div className="p-4 border-t-2 border-t-[#14181F]">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+            <h3 className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5">
               Issue categories
             </h3>
             <span className="text-[11px] text-[#5A6472]">Active now</span>
@@ -213,9 +213,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           </div>
         </div>
 
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+        <div className="p-4 border-t-2 border-t-[#14181F]">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+            <h3 className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5">
               Verification mix
             </h3>
             <span className="text-[11px] text-[#5A6472]">Active now</span>
@@ -235,9 +235,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Corroborated means independent sources support the claim. Reports from one author never reach that.</p>
         </div>
 
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+        <div className="p-4 border-t-2 border-t-[#14181F]">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+            <h3 className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5">
               Language and tone of reports
             </h3>
             <span className="text-[11px] text-[#5A6472]">{people.length} reported</span>

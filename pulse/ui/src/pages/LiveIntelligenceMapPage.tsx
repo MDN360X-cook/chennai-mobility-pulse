@@ -89,7 +89,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
     (selectedVerification !== 'ALL' ? 1 : 0);
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E3E8EE]">
+    <div className="relative w-full h-full overflow-hidden bg-[#E3E8EE]">
       {/* 1. MAP VIEWPORT: Dominant Full-Screen Element */}
       <div className="absolute inset-0 z-0">
         <ChennaiLeafletMap

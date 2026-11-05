@@ -71,7 +71,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DDE2E8]">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Incidents</h1>
+          <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight text-[#14181F]">Incidents</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">
             Select a row to see the evidence and record a decision.
           </p>
@@ -96,7 +96,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
       </div>
 
       {showReport && (
-        <form onSubmit={submitReport} className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
+        <form onSubmit={submitReport} className="p-3.5 border-t-2 border-t-[#14181F] space-y-2">
           <label className="text-xs font-semibold text-[#14181F] block">
             Type a report as a citizen would (English, Tamil or Tanglish)
           </label>
@@ -123,28 +123,28 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
+        <div className="py-2.5 px-3.5 border-t-2 border-t-[#14181F] flex items-center justify-between">
           <div>
             <span className="text-xs text-[#5A6472] font-medium block">Incidents shown</span>
             <span className="text-xl lg:text-2xl font-bold text-[#14181F] mt-0.5 block">{total}</span>
           </div>
           <span className="text-[10px] text-[#5A6472] text-right">Duplicate posts<br />merged into one</span>
         </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
+        <div className="py-2.5 px-3.5 border-t-2 border-t-[#14181F] flex items-center justify-between">
           <div>
             <span className="text-xs text-[#D12B1F] font-medium block">Critical</span>
             <span className="text-xl lg:text-2xl font-bold text-[#D12B1F] mt-0.5 block">{critical}</span>
           </div>
           <span className="text-[10px] text-[#D12B1F] text-right font-medium">Highest<br />severity band</span>
         </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
+        <div className="py-2.5 px-3.5 border-t-2 border-t-[#14181F] flex items-center justify-between">
           <div>
             <span className="text-xs text-[#C77700] font-medium block">Unverified</span>
             <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{unverified}</span>
           </div>
           <span className="text-[10px] text-[#C77700] text-right font-medium">No independent<br />support yet</span>
         </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
+        <div className="py-2.5 px-3.5 border-t-2 border-t-[#14181F] flex items-center justify-between">
           <div>
             <span className="text-xs text-[#0F8F47] font-medium block">Corroborated or confirmed</span>
             <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{solid}</span>

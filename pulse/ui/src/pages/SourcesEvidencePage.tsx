@@ -24,7 +24,7 @@ export const SourcesEvidencePage: React.FC = () => {
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DDE2E8]">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Sources &amp; Evidence</h1>
+          <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight text-[#14181F]">Sources &amp; Evidence</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">What each source delivered, and how much became an incident.</p>
         </div>
       </div>
@@ -36,7 +36,7 @@ export const SourcesEvidencePage: React.FC = () => {
           { label: 'Sources with new items', value: `${active} of ${live.sources.length}`, note: 'recently' },
           { label: 'Became incident evidence', value: live.sources.reduce((a, s) => a + s.in_incidents, 0).toLocaleString(), note: 'posts and feed records' },
         ].map((c) => (
-          <div key={c.label} className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+          <div key={c.label} className="py-2.5 px-3.5 border-t-2 border-t-[#14181F]">
             <span className="text-xs text-[#5A6472] font-medium block">{c.label}</span>
             <span className="text-xl lg:text-2xl font-bold text-[#14181F] mt-0.5 block">{c.value}</span>
             <span className="text-[10px] text-[#5A6472]">{c.note}</span>
@@ -44,7 +44,7 @@ export const SourcesEvidencePage: React.FC = () => {
         ))}
       </div>
 
-      <div className="bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm overflow-x-auto">
+      <div className="border-t-2 border-t-[#14181F] overflow-x-auto">
         <table className="w-full text-sm min-w-[900px]">
           <thead>
             <tr className="text-left text-xs text-[#5A6472] border-b border-[#DDE2E8] bg-[#F3F5F8]">
@@ -95,8 +95,8 @@ export const SourcesEvidencePage: React.FC = () => {
         about mobility and are filtered out, which is why “In incidents” is much smaller than “Collected”.
       </p>
 
-      <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
-        <h2 className="text-sm font-bold text-[#14181F] mb-2">What we do not use, and why</h2>
+      <div className="p-4 border-t-2 border-t-[#14181F]">
+        <h2 className="text-[19px] font-semibold text-[#14181F] mb-2">What we do not use, and why</h2>
         <div className="space-y-2">
           {NOT_USED.map((n) => (
             <div key={n.name} className="flex items-start gap-2 text-sm">

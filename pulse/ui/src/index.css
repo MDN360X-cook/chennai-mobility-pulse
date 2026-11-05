@@ -2,7 +2,7 @@
 
 @layer base {
   :root {
-    --paper: #F3F5F8;
+    --paper: #FFFFFF;
     --surface: #FFFFFF;
     --accent: #FFC20E;
     --ink: #14181F;
@@ -133,7 +133,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 
 /* Print / save as PDF: only the page content, on white, flowing over as many pages as needed */
 @media print {
-  aside, header, .no-print, .leaflet-control-container { display: none !important; }
+  .masthead, aside, header, .no-print, .leaflet-control-container { display: none !important; }
   html, body, #root { height: auto !important; }
   .h-screen, .w-screen { height: auto !important; width: auto !important; }
   .overflow-hidden, main { overflow: visible !important; }

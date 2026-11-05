@@ -89,7 +89,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm overflow-hidden w-full">
+    <div className="border-t-2 border-t-[#14181F] overflow-hidden w-full">
       {/* Compact One-Row Toolbar: Search & Filters */}
       <div className="p-3 lg:p-3.5 border-b border-[#DDE2E8] flex flex-wrap items-center justify-between gap-2.5">
         {/* Search */}
@@ -323,7 +323,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
           <button
             onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
             disabled={currentPage === 1}
-            className="p-1 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] disabled:opacity-40 hover:bg-[#E8ECF1] text-[#14181F] transition-colors"
+            className="p-1 rounded-sm border-t-2 border-t-[#14181F] disabled:opacity-40 hover:bg-[#E8ECF1] text-[#14181F] transition-colors"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -333,7 +333,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
           <button
             onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
             disabled={currentPage === totalPages}
-            className="p-1 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] disabled:opacity-40 hover:bg-[#E8ECF1] text-[#14181F] transition-colors"
+            className="p-1 rounded-sm border-t-2 border-t-[#14181F] disabled:opacity-40 hover:bg-[#E8ECF1] text-[#14181F] transition-colors"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>

@@ -278,7 +278,7 @@ export const Map3DPage: React.FC = () => {
     `px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E6EBF1]">
+    <div className="relative w-full h-full overflow-hidden bg-[#E6EBF1]">
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
 
       <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">

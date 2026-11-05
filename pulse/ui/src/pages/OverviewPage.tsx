@@ -4,7 +4,7 @@ import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { useLive } from '../api/LiveData';
 import { Skeleton } from '../components/ui/Skeleton';
-import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
+import { ago, VERIFICATION_LABEL } from '../api/adapter';
 import {
   Clock,
   ArrowRight,
@@ -26,6 +26,8 @@ interface OverviewPageProps {
   feedCount?: number;
   onShowFeed?: () => void;
 }
+
+const SEVERITY_EDGE: Record<string, string> = { LOW: '#0F8F47', MEDIUM: '#C77700', HIGH: '#E0540F', CRITICAL: '#D12B1F' };
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   incidents,
@@ -73,7 +75,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* 1. Heading */}
       <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
+          <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight text-[#14181F]">Chennai at a glance</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 3 hours.</p>
         </div>
         <button onClick={() => window.print()} className="no-print px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
@@ -83,7 +85,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* 2. Key numbers as one ledger row (counted from the live data) */}
       {!live.loaded ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]" aria-busy="true">
+        <div className="grid grid-cols-2 lg:grid-cols-4 border-t-2 border-t-[#14181F] border-b border-b-[#DDE2E8] divide-x divide-[#DDE2E8]" aria-busy="true">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="px-4 py-3 space-y-2">
               <Skeleton className="h-3 w-24" />
@@ -93,28 +95,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           ))}
         </div>
       ) : (
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-t-2 border-t-[#14181F] border-b border-b-[#DDE2E8] divide-x divide-[#DDE2E8]">
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Active incidents</span>
+          <span className="text-[11px] uppercase tracking-[0.1em] text-[#5A6472] block">Active incidents</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">{incidents.length}</span>
           <span className="text-[11px] text-[#5A6472]">
             {live.incidents.filter((i) => !i.feedOnly).length} reported, {live.incidents.filter((i) => i.feedOnly).length} TomTom only
           </span>
         </div>
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Critical</span>
+          <span className="text-[11px] uppercase tracking-[0.1em] text-[#5A6472] block">Critical</span>
           <span className="text-3xl font-bold text-[#D12B1F] leading-tight block">{incidents.filter((i) => i.severity === 'CRITICAL').length}</span>
           <span className="text-[11px] text-[#5A6472]">{incidents.filter((i) => i.severity === 'HIGH').length} more at high</span>
         </div>
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Corroborated or confirmed</span>
+          <span className="text-[11px] uppercase tracking-[0.1em] text-[#5A6472] block">Corroborated or confirmed</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
             {incidents.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
           </span>
           <span className="text-[11px] text-[#5A6472]">{incidents.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
         </div>
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Waiting for a reviewer</span>
+          <span className="text-[11px] uppercase tracking-[0.1em] text-[#5A6472] block">Waiting for a reviewer</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
             {live.incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length}
           </span>
@@ -126,11 +128,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* 3. Main Section: Chennai Map (~65%) + Needs Attention (~35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* Left Column: Chennai Map (~65%) */}
-        <div className="lg:col-span-8 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm p-3.5 lg:p-4 flex flex-col justify-between">
+        <div className="lg:col-span-8 border-t-2 border-t-[#14181F] p-3.5 lg:p-4 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-[#14181F]">Map</h2>
+                <h2 className="text-[19px] font-semibold text-[#14181F]">Map</h2>
                 <span className="text-xs text-[#5A6472]">city boundary from OpenStreetMap</span>
               </div>
 
@@ -188,12 +190,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
 
         {/* Right Column: Needs Attention (~35%) */}
-        <div className="lg:col-span-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm p-3.5 lg:p-4 flex flex-col justify-between">
+        <div className="lg:col-span-4 border-t-2 border-t-[#14181F] p-3.5 lg:p-4 flex flex-col justify-between">
           <div className="flex flex-col h-full justify-between">
             <div>
               <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-[#DDE2E8]">
                 <div>
-                  <h2 className="text-sm font-bold text-[#14181F]">Needs attention</h2>
+                  <h2 className="text-[19px] font-semibold text-[#14181F]">Needs attention</h2>
                 </div>
                 <button
                   onClick={onNavigateToIncidents}
@@ -224,44 +226,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     <div
                       key={inc.id}
                       onClick={() => handleItemClick(inc)}
-                      className={`p-2.5 rounded-sm border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'border-[#FFC20E] bg-[#E8ECF1]/70 ring-1 ring-[#14181F]/20'
-                          : 'border-[#DDE2E8] hover:bg-[#F3F5F8] hover:border-[#C9D0D9]'
+                      className={`py-3 pl-3.5 pr-2 border-b border-[#E3E8EE] border-l-4 cursor-pointer transition-colors ${
+                        isSelected ? 'bg-[#FFF6D1]' : 'hover:bg-[#F7F8FA]'
                       }`}
+                      style={{ borderLeftColor: SEVERITY_EDGE[inc.severity] }}
                     >
-                      <div className="flex items-center justify-between gap-1.5 mb-1">
-                        <span className="text-xs font-semibold text-[#14181F] truncate">
-                          {inc.locality}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-sm font-semibold ${
-                              isCritical
-                                ? 'bg-[#D12B1F]/10 text-[#D12B1F]'
-                                : 'bg-[#C77700]/10 text-[#C77700]'
-                            }`}
-                          >
-                            {inc.severity}
-                          </span>
-                          <DataLabelBadge label={inc.dataOrigin} size="sm" />
-                        </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h3 className="text-[15px] font-semibold text-[#14181F] leading-snug truncate">{inc.title}</h3>
+                        <span className="text-xs text-[#5A6472] shrink-0">{ago(inc.lastSeenAt)}</span>
                       </div>
-
-                      <h3 className="text-xs md:text-sm font-bold text-[#14181F] leading-snug line-clamp-1">
-                        {inc.title}
-                      </h3>
-
-                      <p className="text-xs text-[#5A6472] line-clamp-1 mt-0.5">
-                        {inc.aiInterpretation.extractedComplaint}
+                      <p className="text-sm text-[#5A6472] line-clamp-1 mt-0.5">{inc.aiInterpretation.extractedComplaint}</p>
+                      <p className="mt-1 text-xs text-[#5A6472] flex flex-wrap items-center gap-x-2">
+                        <span className="font-semibold" style={{ color: SEVERITY_EDGE[inc.severity] }}>
+                          {inc.severity.charAt(0) + inc.severity.slice(1).toLowerCase()}
+                        </span>
+                        <span>{inc.category}</span>
+                        <span>{VERIFICATION_LABEL[inc.verificationStatus]}</span>
+                        <DataLabelBadge label={inc.dataOrigin} size="sm" />
                       </p>
-
-                      <div className="mt-1.5 pt-1.5 border-t border-[#DDE2E8] flex items-center justify-between text-[11px] text-[#5A6472]">
-                        <span className="font-medium text-[#14181F]">{inc.category}</span>
-                        <span className={`font-semibold px-1.5 rounded-sm ${VERIFICATION_STYLE[inc.verificationStatus]}`}>
-                          {VERIFICATION_LABEL[inc.verificationStatus]}
-                        </span>
-                      </div>
                     </div>
                   );
                 })}
@@ -282,10 +264,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* 4. What is changing */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="p-3.5 border-t-2 border-t-[#14181F] flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+              <span className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5" style={{ fontFamily: "var(--font-serif)" }}>
                 Last 7 days
               </span>
             </div>
@@ -318,10 +300,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="p-3.5 border-t-2 border-t-[#14181F] flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+              <span className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5" style={{ fontFamily: "var(--font-serif)" }}>
                 Problem areas
               </span>
               <span className="text-[11px] text-[#5A6472]">Last 24 h</span>
@@ -346,10 +328,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="p-3.5 border-t-2 border-t-[#14181F] flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
+              <span className="text-[17px] font-semibold text-[#14181F] flex items-center gap-1.5" style={{ fontFamily: "var(--font-serif)" }}>
                 Summary
               </span>
             </div>
