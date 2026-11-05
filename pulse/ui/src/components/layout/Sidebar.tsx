@@ -4,7 +4,8 @@ import {
   Map,
   AlertCircle,
   BarChart2,
-  Sparkles,
+  FileText,
+  Box,
   ClipboardCheck,
   Database,
   ChevronLeft,
@@ -18,6 +19,7 @@ import {
 export type NavigationPage =
   | 'overview'
   | 'map'
+  | 'heat3d'
   | 'incidents'
   | 'analytics'
   | 'ai'
@@ -42,9 +44,10 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'map', label: 'Live Map', icon: Map },
+  { id: 'heat3d', label: '3D Density Map', icon: Box },
   { id: 'incidents', label: 'Incidents', icon: AlertCircle },
   { id: 'analytics', label: 'Analytics', icon: BarChart2 },
-  { id: 'ai', label: 'AI Insights', icon: Sparkles },
+  { id: 'ai', label: 'Briefing', icon: FileText },
   { id: 'commitments', label: 'Commitments', icon: ClipboardCheck },
   { id: 'sources', label: 'Sources & Evidence', icon: Database },
 ];

@@ -107,3 +107,7 @@
 .leaflet-control-attribution a {
   color: #21627F !important;
 }
+
+/* slow pulse ring behind critical map markers */
+.critical-pulse { animation: cmp-pulse 2.2s ease-out infinite; }
+@keyframes cmp-pulse { 0% { transform: scale(.7); opacity: .45; } 100% { transform: scale(1.5); opacity: 0; } }

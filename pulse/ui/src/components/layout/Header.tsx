@@ -21,7 +21,8 @@ interface HeaderProps {
 
 const PAGE_TITLES: Record<NavigationPage, { title: string; subtitle: string }> = {
   overview: { title: 'Chennai at a glance', subtitle: 'Current mobility situation, built from public posts and live traffic feeds.' },
-  map: { title: 'Live Map', subtitle: 'Spatial intelligence and real-time incident geography.' },
+  map: { title: 'Live Map', subtitle: 'Where incidents are right now.' },
+  heat3d: { title: '3D Density Map', subtitle: 'Where problems concentrate, as columns over the city.' },
   incidents: { title: 'Incident Investigation', subtitle: 'Multi-source incidents, claim-level verification and status tracking.' },
   analytics: { title: 'Mobility Analytics', subtitle: 'Incident volume, locality comparison and issue mix from collected data.' },
   ai: { title: 'Chennai Mobility Briefing', subtitle: 'Emerging and recurring problems identified from available evidence.' },

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { Sidebar, NavigationPage } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { OverviewPage } from './pages/OverviewPage';
@@ -11,6 +11,9 @@ import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { LiveDataProvider, useLive } from './api/LiveData';
 import { Incident } from './types/mobility';
+
+// the 3D map brings its own library, so it loads only when someone opens it
+const Map3DPage = lazy(() => import('./pages/Map3DPage'));
 
 function Dashboard() {
   const live = useLive();
@@ -99,6 +102,12 @@ function Dashboard() {
               onSelectIncident={select}
               onOpenFullDetail={handleOpenFullDetail}
             />
+          )}
+
+          {currentPage === 'heat3d' && (
+            <Suspense fallback={<div className="p-6 text-sm text-[#61758A]">Loading 3D map…</div>}>
+              <Map3DPage />
+            </Suspense>
           )}
 
           {currentPage === 'incidents' && (

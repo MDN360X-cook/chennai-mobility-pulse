@@ -86,7 +86,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'verification', label: `Verification (${supported}/${incident.claims.length})` },
-    { id: 'ai', label: 'AI reading' },
+    { id: 'ai', label: 'Automated reading' },
     { id: 'evidence', label: `Evidence (${incident.evidence.length})` },
     { id: 'related', label: `Related (${incident.relatedIncidents.length})` },
     { id: 'timeline', label: 'Timeline' },

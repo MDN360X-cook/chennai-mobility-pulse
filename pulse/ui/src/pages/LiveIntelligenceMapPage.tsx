@@ -374,7 +374,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           <div className="flex items-center px-4 bg-[#F5F7F8] border-b border-[#DFE6EA] gap-2 overflow-x-auto shrink-0 select-none">
             {[
               { id: 'overview', label: 'Overview' },
-              { id: 'ai', label: 'AI Interpretation' },
+              { id: 'ai', label: 'Automated reading' },
               { id: 'evidence', label: `Evidence (${selectedIncident.evidence.length})` },
               { id: 'timeline', label: 'Timeline' },
             ].map((tab) => (
@@ -419,7 +419,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
                 <div className="p-3 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg">
                   <span className="font-bold text-xs text-[#183247] block mb-1">
-                    Synthesized ground reality
+                    Summary
                   </span>
                   <p className="text-xs text-[#61758A] leading-relaxed">
                     {selectedIncident.aiInterpretation.extractedComplaint}

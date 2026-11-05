@@ -9,7 +9,7 @@ import {
   ArrowRight,
   ChevronRight,
   TrendingUp,
-  Sparkles,
+  FileText,
   Flame,
   FileClock,
 } from 'lucide-react';
@@ -349,7 +349,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-[#183247] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#21627F]" />
+                <FileText className="w-3.5 h-3.5 text-[#21627F]" />
                 Situation summary
               </span>
               <span className="text-[11px] text-[#61758A]">written from the data</span>

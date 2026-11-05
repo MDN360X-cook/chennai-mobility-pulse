@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, History, Repeat, Sparkles, Zap } from 'lucide-react';
+import { AlertTriangle, Flame, History, Repeat, Zap } from 'lucide-react';
 import { Incident } from '../types/mobility';
 import { useLive } from '../api/LiveData';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, uiCategory } from '../api/adapter';
@@ -31,7 +31,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <section className="lg:col-span-7 p-4 bg-[#FFFFFF] border border-[#DFE6EA] rounded-xl shadow-xs space-y-3">
           <h2 className="text-sm font-bold text-[#183247] flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-[#21627F]" />
+            <AlertTriangle className="w-4 h-4 text-[#D99535]" />
             Needs attention now
           </h2>
           {top.length === 0 && <p className="text-sm text-[#61758A]">No incidents reported by people are active right now.</p>}

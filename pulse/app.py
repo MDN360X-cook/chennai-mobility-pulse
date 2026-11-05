@@ -12,6 +12,8 @@ from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import mimetypes
+mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import pipeline, review, interact
 
@@ -344,6 +346,19 @@ def api_trend_series(days: int = 14, feed: int = 0):
 @app.get("/api/map/heatmap")
 def api_heatmap(days: int = 7, category: str = "", feed: int = 0):
     return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed))})
+
+@app.get("/api/map/points")
+def api_map_points(hours: int = 168, feed: int = 0):
+    """Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours`."""
+    def run(c):
+        hours_ = min(max(hours, 1), 2160)
+        rows = c.execute(
+            "SELECT id, place, category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
+            "FROM incidents WHERE first_seen > ? AND verification != 'rejected' "
+            "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
+            (pipeline._since(hours=hours_),)).fetchall()
+        return {"hours": hours_, "feed": bool(feed), "points": [dict(r) for r in rows]}
+    return _with_db(run)
 
 @app.get("/api/map/clusters")
 def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0):

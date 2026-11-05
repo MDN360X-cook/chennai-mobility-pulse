@@ -29,13 +29,11 @@ const CATEGORY_COLORS: Record<IncidentCategory, string> = {
   'Public Transport Disruptions': '#059669',
 };
 
-const CATEGORY_ICONS: Record<IncidentCategory, string> = {
-  'Traffic Congestion': '🚗',
-  'Waterlogging & Drainage': '💧',
-  'Potholes & Road Damage': '⚠️',
-  'Road Closures & Diversions': '⛔',
-  'Accidents & Hazards': '🚨',
-  'Public Transport Disruptions': '🚌',
+const SEVERITY_COLORS: Record<string, string> = {
+  LOW: '#278B7A',
+  MEDIUM: '#D99535',
+  HIGH: '#E07B39',
+  CRITICAL: '#C94F52',
 };
 
 export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
@@ -178,54 +176,29 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         const isSelected = selectedIncident?.id === inc.id;
         const color = CATEGORY_COLORS[inc.category] || '#21627F';
-        const glyph = CATEGORY_ICONS[inc.category] || '📍';
         const isCritical = inc.severity === 'CRITICAL';
 
-        // Apple Maps & ArcGIS inspired crisp marker
+        // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
+        const sev = SEVERITY_COLORS[inc.severity] ?? '#21627F';
+        const dot = isSelected ? 22 : 16;
         const pinHtml = `
-          <div style="
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: ${isSelected ? '36px' : '28px'};
-            height: ${isSelected ? '36px' : '28px'};
-          ">
+          <div style="position: relative; width: ${dot}px; height: ${dot}px;">
+            ${isCritical ? `<div class="critical-pulse" style="position:absolute; inset:-7px; border-radius:50%; background:${sev}; opacity:.25;"></div>` : ''}
             <div style="
-              width: 100%;
-              height: 100%;
-              background-color: ${isSelected ? '#183247' : '#FFFFFF'};
-              border: 2px solid ${color};
-              border-radius: 50%;
-              box-shadow: 0 3px 8px rgba(24, 50, 71, 0.22);
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-size: ${isSelected ? '14px' : '12px'};
+              position: relative; width: 100%; height: 100%; border-radius: 50%;
+              background: ${sev};
+              border: ${isSelected ? '3px solid #183247' : '2px solid #FFFFFF'};
+              box-shadow: 0 1px 5px rgba(24, 50, 71, .45);
               cursor: pointer;
-              transition: all 0.15s ease;
-            ">
-              <span>${glyph}</span>
-            </div>
-            ${
-              isCritical
-                ? `<div style="
-                    position: absolute;
-                    inset: -4px;
-                    border-radius: 50%;
-                    border: 1.5px solid ${color};
-                    opacity: 0.6;
-                  "></div>`
-                : ''
-            }
+            "></div>
           </div>
         `;
 
         const customIcon = L.divIcon({
           html: pinHtml,
           className: 'civic-marker-pin',
-          iconSize: [isSelected ? 36 : 28, isSelected ? 36 : 28],
-          iconAnchor: [isSelected ? 18 : 14, isSelected ? 18 : 14],
+          iconSize: [dot, dot],
+          iconAnchor: [dot / 2, dot / 2],
         });
 
         const marker = L.marker(inc.coordinates, { icon: customIcon });
@@ -310,21 +283,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           <span className="w-2.5 h-2.5 rounded-full bg-[#21627F] border border-[#278B7A]" />
           <span>GCC boundary (approximate)</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span>🚗 Traffic</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span>💧 Drainage</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span>⚠️ Damage</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span>🚨 Hazard</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span>⛔ Closures</span>
-        </div>
+        {[['Low', '#278B7A'], ['Medium', '#D99535'], ['High', '#E07B39'], ['Critical', '#C94F52']].map(([name, col]) => (
+          <div key={name} className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full border border-white" style={{ background: col, boxShadow: '0 0 0 1px rgba(24,50,71,.25)' }} />
+            <span>{name}</span>
+          </div>
+        ))}
       </div>
     </div>
   );
