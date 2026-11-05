@@ -33,6 +33,16 @@ const METRICS: { id: Metric; label: string; note: string }[] = [
   { id: 'reports', label: 'Reports', note: 'Number of public reports and feed records behind those incidents.' },
 ];
 
+const KINDS: { id: string; label: string }[] = [
+  { id: 'ALL', label: 'All' },
+  { id: 'Traffic Congestion', label: 'Traffic' },
+  { id: 'Waterlogging & Drainage', label: 'Waterlogging' },
+  { id: 'Potholes & Road Damage', label: 'Road damage' },
+  { id: 'Road Closures & Diversions', label: 'Closures' },
+  { id: 'Accidents & Hazards', label: 'Accidents' },
+  { id: 'Public Transport Disruptions', label: 'Transport' },
+];
+
 const WINDOWS: { hours: number; label: string }[] = [
   { hours: 3, label: '3 h' },
   { hours: 24, label: '24 h' },
@@ -160,10 +170,12 @@ export const Map3DPage: React.FC = () => {
   const [feed, setFeed] = useState(true);
   const [metric, setMetric] = useState<Metric>('heat');
   const [size, setSize] = useState(900);
+  const [kind, setKind] = useState('ALL');
   const [spin, setSpin] = useState(false);
   const [error, setError] = useState('');
 
-  const cells = useMemo(() => bin(points, size, metric), [points, size, metric]);
+  const shown = useMemo(() => (kind === 'ALL' ? points : points.filter((p) => uiCategory(p.category) === kind)), [points, kind]);
+  const cells = useMemo(() => bin(shown, size, metric), [shown, size, metric]);
   const geojson = useMemo(() => toGeoJSON(cells, size), [cells, size]);
   const ranked = useMemo(() => [...cells].sort((a, b) => b.value - a.value).slice(0, 6), [cells]);
   geo.current = geojson;
@@ -287,6 +299,17 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         <div>
+          <span className="font-semibold text-[#61758A] block mb-1">Kind of problem</span>
+          <div className="flex flex-wrap gap-1">
+            {KINDS.map((k) => (
+              <button key={k.id} onClick={() => setKind(k.id)} className={btn(kind === k.id)}>
+                {k.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
           <span className="font-semibold text-[#61758A] block mb-1">Height shows</span>
           <div className="flex flex-wrap gap-1">
             {METRICS.map((mt) => (
@@ -333,7 +356,7 @@ export const Map3DPage: React.FC = () => {
       <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DFE6EA] rounded-xl shadow-sm text-xs">
         <h3 className="text-sm font-bold text-[#183247] mb-0.5">Hottest areas</h3>
         <p className="text-[11px] text-[#61758A] mb-2">
-          {points.length} incident{points.length === 1 ? '' : 's'} in {cells.length} area{cells.length === 1 ? '' : 's'}. Ranked by the measure you
+          {shown.length} incident{shown.length === 1 ? '' : 's'} in {cells.length} area{cells.length === 1 ? '' : 's'}. Ranked by the measure you
           chose; the number shown is incidents.
         </p>
         {ranked.length === 0 && !error && <p className="text-[#61758A]">Nothing in this window. Try a longer one.</p>}

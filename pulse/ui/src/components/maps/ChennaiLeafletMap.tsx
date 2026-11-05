@@ -36,6 +36,34 @@ const SEVERITY_COLORS: Record<string, string> = {
   CRITICAL: '#C94F52',
 };
 
+// One icon per kind of problem (Lucide icon shapes). Colour shows severity; the icon shows what the problem is.
+const CATEGORY_SVG: Record<IncidentCategory, string> = {
+  'Traffic Congestion':
+    '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  'Waterlogging & Drainage':
+    '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  'Potholes & Road Damage':
+    '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  'Road Closures & Diversions':
+    '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  'Accidents & Hazards':
+    '<path d="M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  'Public Transport Disruptions':
+    '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
+};
+
+const svgIcon = (cat: IncidentCategory, color: string, size: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${CATEGORY_SVG[cat] ?? ''}</svg>`;
+
+const LEGEND_TYPES: [IncidentCategory, string][] = [
+  ['Traffic Congestion', 'Traffic'],
+  ['Waterlogging & Drainage', 'Waterlogging'],
+  ['Potholes & Road Damage', 'Road damage'],
+  ['Road Closures & Diversions', 'Closure'],
+  ['Accidents & Hazards', 'Accident / hazard'],
+  ['Public Transport Disruptions', 'Public transport'],
+];
+
 export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   incidents,
   hotspots = [],
@@ -180,25 +208,26 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
         const sev = SEVERITY_COLORS[inc.severity] ?? '#21627F';
-        const dot = isSelected ? 22 : 16;
+        const size = isSelected ? 40 : 32;
         const pinHtml = `
-          <div style="position: relative; width: ${dot}px; height: ${dot}px;">
-            ${isCritical ? `<div class="critical-pulse" style="position:absolute; inset:-7px; border-radius:50%; background:${sev}; opacity:.25;"></div>` : ''}
+          <div style="position: relative; width: ${size}px; height: ${size}px;">
+            ${isCritical ? `<div class="critical-pulse" style="position:absolute; inset:-8px; border-radius:50%; background:${sev}; opacity:.25;"></div>` : ''}
             <div style="
               position: relative; width: 100%; height: 100%; border-radius: 50%;
               background: ${sev};
               border: ${isSelected ? '3px solid #183247' : '2px solid #FFFFFF'};
-              box-shadow: 0 1px 5px rgba(24, 50, 71, .45);
+              box-shadow: 0 1px 6px rgba(24, 50, 71, .5);
+              display: flex; align-items: center; justify-content: center;
               cursor: pointer;
-            "></div>
+            ">${svgIcon(inc.category, '#FFFFFF', isSelected ? 22 : 18)}</div>
           </div>
         `;
 
         const customIcon = L.divIcon({
           html: pinHtml,
           className: 'civic-marker-pin',
-          iconSize: [dot, dot],
-          iconAnchor: [dot / 2, dot / 2],
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
         });
 
         const marker = L.marker(inc.coordinates, { icon: customIcon });
@@ -211,7 +240,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           `<div style="font-family: 'Inter', sans-serif; font-size: 12px; padding: 4px; line-height: 1.35;">
             <div style="font-weight: 700; color: #183247;">${inc.title}</div>
             <div style="color: #61758A; font-size: 11px; margin-top: 2px;">
-              ${inc.locality} · <span style="color: ${color}; font-weight: 600;">${inc.severity}</span>
+              ${inc.category} · ${inc.locality} · <span style="color: ${sev}; font-weight: 600;">${inc.severity}</span>
             </div>
           </div>`,
           { offset: [0, -10] }
@@ -283,12 +312,27 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           <span className="w-2.5 h-2.5 rounded-full bg-[#21627F] border border-[#278B7A]" />
           <span>GCC boundary (approximate)</span>
         </div>
-        {[['Low', '#278B7A'], ['Medium', '#D99535'], ['High', '#E07B39'], ['Critical', '#C94F52']].map(([name, col]) => (
-          <div key={name} className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full border border-white" style={{ background: col, boxShadow: '0 0 0 1px rgba(24,50,71,.25)' }} />
-            <span>{name}</span>
-          </div>
-        ))}
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <span className="font-semibold text-[#183247]">Problem</span>
+          {LEGEND_TYPES.map(([cat, label]) => (
+            <div key={cat} className="flex items-center gap-1.5">
+              <span
+                className="w-5 h-5 rounded-full bg-[#61758A] flex items-center justify-center"
+                dangerouslySetInnerHTML={{ __html: svgIcon(cat, '#FFFFFF', 12) }}
+              />
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="font-semibold text-[#183247]">Severity</span>
+          {[['Low', '#278B7A'], ['Medium', '#D99535'], ['High', '#E07B39'], ['Critical', '#C94F52']].map(([name, col]) => (
+            <div key={name} className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full border border-white" style={{ background: col, boxShadow: '0 0 0 1px rgba(24,50,71,.25)' }} />
+              <span>{name}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
