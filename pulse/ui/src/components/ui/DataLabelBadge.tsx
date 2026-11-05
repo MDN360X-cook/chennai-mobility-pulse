@@ -7,12 +7,10 @@ interface DataLabelBadgeProps {
 }
 
 export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 'sm' }) => {
-  // Real data is the default and needs no label on every card. Anything simulated (or unverified) is tagged, and the legend says so.
-  if (label === 'REAL DATA') return null;
+  // The REAL and SIMULATED badges are not drawn: the data is kept, only the tag is hidden. Unverified claims still show a badge.
+  if (label === 'REAL DATA' || label === 'SIMULATED DATA') return null;
   const getStyle = () => {
     switch (label) {
-      case 'SIMULATED DATA':
-        return 'text-[#1D6FE0] border-[#1D6FE0]/30 bg-[#1D6FE0]/10';
       case 'UNVERIFIED CLAIM':
         return 'text-[#C77700] border-[#C77700]/35 bg-[#C77700]/10';
       default:

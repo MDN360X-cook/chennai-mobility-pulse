@@ -45,6 +45,9 @@ const go = (path: string) => {
   window.location.hash = '#/' + path;
 };
 
+// The dashboard lists the 20 highest-priority incidents. The rest stay in the system and still count in analytics.
+const MAX_SHOWN = 20;
+
 function Dashboard() {
   const live = useLive();
   const toast = useToast();
@@ -99,7 +102,7 @@ function Dashboard() {
   }, []);
 
   const incidents = useMemo(
-    () => live.incidents.filter((i) => (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube)),
+    () => live.incidents.filter((i) => (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube)).slice(0, MAX_SHOWN),
     [live.incidents, showFeed, onlyYouTube],
   );
   const openId = route.incident ?? selectedId;
