@@ -6,6 +6,7 @@ FILES
   pipeline.py     LLM extraction -> location -> incident merging -> VERIFICATION -> severity
   app.py          API + live map (Server-Sent Events), runs collectors + pipeline in one process
   index.html      the live map dashboard
+  test_arctic.py  offline test of the Arctic Shift Reddit-archive collector (python test_arctic.py)
   gazetteer.csv   Chennai places with aliases, coordinates and radius (add more rows any time)
 
 SETUP

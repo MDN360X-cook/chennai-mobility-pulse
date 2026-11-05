@@ -244,6 +244,62 @@ def poll_reddit():
         feeds.append(CITY_FEEDS[(n // 10) % len(CITY_FEEDS)])
     return _poll_reddit(feeds)
 
+# ---------- 3c. Reddit via the Arctic Shift public archive (second route to the same posts) ----------
+# A free community archive of Reddit: no key, does not use Reddit's own rate limit, and keeps working after Reddit RSS
+# ends on 13 Nov 2026. Posts get the same id as the RSS route (t3_<id>), so a post seen by both routes is stored once.
+# ponytail: a volunteer service with no guarantees and a few minutes of lag; if it is down the RSS route still runs.
+# Set ARCTIC_SHIFT=0 in .env to turn it off.
+ARCTIC = "https://arctic-shift.photon-reddit.com/api/posts/search"
+_ar = {"until": 0.0, "wait": 0}
+
+def poll_arctic():
+    if os.getenv("ARCTIC_SHIFT") == "0" or time.time() < _ar["until"]:
+        return
+    con, new, seen = db(), 0, 0
+    for sub in REDDIT_SUBS + CITY_SUBS:
+        cur = get_cursor(con, f"arctic:{sub}")
+        after = int(cur) if cur else int(time.time()) - 3 * 3600        # first run: the last 3 h, the active window
+        try:
+            r = requests.get(ARCTIC, headers=UA, timeout=30,
+                             params={"subreddit": sub, "sort": "asc", "limit": 100, "after": after})
+        except requests.RequestException as e:
+            logging.warning("arctic shift unreachable: %s", e)
+            break
+        if r.status_code == 429:
+            told = float(r.headers.get("retry-after") or r.headers.get("x-ratelimit-reset") or 0)
+            _ar["wait"] = min(max(told + 5, _ar["wait"] * 2, 60), 600)
+            _ar["until"] = time.time() + _ar["wait"]
+            logging.warning("arctic shift 429: pausing for %d s", _ar["wait"])
+            break
+        if r.status_code != 200:
+            logging.warning("arctic shift %s for r/%s", r.status_code, sub)
+            continue
+        _ar["wait"] = 0
+        newest = after
+        for p in r.json().get("data") or []:
+            created = int(float(p.get("created_utc") or 0))
+            newest = max(newest, created)
+            seen += 1
+            if p.get("removed_by_category"):
+                continue                                                  # taken down by moderators or the author
+            body = (p.get("selftext") or "").strip()
+            if body in ("[removed]", "[deleted]"):
+                body = ""
+            title = (p.get("title") or "").strip()
+            text = f"{title}. {body}" if body else title
+            if not text or (sub.lower() not in OWN_SUBS and not MOBILITY.search(text)):
+                continue                                                  # other subreddits: mobility posts only
+            img = p.get("url") or ""
+            img = img if re.search(r"i\.redd\.it/|\.(jpe?g|png|webp)$", img, re.I) else None
+            new += save(con, "reddit", f"t3_{p['id']}", text[:4000], p.get("author", "reddit"),
+                        datetime.fromtimestamp(created, timezone.utc).isoformat(),
+                        "https://www.reddit.com" + (p.get("permalink") or f"/comments/{p['id']}/"), image=img)
+        if newest > after:
+            set_cursor(con, f"arctic:{sub}", newest)
+        con.commit()
+        time.sleep(2)
+    con.commit(); logging.info("arctic shift: %d read, +%d new mobility-related", seen, new)
+
 # ---------- 4. Official websites (advisories / service notices) ----------
 # Fill with the exact notice/advisory page URLs after checking them in a browser.
 OFFICIAL_PAGES = {
@@ -406,7 +462,7 @@ def poll_yt_comments():
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
-JOBS = [(poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1),
+JOBS = [(poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
 # ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
 # Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).
@@ -415,7 +471,7 @@ def _add_jobs(s):
     now = datetime.now()
     for fn, minutes in JOBS:
         # ponytail: Reddit RSS allows ~1 request per several seconds per IP, so stagger its jobs
-        delay = {poll_yt_comments: 1}.get(fn, 0)
+        delay = {poll_yt_comments: 1, poll_arctic: 2}.get(fn, 0)
         start = now + timedelta(minutes=delay)
         s.add_job(fn, "interval", minutes=minutes, next_run_time=start, max_instances=1)
 
