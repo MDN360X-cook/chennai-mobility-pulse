@@ -1,0 +1,225 @@
+export type DataOrigin = 'REAL DATA' | 'SIMULATED DATA' | 'UNVERIFIED CLAIM';
+
+export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+export type IncidentCategory =
+  | 'Potholes & Road Damage'
+  | 'Waterlogging & Drainage'
+  | 'Traffic Congestion'
+  | 'Accidents & Hazards'
+  | 'Road Closures & Diversions'
+  | 'Public Transport Disruptions';
+
+// The backend's five verification statuses (see the verification engine), not a simplified verified/unverified pair.
+export type VerificationStatus =
+  | 'AGENCY_CONFIRMED'
+  | 'CORROBORATED'
+  | 'UNVERIFIED'
+  | 'CONFLICTING'
+  | 'REJECTED';
+
+export type LifecycleStatus = 'Active' | 'Investigating' | 'Remediating' | 'Escalated' | 'Closed';
+
+export type SourcePlatform =
+  | 'Reddit'
+  | 'YouTube'
+  | 'X (Twitter)'
+  | 'The Hindu'
+  | 'Dinamalar'
+  | 'Citizen Grievance'
+  | 'Traffic Police ITMS'
+  | 'MTC Fleet'
+  | 'GCC Council Portal'
+  | 'TomTom'
+  | 'Google News'
+  | 'Mastodon'
+  | 'Bluesky'
+  | 'Telegram'
+  | 'Official advisory'
+  | 'Test report'
+  | 'Demo history';
+
+export interface EvidenceRecord {
+  id: string;
+  sourceText: string;
+  sourceName: string;
+  sourcePlatform?: SourcePlatform;
+  originalTitle?: string;
+  author?: string;
+  sourceType: 'Citizen App' | 'X / Twitter' | 'ITMS Sensors' | 'MTC Telemetry' | 'Police Dispatch' | 'News Wire' | 'Government Portal' | 'Social Discussion' | 'Traffic Feed';
+  publishedAt: string;
+  retrievalDate?: string;
+  sourceUrl: string;
+  language: 'Tamil' | 'English' | 'Tanglish';
+  verificationStatus: string;      // e.g. "Independent report", "Copy of an earlier post (92% similar)"
+  imageUrl?: string;
+  dataOrigin: DataOrigin;
+  mediaType?: 'photo' | 'cctv_still' | 'sensor_telemetry' | 'text_only' | 'video';
+}
+
+export interface ClaimQuote {
+  source: string;
+  text: string;
+  quote?: string;
+}
+
+/** One claim of an incident (issue, place, time, cause, impact) and what the evidence says about it. */
+export interface ClaimCheck {
+  claim: 'issue' | 'location' | 'time' | 'cause' | 'service_impact';
+  claimed: string;
+  status: 'supported' | 'contradicted' | 'unverified';
+  confidence: number;      // 0-1
+  note: string;
+  supporting: ClaimQuote[];
+  contradicting: ClaimQuote[];
+}
+
+export interface IncidentTimelineEvent {
+  timestamp: string;
+  event: string;
+  actor: string;
+  type: 'detection' | 'report' | 'official' | 'action' | 'verification';
+}
+
+export interface RelatedIncidentSummary {
+  id: string;
+  title: string;
+  category: IncidentCategory;
+  locality: string;
+  distanceMeters: number;
+  severity: SeverityLevel;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  category: IncidentCategory;
+  location: string;
+  locality: string;
+  zone: string;
+  coordinates: [number, number]; // [lat, lng]
+  severity: SeverityLevel;
+  priorityScore: number; // 0 - 100
+  confidenceScore: number; // 0 - 100
+  verificationStatus: VerificationStatus;
+  lifecycleStatus: LifecycleStatus;
+  firstDetected: string;
+  latestReport: string;
+  relatedReportCount: number;
+  dataOrigin: DataOrigin;
+  aiInterpretation: {
+    extractedComplaint: string;
+    detectedLanguage: 'Tamil' | 'English' | 'Tanglish / Mixed';
+    infrastructureSentiment: string;
+    classification: string;
+    locationExtraction: string;
+    duplicateDetectionCount: number;
+  };
+  evidence: EvidenceRecord[];
+  timeline: IncidentTimelineEvent[];
+  relatedIncidents: RelatedIncidentSummary[];
+  officialCommitmentId?: string;
+  // ---- real data from the verification engine ----
+  rawId: number;                    // numeric id in the backend
+  categoryRaw: string;              // backend category, e.g. "waterlogging"
+  firstDetectedAt: string;          // ISO
+  lastSeenAt: string;               // ISO
+  statusLabel: string;              // ongoing / potentially_resolved / resolved / unknown
+  authority?: string;
+  direction?: string | null;
+  cause?: string | null;
+  independentCount: number;
+  authorCount: number;
+  verifyReason?: string;
+  completeness?: number;
+  claims: ClaimCheck[];
+  impact?: { level: string; factors: string[] };
+  freshness?: { label: string; ageMin: number };
+  trendLabel?: string;
+  escalation?: string | null;
+  reviewStatus: string;             // pending / confirmed / rejected / resolved / merged
+  reviewedBy?: string | null;
+  feedOnly: boolean;                // detected only by the TomTom traffic feed; nobody has reported it
+  fromYouTube: boolean;
+  impactMetrics?: {
+    avgDelayMinutes?: number;
+    affectedCommutersEstimate?: number;
+    roadWidthRestrictedPercent?: number;
+  };
+}
+
+export interface Hotspot {
+  id: string;
+  name: string;
+  locality: string;
+  zone: string;
+  coordinates: [number, number];
+  activeIncidentCount: number;
+  trend: string;
+  primaryCategory: IncidentCategory;
+  confidence: number;
+  riskLevel: 'CRITICAL' | 'ELEVATED' | 'MODERATE';
+  speedReductionPercent: number;
+}
+
+export type CommitmentDeadlineStatus =
+  | 'Upcoming'
+  | 'Due soon'
+  | 'Overdue'
+  | 'Completion not verified'
+  | 'Completion confirmed'
+  | 'Deadline unavailable';
+
+export interface OfficialCommitment {
+  id: string;
+  announcementTitle: string;
+  responsibleDepartment: string;
+  affectedLocality: string;
+  announcementDate: string;
+  expectedCompletionDate: string;
+  relatedIncidentId?: string;
+  sourceDocument: string;
+  sourceLink: string;
+  deadlineStatus: CommitmentDeadlineStatus;
+  physicalProgressClaimed?: string;
+  notes: string;
+  budgetAllocatedLakhs?: number;
+}
+
+/** One data source, with what it actually delivered (from /api/sources). */
+export interface SourceHealth {
+  id: string;
+  name: string;
+  kind: string;
+  how: string;
+  every_min: number;
+  status: 'active' | 'quiet' | 'none yet' | 'on demand';
+  collected: number;
+  last24h: number;
+  in_incidents: number;
+  last_new: string | null;
+  simulated: boolean;
+}
+
+export interface PredictiveInsight {
+  id: string;
+  title: string;
+  locality: string;
+  forecastWindow: string;
+  predictedImpact: string;
+  confidenceScore: number;
+  weatherCorrelation?: string;
+  historicalPrecedent: string;
+  recommendedIntervention: string;
+}
+
+export interface PatternInsight {
+  id: string;
+  patternType: 'Recurring Congestion' | 'Repeated Road Damage' | 'Recurrent Waterlogging' | 'Cross-Locality Spillover';
+  title: string;
+  locality: string;
+  occurrencesIn90d: number;
+  rootCauseHypothesis: string;
+  evidenceConfidence: number;
+  affectedRoadLengthKm: number;
+}

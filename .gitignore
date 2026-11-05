@@ -8,3 +8,8 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.db-journal
+
+# friend's extracted UI zip (copied into pulse/ui); built UI output is committed on purpose in pulse/ui_dist
+chennai-mobility-pulse (1)/
+chennai-mobility-pulse (1).zip
+pulse/ui/node_modules/

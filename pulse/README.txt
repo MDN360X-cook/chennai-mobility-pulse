@@ -15,6 +15,10 @@ SETUP
   3. uvicorn app:app --port 8000
   4. open http://localhost:8000
 
+  The dashboard at "/" is the React app built from ui/ (its finished build is committed in ui_dist/, so Node is not needed
+  to run it). The original single-file dashboard is at /classic; /data and /review are unchanged. To change the UI:
+  cd ui, npm install, npm run dev (or npm run build to update ui_dist). See ui/README.md.
+
   Without any key it still runs: a rule-based extractor replaces the LLM and
   verification uses whatever sources are reachable.
 

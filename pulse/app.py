@@ -11,6 +11,7 @@ import os, re, json, time, asyncio, hashlib, threading, logging, sqlite3
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import pipeline, review, interact
 
@@ -66,9 +67,23 @@ def incident_rows(con, since_updated=None, ids=None):
         out.append(d)
     return out
 
+UI_DIST = os.path.join(HERE, "ui_dist")                      # the React dashboard, built from pulse/ui (npm run build)
+
+
 @app.get("/")
 def index():
+    new = os.path.join(UI_DIST, "index.html")
+    return FileResponse(new if os.path.exists(new) else os.path.join(HERE, "index.html"))
+
+
+@app.get("/classic")
+def classic():
+    """The original single-file map, kept as a fallback."""
     return FileResponse(os.path.join(HERE, "index.html"))
+
+
+if os.path.isdir(os.path.join(UI_DIST, "assets")):
+    app.mount("/assets", StaticFiles(directory=os.path.join(UI_DIST, "assets")), name="ui-assets")
 
 
 @app.get("/data")
@@ -111,6 +126,58 @@ def api_rejected(limit: int = 500):
         return {"rejected": rows}
     finally:
         con.close()
+
+# how each source is collected: (display name, kind, how, minutes between polls)
+SOURCE_INFO = {
+    "tomtom": ("TomTom Traffic", "Traffic Sensor", "Live traffic incidents API", 10),
+    "reddit": ("Reddit", "Social Discussion", "Reddit RSS + Arctic Shift archive", 5),
+    "youtube": ("YouTube", "Social Discussion", "Comments on news-channel videos (Data API)", 10),
+    "news": ("News (Google News + YouTube headlines)", "Press & Media", "RSS and news-channel video titles", 10),
+    "telegram": ("Telegram", "Social Stream", "Public channel pages", 5),
+    "mastodon": ("Mastodon", "Social Discussion", "Public hashtag timelines", 10),
+    "bluesky": ("Bluesky", "Social Discussion", "AT Protocol search", 10),
+    "official": ("Official advisories", "Government Portal", "Agency websites (none connected; demo advisories only)", 30),
+    "citizen": ("Test reports", "Citizen App", "Typed into the dashboard's report box", 0),
+    "demo": ("Demo history", "Citizen App", "Synthetic history for the demo (clearly marked)", 0),
+}
+
+
+@app.get("/api/sources")
+def api_sources():
+    """Per-source collection: how much came in, how much became incidents, and when the last NEW item arrived.
+    "quiet" means nothing new lately (the source may simply have nothing), not that it is broken."""
+    def run(c):
+        now = datetime.now(timezone.utc)
+        day = (now - timedelta(hours=24)).isoformat()
+        rows = {r["platform"]: dict(r) for r in c.execute(
+            "SELECT " + PLATFORM + " AS platform, count(*) AS collected, "
+            "sum(CASE WHEN fetched_at > ? THEN 1 ELSE 0 END) AS last24h, sum(processed) AS processed, "
+            "max(fetched_at) AS last_fetch FROM raw_posts GROUP BY platform", (day,))}
+        used = {r["platform"]: r["n"] for r in c.execute(
+            "SELECT " + PLATFORM_R + " AS platform, count(*) AS n FROM incident_reports ir "
+            "JOIN raw_posts r ON r.source=ir.source AND r.source_id=ir.source_id GROUP BY platform")}
+        out = []
+        for key in dict.fromkeys(list(SOURCE_INFO) + list(rows)):
+            name, kind, how, every = SOURCE_INFO.get(key, (key.title(), "Other", "", 0))
+            r = rows.get(key)
+            last = r["last_fetch"] if r else None
+            age = (now - pipeline.parse_time(last)).total_seconds() / 60 if last else None
+            if every == 0:
+                status = "on demand"
+            elif age is None:
+                status = "none yet"
+            elif age <= max(every * 3, 30):
+                status = "active"
+            else:
+                status = "quiet"
+            out.append({"id": key, "name": name, "kind": kind, "how": how, "every_min": every, "status": status,
+                        "collected": r["collected"] if r else 0, "last24h": r["last24h"] or 0 if r else 0,
+                        "in_incidents": used.get(key, 0), "last_new": last,
+                        "simulated": key in ("citizen", "demo", "official")})
+        tot = c.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
+        return {"sources": out, "posts_total": tot["n"], "posts_pending": tot["pending"] or 0}
+    return _with_db(run)
+
 
 @app.get("/api/youtube")
 def api_youtube(limit: int = 500):
