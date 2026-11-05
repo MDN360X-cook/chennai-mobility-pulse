@@ -56,6 +56,10 @@ interface LiveData {
   connection: Connection;
   lastUpdate: Date | null;
   demoData: boolean;
+  /** true once the first /incidents request has finished (successfully or not); until then pages show placeholders */
+  loaded: boolean;
+  /** the last /incidents request failed */
+  failed: boolean;
   refresh: () => void;
 }
 
@@ -78,6 +82,8 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [postsTotal, setPostsTotal] = useState(0);
   const [postsPending, setPostsPending] = useState(0);
   const [demoData, setDemoData] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const alive = useRef(true);
@@ -90,8 +96,11 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setPostsTotal(j.posts_total);
       setPostsPending(j.posts_pending);
       setLastUpdate(new Date());
+      setFailed(false);
     } catch {
-      /* the stream below will keep trying; the header shows the connection state */
+      setFailed(true);                    // the stream keeps retrying; the app shows a banner while this is true
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -166,6 +175,8 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     connection,
     lastUpdate,
     demoData,
+    loaded,
+    failed,
     refresh,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -1,26 +1,32 @@
 import React, { useState } from 'react';
 import { Incident } from '../types/mobility';
 import { IncidentTable } from '../components/incidents/IncidentTable';
-import { IncidentDetailDrawer } from '../components/incidents/IncidentDetailDrawer';
 import { Plus, FileDown, Send } from 'lucide-react';
-import { sendTestReport, useLive } from '../api/LiveData';
+import { sendTestReport } from '../api/LiveData';
+import { useToast } from '../components/ui/Toast';
 import { VERIFICATION_LABEL } from '../api/adapter';
 
 interface IncidentManagementPageProps {
   incidents: Incident[];
   selectedIncident: Incident | null;
   onSelectIncident: (incident: Incident) => void;
-  onSelectRelatedIncident?: (id: string) => void;
+  /** opens the incident panel (the address changes to #/incident/<id>) */
+  onOpen: (incident: Incident) => void;
+  loading?: boolean;
+  feedCount?: number;
+  onShowFeed?: () => void;
 }
 
 export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   incidents,
   selectedIncident,
   onSelectIncident,
-  onSelectRelatedIncident,
+  onOpen,
+  loading = false,
+  feedCount = 0,
+  onShowFeed,
 }) => {
-  const live = useLive();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const toast = useToast();
   const [showReport, setShowReport] = useState(false);
   const [reportText, setReportText] = useState('');
   const [simulatedAgency, setSimulatedAgency] = useState(false);
@@ -33,7 +39,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
 
   const handleRowClick = (incident: Incident) => {
     onSelectIncident(incident);
-    setDrawerOpen(true);
+    onOpen(incident);
   };
 
   const submitReport = async (e: React.FormEvent) => {
@@ -42,6 +48,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
     setReportMsg('Sending…');
     const ok = await sendTestReport(reportText.trim(), simulatedAgency);
     setReportMsg(ok ? 'Sent. It goes through the same pipeline as every other post and appears within a minute if it passes the checks.' : 'Could not send the report.');
+    toast(ok ? 'Report sent. It appears within a minute if it passes the checks.' : 'Could not send the report. Is the server running?', ok ? 'ok' : 'error');
     if (ok) setReportText('');
   };
 
@@ -146,20 +153,20 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         </div>
       </div>
 
-      <IncidentTable incidents={incidents} onSelectIncident={handleRowClick} selectedIncidentId={selectedIncident?.id} />
+      <IncidentTable
+        incidents={incidents}
+        onSelectIncident={handleRowClick}
+        selectedIncidentId={selectedIncident?.id}
+        loading={loading}
+        emptyHint={
+          feedCount > 0 && onShowFeed ? (
+            <button onClick={onShowFeed} className="px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold">
+              Show {feedCount} incident{feedCount === 1 ? '' : 's'} detected only by the TomTom feed
+            </button>
+          ) : null
+        }
+      />
 
-      {drawerOpen && selectedIncident && (
-        <IncidentDetailDrawer
-          incident={selectedIncident}
-          onClose={() => setDrawerOpen(false)}
-          onSelectRelatedIncident={(id) => {
-            const rel = incidents.find((i) => i.id === id);
-            if (rel) onSelectIncident(rel);
-            onSelectRelatedIncident?.(id);
-          }}
-          onChanged={live.refresh}
-        />
-      )}
     </div>
   );
 };

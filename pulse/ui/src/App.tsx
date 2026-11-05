@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar, NavigationPage } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { OverviewPage } from './pages/OverviewPage';
@@ -9,52 +9,129 @@ import { AIIntelligencePage } from './pages/AIIntelligencePage';
 import { OfficialCommitmentsPage } from './pages/OfficialCommitmentsPage';
 import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
+import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
 import { Incident } from './types/mobility';
 
 // the 3D map brings its own library, so it loads only when someone opens it
 const Map3DPage = lazy(() => import('./pages/Map3DPage'));
 
+// ---------------------------------------------------------------- addresses: #/overview, #/incidents, #/incident/458 ...
+// Hash addresses need no server support, survive a refresh, work with the back button, and can be shared.
+const PAGES: NavigationPage[] = ['overview', 'map', 'heat3d', 'incidents', 'analytics', 'ai', 'commitments', 'sources'];
+const TITLES: Record<NavigationPage, string> = {
+  overview: 'Overview',
+  map: 'Live map',
+  heat3d: '3D density map',
+  incidents: 'Incidents',
+  analytics: 'Analytics',
+  ai: 'Briefing',
+  commitments: 'Commitments',
+  sources: 'Sources & evidence',
+};
+
+interface Route {
+  page: NavigationPage;
+  incident: string | null;
+}
+
+const parseHash = (): Route => {
+  const [a = '', b] = window.location.hash.replace(/^#\/?/, '').split('/');
+  if (a === 'incident' && b) return { page: 'incidents', incident: decodeURIComponent(b) };
+  return { page: (PAGES as string[]).includes(a) ? (a as NavigationPage) : 'overview', incident: null };
+};
+
+const go = (path: string) => {
+  window.location.hash = '#/' + path;
+};
+
 function Dashboard() {
   const live = useLive();
-  const [currentPage, setCurrentPage] = useState<NavigationPage>('overview');
+  const toast = useToast();
+  const [route, setRoute] = useState<Route>(parseHash);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   // Most incidents come from the TomTom traffic feed alone (nobody has reported them). They are hidden by default so
   // that incidents people actually reported stand out; the header switch shows them.
   const [showFeed, setShowFeed] = useState(false);
   const [onlyYouTube, setOnlyYouTube] = useState(false);
+  const under = useRef<NavigationPage | null>(null);          // the page shown behind an open incident panel
+
+  useEffect(() => {
+    const on = () => setRoute(parseHash());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+
+  useEffect(() => {
+    if (!route.incident) under.current = route.page;
+  }, [route]);
+
+  const currentPage: NavigationPage = route.incident ? (under.current ?? 'incidents') : route.page;
+
+  useEffect(() => {
+    document.title = `${TITLES[currentPage]} · Chennai Mobility Pulse`;
+  }, [currentPage]);
+
+  // narrow screens start with the sidebar folded
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1100px)');
+    const apply = () => setSidebarCollapsed(mq.matches);
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+
+  // "/" jumps to the search box, as on most sites
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
+        const el = document.querySelector<HTMLInputElement>('input[placeholder^="Search"]');
+        if (el) {
+          e.preventDefault();
+          el.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
 
   const incidents = useMemo(
     () => live.incidents.filter((i) => (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube)),
     [live.incidents, showFeed, onlyYouTube],
   );
-  const selectedIncident: Incident | null = useMemo(
-    () => live.incidents.find((i) => i.id === selectedId) ?? null,
-    [live.incidents, selectedId],
-  );
+  const openId = route.incident ?? selectedId;
+  const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
+
+  // a link to an incident that is no longer active: say so instead of showing nothing
+  useEffect(() => {
+    if (route.incident && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
+      toast(`Incident #${route.incident} is not active any more (incidents leave the map 3 hours after the last report).`, 'error');
+      go(under.current ?? 'incidents');
+    }
+  }, [route.incident, live.loaded, live.incidents, toast]);
 
   const select = (inc: Incident | null) => setSelectedId(inc ? inc.id : null);
-
-  const handleNavigateToIncident = (incidentId: string) => {
-    if (live.incidents.some((i) => i.id === incidentId)) {
-      setSelectedId(incidentId);
-      setCurrentPage('incidents');
-      setIsDetailDrawerOpen(true);
-    }
+  const openIncident = (id: string) => {
+    if (live.incidents.some((i) => i.id === id)) {
+      setSelectedId(id);
+      go(`incident/${id}`);
+    } else toast(`Incident #${id} is not active any more.`, 'error');
   };
+  const closeIncident = () => go(under.current ?? 'incidents');
 
-  const handleOpenFullDetail = (incident: Incident) => {
-    setSelectedId(incident.id);
-    setIsDetailDrawerOpen(true);
-  };
+  const feedCount = live.incidents.filter((i) => i.feedOnly).length;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#F3F5F8] text-[#14181F]">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#FFC20E] focus:text-[#14181F] focus:px-3 focus:py-2">
+        Skip to content
+      </a>
       <Sidebar
         currentPage={currentPage}
-        onSelectPage={setCurrentPage}
+        onSelectPage={(p) => go(p)}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
         incidentCount={incidents.length}
@@ -70,27 +147,42 @@ function Dashboard() {
           onToggleFeed={() => setShowFeed((v) => !v)}
           onlyYouTube={onlyYouTube}
           onToggleYouTube={() => setOnlyYouTube((v) => !v)}
-          feedCount={live.incidents.filter((i) => i.feedOnly).length}
-          onNavigateToIncident={handleNavigateToIncident}
+          feedCount={feedCount}
+          onNavigateToIncident={openIncident}
           onRefreshData={live.refresh}
         />
 
+        {live.failed && (
+          <div role="alert" className="no-print px-6 py-2 bg-[#D12B1F]/10 border-b border-[#D12B1F]/30 text-xs text-[#9b1c13] flex items-center justify-between gap-4">
+            <span>
+              <strong>Cannot reach the server.</strong> The page shows the last data it received and will keep retrying.
+            </span>
+            <button onClick={live.refresh} className="underline font-semibold shrink-0">
+              Try now
+            </button>
+          </div>
+        )}
+
         {live.demoData && (
-          <div className="px-6 py-1.5 bg-[#C77700]/10 border-b border-[#C77700]/30 text-xs text-[#8a5a12]">
+          <div className="no-print px-6 py-1.5 bg-[#C77700]/10 border-b border-[#C77700]/30 text-xs text-[#8a5a12]">
             <strong>Demo history is loaded.</strong> Trends and recurring-problem figures include clearly marked synthetic data
             (incidents whose summary starts with [DEMO]).
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto bg-[#F3F5F8]">
+        <main id="main" className="flex-1 overflow-y-auto bg-[#F3F5F8]">
           {currentPage === 'overview' && (
             <OverviewPage
               incidents={incidents}
               hotspots={live.hotspots}
-              onSelectIncident={select}
-              onNavigateToMap={() => setCurrentPage('map')}
-              onNavigateToIncidents={() => setCurrentPage('incidents')}
-              onNavigateToCommitments={() => setCurrentPage('commitments')}
+              onSelectIncident={(inc) => {
+                select(inc);
+              }}
+              onNavigateToMap={() => go('map')}
+              onNavigateToIncidents={() => go('incidents')}
+              onNavigateToCommitments={() => go('commitments')}
+              feedCount={feedCount}
+              onShowFeed={() => setShowFeed(true)}
             />
           )}
 
@@ -100,7 +192,7 @@ function Dashboard() {
               hotspots={live.hotspots}
               selectedIncident={selectedIncident}
               onSelectIncident={select}
-              onOpenFullDetail={handleOpenFullDetail}
+              onOpenFullDetail={(inc) => openIncident(inc.id)}
             />
           )}
 
@@ -115,24 +207,22 @@ function Dashboard() {
               incidents={incidents}
               selectedIncident={selectedIncident}
               onSelectIncident={select}
-              onSelectRelatedIncident={handleNavigateToIncident}
+              onOpen={(inc) => openIncident(inc.id)}
+              loading={!live.loaded}
+              feedCount={feedCount}
+              onShowFeed={() => setShowFeed(true)}
             />
           )}
 
           {currentPage === 'analytics' && <MobilityAnalyticsPage incidents={incidents} />}
-          {currentPage === 'ai' && <AIIntelligencePage incidents={incidents} onNavigateToIncident={handleNavigateToIncident} />}
-          {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={handleNavigateToIncident} />}
+          {currentPage === 'ai' && <AIIntelligencePage incidents={incidents} onNavigateToIncident={openIncident} />}
+          {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
         </main>
       </div>
 
-      {isDetailDrawerOpen && selectedIncident && (
-        <IncidentDetailDrawer
-          incident={selectedIncident}
-          onClose={() => setIsDetailDrawerOpen(false)}
-          onSelectRelatedIncident={handleNavigateToIncident}
-          onChanged={live.refresh}
-        />
+      {route.incident && selectedIncident && (
+        <IncidentDetailDrawer incident={selectedIncident} onClose={closeIncident} onSelectRelatedIncident={openIncident} onChanged={live.refresh} />
       )}
     </div>
   );
@@ -140,8 +230,10 @@ function Dashboard() {
 
 export default function App() {
   return (
-    <LiveDataProvider>
-      <Dashboard />
-    </LiveDataProvider>
+    <ToastProvider>
+      <LiveDataProvider>
+        <Dashboard />
+      </LiveDataProvider>
+    </ToastProvider>
   );
 }

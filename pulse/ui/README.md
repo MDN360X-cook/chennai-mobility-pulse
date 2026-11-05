@@ -25,3 +25,12 @@ The original single-file dashboard is still available at `/classic`, plus `/data
 
 Anything simulated is labelled SIMULATED. TomTom-only incidents are hidden by default (header switch) so incidents that people
 reported stand out.
+
+## Links and shortcuts
+Every page and incident has an address you can bookmark or share (it survives a refresh and works with the Back button):
+
+    #/overview  #/map  #/heat3d  #/incidents  #/analytics  #/ai  #/commitments  #/sources
+    #/incident/458        opens that incident's panel (a link to one that has ended says so)
+
+Keys: `Esc` closes the incident panel, `/` jumps to the search box, `Tab` shows a yellow focus ring. "Print summary" on the
+Overview prints or saves a clean PDF without the sidebar. The sidebar folds on narrow screens.

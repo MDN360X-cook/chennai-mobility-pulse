@@ -122,3 +122,20 @@
 /* slow pulse ring behind critical map markers */
 .critical-pulse { animation: cmp-pulse 2.2s ease-out infinite; }
 @keyframes cmp-pulse { 0% { transform: scale(.7); opacity: .45; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* Keyboard users can always see where they are */
+:focus-visible { outline: 2px solid #FFC20E; outline-offset: 2px; }
+input:focus-visible, select:focus-visible { outline-offset: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Print / save as PDF: only the page content, on white, flowing over as many pages as needed */
+@media print {
+  aside, header, .no-print, .leaflet-control-container { display: none !important; }
+  html, body, #root { height: auto !important; }
+  .h-screen, .w-screen { height: auto !important; width: auto !important; }
+  .overflow-hidden, main { overflow: visible !important; }
+  body, main { background: #fff !important; }
+}

@@ -3,6 +3,7 @@ import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { useLive } from '../api/LiveData';
+import { Skeleton } from '../components/ui/Skeleton';
 import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
 import {
   Clock,
@@ -21,6 +22,9 @@ interface OverviewPageProps {
   onNavigateToMap: () => void;
   onNavigateToIncidents: () => void;
   onNavigateToCommitments?: () => void;
+  /** how many incidents come only from the TomTom feed, and a way to show them */
+  feedCount?: number;
+  onShowFeed?: () => void;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -30,6 +34,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigateToMap,
   onNavigateToIncidents,
   onNavigateToCommitments,
+  feedCount = 0,
+  onShowFeed,
 }) => {
   const live = useLive();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -65,12 +71,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       {/* 1. Heading */}
-      <div className="pb-3 border-b border-[#DDE2E8]">
-        <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
-        <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 3 hours.</p>
+      <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
+          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 3 hours.</p>
+        </div>
+        <button onClick={() => window.print()} className="no-print px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
+          Print summary
+        </button>
       </div>
 
       {/* 2. Key numbers as one ledger row (counted from the live data) */}
+      {!live.loaded ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]" aria-busy="true">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="px-4 py-3 space-y-2">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-8 w-12" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]">
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Active incidents</span>
@@ -99,6 +121,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <a href="/review" target="_blank" rel="noreferrer" className="text-[11px] text-[#14181F] underline">Open review queue</a>
         </div>
       </div>
+      )}
 
       {/* 3. Main Section: Chennai Map (~65%) + Needs Attention (~35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
@@ -181,6 +204,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </div>
 
               <div className="space-y-2">
+                {live.loaded && needsAttentionIncidents.length === 0 && (
+                  <div className="p-4 border border-dashed border-[#DDE2E8] text-sm text-[#5A6472]">
+                    <p className="font-semibold text-[#14181F]">Nothing reported by people right now.</p>
+                    <p className="mt-1">Incidents appear here within a minute of a report that passes the checks.</p>
+                    {feedCount > 0 && onShowFeed && (
+                      <button onClick={onShowFeed} className="mt-3 px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold text-[#14181F]">
+                        Show {feedCount} detected by the TomTom feed
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!live.loaded && [0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
                 {needsAttentionIncidents.map((inc) => {
                   const isSelected = selectedIncident?.id === inc.id;
                   const isCritical = inc.severity === 'CRITICAL';

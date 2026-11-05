@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useToast } from '../ui/Toast';
 import { Incident, ClaimCheck } from '../../types/mobility';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
 import {
@@ -17,6 +18,7 @@ import {
   CheckCircle2,
   XCircle,
   HelpCircle,
+  Link2,
 } from 'lucide-react';
 import { getReviewer, reviewAction, setReviewer } from '../../api/LiveData';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, sourceName } from '../../api/adapter';
@@ -64,6 +66,14 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   const [reviewer, setReviewerState] = useState(getReviewer());
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
+
+  // Esc closes the panel, as people expect from a side panel
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [onClose]);
 
   if (!incident) return null;
   const isCritical = incident.severity === 'CRITICAL';
@@ -75,11 +85,13 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       reason = window.prompt('Why is this incident being rejected? (required, recorded in the audit log)') ?? '';
       if (!reason.trim()) return;
     }
+    if (action === 'resolve' && !window.confirm('Mark this incident as resolved? It will leave the active list and stop counting as ongoing.')) return;
     setReviewer(reviewer);
     setBusy(true);
     const res = await reviewAction(incident.rawId, action, reason);
     setBusy(false);
     setMessage(res.message);
+    toast(res.message, res.ok ? 'ok' : 'error');
     if (res.ok) onChanged?.();
   };
 
@@ -93,7 +105,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   ];
 
   return (
-    <div className="fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#DDE2E8] shadow-2xl z-50 flex flex-col overflow-hidden">
+    <div role="dialog" aria-label={`Incident ${incident.id}: ${incident.title}`} className="no-print fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#DDE2E8] shadow-2xl z-50 flex flex-col overflow-hidden">
       <div className="p-4 lg:p-5 bg-[#FFFFFF] border-b border-[#DDE2E8] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 flex-wrap">
           <span className="font-mono text-sm font-bold text-[#14181F] bg-[#E8ECF1] px-2.5 py-1 rounded-sm">#{incident.id}</span>
@@ -105,6 +117,18 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             {VERIFICATION_LABEL[incident.verificationStatus]}
           </span>
         </div>
+        <button
+          onClick={() => {
+            navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}#/incident/${incident.id}`);
+            toast('Link copied. Anyone with access to this dashboard can open this incident.');
+          }}
+          aria-label="Copy link to this incident"
+          title="Copy link to this incident"
+          className="ml-auto mr-1 flex items-center gap-1.5 px-2 py-1.5 text-xs text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+        >
+          <Link2 className="w-4 h-4" />
+          Copy link
+        </button>
         <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-sm text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors">
           <X className="w-5 h-5" />
         </button>

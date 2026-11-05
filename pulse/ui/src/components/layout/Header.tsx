@@ -86,12 +86,13 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex items-center gap-2 shrink-0">
         <button
           onClick={onToggleFeed}
-          title="Incidents detected only by the TomTom traffic feed (nobody has reported them). Hidden by default so people's reports stand out."
+          aria-pressed={showFeed}
+          title="Feed-only incidents are detected by the TomTom traffic feed and nobody has reported them. They are hidden by default so reports from people stand out."
           className={toggle(showFeed)}
         >
-          TomTom-only <span className="font-semibold">{feedCount}</span>
+          {showFeed ? 'Hide' : 'Show'} feed-only <span className="font-semibold">{feedCount}</span>
         </button>
-        <button onClick={onToggleYouTube} title="Show only incidents that have a YouTube report" className={toggle(onlyYouTube)}>
+        <button onClick={onToggleYouTube} aria-pressed={onlyYouTube} title="Show only incidents that have a YouTube report" className={toggle(onlyYouTube)}>
           YouTube only
         </button>
 

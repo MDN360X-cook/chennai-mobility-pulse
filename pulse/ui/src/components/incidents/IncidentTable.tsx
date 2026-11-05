@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Skeleton } from '../ui/Skeleton';
 import { Incident } from '../../types/mobility';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
 import {
@@ -13,6 +14,10 @@ interface IncidentTableProps {
   incidents: Incident[];
   onSelectIncident: (incident: Incident) => void;
   selectedIncidentId?: string;
+  /** first load still running: show placeholder rows */
+  loading?: boolean;
+  /** shown under "no incidents" when nothing matches, e.g. a button to reveal the feed-only incidents */
+  emptyHint?: React.ReactNode;
 }
 
 type SortField = 'priorityScore' | 'firstDetected' | 'relatedReportCount';
@@ -21,6 +26,8 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   incidents,
   onSelectIncident,
   selectedIncidentId,
+  loading = false,
+  emptyHint,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -214,6 +221,10 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                   <tr
                     key={item.id}
                     onClick={() => onSelectIncident(item)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelectIncident(item))}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`Open incident ${item.id}: ${item.title}`}
                     className={`cursor-pointer transition-colors group ${
                       isSelected ? 'bg-[#FFF6D1]' : 'hover:bg-[#F3F5F8]'
                     }`}
@@ -279,11 +290,23 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                 );
               })
             ) : (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-[#5A6472] text-sm">
-                  No incidents matched your search or filters.
-                </td>
-              </tr>
+              loading ? (
+                [0, 1, 2, 3, 4].map((i) => (
+                  <tr key={i}>
+                    <td colSpan={7} className="py-4 px-4">
+                      <Skeleton className="h-4 w-full" />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-[#5A6472] text-sm">
+                    <p className="font-semibold text-[#14181F]">No incidents to show.</p>
+                    <p className="mt-1">Nothing matches the search and filters, or nothing is active right now.</p>
+                    {emptyHint && <div className="mt-3">{emptyHint}</div>}
+                  </td>
+                </tr>
+              )
             )}
           </tbody>
         </table>
