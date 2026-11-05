@@ -1,0 +1,11 @@
+# LLM benchmark over 3 runs (64 synthetic posts), mean (min-max)
+
+- Relevance precision: 100.0% (100.0%-100.0%)
+- Relevance recall: 100.0% (100.0%-100.0%)
+- Relevance F1: 100.0% (100.0%-100.0%)
+- False-positive rate: 0.0% (0.0%-0.0%)
+- Category macro-F1: 91.4% (91.4%-91.4%)
+- Language accuracy: 90.1% (89.1%-90.6%)
+- Location accuracy: 97.8% (97.8%-97.8%)
+- Status accuracy: 93.3% (93.3%-93.3%)
+- Event-time accuracy: 50.0% (50.0%-50.0%)

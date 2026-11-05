@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chennai Mobility Pulse</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#e7e9ee; --muted:#8b92a1;
+          --low:#3fb950; --med:#d29922; --high:#f0883e; --crit:#f85149; --ok:#3fb950; --warn:#8b92a1; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text);
+         display:grid; grid-template-columns:380px 1fr; height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  header { padding:14px 16px; border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0 0 2px; } .sub { color:var(--muted); font-size:12px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:12px 16px; border-bottom:1px solid var(--line); }
+  .stat b { display:block; font-size:20px; } .stat span { color:var(--muted); font-size:11px; }
+  #feed { overflow-y:auto; flex:1; }
+  .item { padding:10px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:hover, .item.sel { background:#1e222b; }
+  .row { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .cat { font-weight:600; text-transform:capitalize; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid currentColor; white-space:nowrap; }
+  .Low{color:var(--low)} .Medium{color:var(--med)} .High{color:var(--high)} .Critical{color:var(--crit)}
+  .corroborated{color:var(--ok)} .agency_confirmed{color:#58c4ff} .unverified,.pending,.conflicting{color:var(--warn)} .contradicted,.rejected{color:var(--bad)}
+  .meta { color:var(--muted); font-size:12px; margin-top:3px; }
+  form { display:flex; gap:6px; padding:10px 16px; border-top:1px solid var(--line); }
+  input { flex:1; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:6px; }
+  button { background:#2f81f7; color:#fff; border:0; padding:8px 12px; border-radius:6px; cursor:pointer; }
+  #map { height:100vh; }
+  #detail { position:absolute; right:12px; top:12px; width:360px; max-height:calc(100vh - 24px); overflow-y:auto;
+            background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; z-index:1000; display:none; }
+  #detail h2 { font-size:15px; margin:0 0 6px; text-transform:capitalize; }
+  #detail h3 { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:14px 0 6px; }
+  .rep { border-left:2px solid var(--line); padding:4px 8px; margin:6px 0; font-size:13px; }
+  .rep a { color:#58a6ff; font-size:12px; } .close { float:right; cursor:pointer; color:var(--muted); }
+  .empty { padding:24px 16px; color:var(--muted); }
+.dark-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);}
+</style>
+</head>
+<body>
+<aside>
+  <header><h1>Chennai Mobility Pulse</h1><div class="sub">Live incidents from public posts · <span id="live">connecting…</span> · <a href="/data" style="color:#6ab0ff">Data table</a></div></header>
+  <div class="stats">
+    <div class="stat"><b id="sActive">0</b><span>Active incidents</span></div>
+    <div class="stat"><b id="sHigh">0</b><span>High / critical</span></div>
+    <div class="stat"><b id="sVer">0</b><span>Corroborated</span></div>
+  </div>
+  <div id="layers" style="display:flex;gap:14px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)">
+    <label style="cursor:pointer"><input type="checkbox" id="lyHeat" style="width:auto;flex:none"> Heatmap (7 d)</label>
+    <label style="cursor:pointer"><input type="checkbox" id="lyCl" style="width:auto;flex:none"> Area clusters</label>
+    <a href="/review" style="margin-left:auto;color:#6ab0ff;text-decoration:none">Review &rarr;</a> <a href="/analytics" style="color:#6ab0ff;text-decoration:none">Analytics &rarr;</a>
+  </div>
+  <div id="trending" style="display:none;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px"></div>
+  <label id="feedBar" title="TomTom-only incidents are detected by a traffic sensor feed; nobody has reported them yet. Hidden so people's reports stand out."
+         style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer">
+    <input type="checkbox" id="showFeed" style="flex:none;width:auto"> Show feed-only (TomTom) incidents <b id="nFeed" style="margin-left:auto">0</b></label>
+  <label id="ytBar" title="Show only incidents that have at least one report from a YouTube news video or comment."
+         style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer">
+    <input type="checkbox" id="onlyYT" style="flex:none;width:auto"> YouTube-sourced only <b id="nYT" style="margin-left:auto">0</b></label>
+  <div id="feed"><div class="empty">Waiting for incidents…</div></div>
+  <form id="f"><input id="t" placeholder='Test a report, e.g. "Guindy la semma traffic, accident near Kathipara"'><label title="Demo only: sends the text as an agency advisory, tagged [SIMULATED]. Real agency feeds need authorised access." style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);white-space:nowrap"><input type="checkbox" id="sim" style="flex:none;width:auto"> agency (simulated)</label><button>Send</button></form>
+</aside>
+<div style="position:relative">
+  <div id="map"></div>
+  <div id="detail"></div>
+</div>
+<script>
+const COLORS = {Low:'#3fb950', Medium:'#d29922', High:'#f0883e', Critical:'#f85149'};
+const map = L.map('map').setView([13.04, 80.22], 12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {attribution:'&copy; OpenStreetMap contributors', maxZoom:19, className:'dark-tiles'}).addTo(map);
+const incidents = new Map(), markers = new Map();
+let selected = null, showFeed = false, onlyYT = false;
+const isYT = r => r.source === 'youtube' || /youtube\.com|youtu\.be/.test(r.url || '');      // comment, or a news-video headline
+const hasYT = i => (i.reports || []).some(isYT);
+const visible = i => (showFeed || !i.feed_only) && (!onlyYT || hasYT(i));   // feed-only = detected by TomTom, no person has reported it
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m/60) + ' h ago'; };
+const label = c => (c || '').replace(/_/g, ' ');
+const CLAIM_NAMES = {issue:'Issue', location:'Place', time:'Time', cause:'Cause', service_impact:'Impact'};
+const solid = v => v === 'corroborated' || v === 'agency_confirmed';
+
+const fadeOpacity = inc => .2 + .45 * Math.max(0, 1 - (Date.now() - new Date(inc.last_seen)) / 60000 / 180);   // older = fainter
+
+function upsert(inc) {
+  if (inc.verification === 'rejected' || inc.review_status === 'merged') {   // ruled out or merged away: off the map
+    incidents.delete(inc.id);
+    const old = markers.get(inc.id); if (old) { map.removeLayer(old); markers.delete(inc.id); }
+    return;
+  }
+  incidents.set(inc.id, inc);
+  const done = inc.status === 'resolved', col = done ? '#8b949e' : (COLORS[inc.severity_band] || '#888');
+  const style = {radius: 7 + Math.min(inc.n_sources, 10) * 1.5, color: col, fillColor: col,
+                 fillOpacity: done ? .2 : fadeOpacity(inc), weight: solid(inc.verification) ? 3 : 1,
+                 dashArray: done ? '2 4' : solid(inc.verification) ? null : '4 3'};
+  let m = markers.get(inc.id);
+  if (!m) { m = L.circleMarker([inc.lat, inc.lon], style).on('click', () => show(inc.id)); markers.set(inc.id, m); }
+  else { m.setStyle(style); m.setRadius(style.radius); m.setLatLng([inc.lat, inc.lon]); }
+  m.bindTooltip(`${label(inc.category)} · ${esc(inc.place)}`);
+  applyVisibility(inc);
+}
+
+function applyVisibility(inc) {
+  const m = markers.get(inc.id); if (!m) return;
+  if (visible(inc)) { if (!map.hasLayer(m)) m.addTo(map); } else if (map.hasLayer(m)) map.removeLayer(m);
+}
+
+function render() {
+  const all = [...incidents.values()];
+  document.getElementById('nFeed').textContent = all.filter(i => i.feed_only).length;
+  document.getElementById('nYT').textContent = all.filter(hasYT).length;
+  const list = all.filter(visible).sort((a, b) => (b.rank ?? b.severity) - (a.rank ?? a.severity));   // evidence-based priority
+  document.getElementById('sActive').textContent = list.length;
+  document.getElementById('sHigh').textContent = list.filter(i => ['High','Critical'].includes(i.severity_band)).length;
+  document.getElementById('sVer').textContent = list.filter(i => solid(i.verification)).length;
+  document.getElementById('feed').innerHTML = list.length ? list.map(i => `
+    <div class="item ${i.id === selected ? 'sel' : ''}" onclick="show(${i.id})">
+      <div class="row"><span class="cat">${label(i.category)} <span class="meta" title="Priority: severity, freshness, verification confidence and impact">· priority ${i.rank ?? ''}</span>${hasYT(i) ? ' <span class="pill" style="background:#3a1c1c;color:#ff8a80">▶ YouTube</span>' : ''}</span><span class="pill ${i.severity_band}">${i.severity_band} ${i.severity}</span></div>
+      <div class="row meta"><span>${esc(i.place)} · ${i.n_reports} report(s) · ${ago(i.last_seen)}${i.status && i.status !== 'unknown' ? ' · ' + label(i.status) : ''}</span>
+        <span class="pill ${i.verification}">${label(i.verification)}</span></div>
+    </div>`).join('') : '<div class="empty">No active incidents.</div>';
+  if (selected) show(selected, false);
+}
+
+function show(id, pan = true) {
+  const i = incidents.get(id); if (!i) return;
+  selected = id;
+  if (pan) map.setView([i.lat, i.lon], 15);
+  const d = document.getElementById('detail');
+  d.style.display = 'block';
+  d.innerHTML = `<span class="close" onclick="this.parentElement.style.display='none';selected=null;render()">✕</span>
+    <h2>${label(i.category)} — ${esc(i.place)}</h2>
+    <div><span class="pill ${i.severity_band}">${i.severity_band} · ${i.severity}/100</span>
+         <span class="pill ${i.verification}">${label(i.verification)}${i.verify_confidence ? ' · ' + Math.round(i.verify_confidence*100) + '%' : ''}</span></div>
+    <div class="meta">${esc(i.summary)}</div>
+    <div class="meta">Status <b>${esc(label(i.status || 'unknown'))}</b>${i.status_note ? ' (' + esc(i.status_note) + ')' : ''}${i.direction ? ' · direction <b>' + esc(i.direction) + '</b>' : ''}${i.cause ? ' · cause <b>' + esc(i.cause) + '</b>' : ''}${i.language ? ' · ' + esc(i.language) : ''}</div>
+    ${i.review_status && i.review_status !== 'pending' ? `<div class="meta">Authority review: <b>${esc(i.review_status)}</b> by ${esc(i.reviewed_by)}${i.review_note ? ' — ' + esc(i.review_note) : ''}</div>` : ''}
+    <div class="meta">Route to <b>${esc(i.authority)}</b> · first seen ${ago(i.first_seen)} · ${i.n_independent || i.n_sources} independent source(s)</div>
+    <div class="meta">Evidence: <b>${i.n_reports}</b> report(s) → <b>${i.n_independent || 0}</b> independent${i.n_reports ? ' (' + Math.round(100 * (i.n_independent || 0) / i.n_reports) + '%)' : ''} · ${i.n_sources} unique author(s)</div>
+    ${(i.evidence_log || []).length > 1 ? `<div class="meta">Corroboration: ${i.evidence_log.map(e => e.n_independent + ' indep · ' + e.verification + (e.confidence != null ? ' ' + Math.round(e.confidence*100) + '%' : '')).join(' → ')}</div>` : ''}
+    <h3>Time and impact</h3>
+    <div class="meta">Priority <b>${i.rank ?? '-'}</b>/100 <span title="35% severity, 25% freshness, 25% verification confidence, 15% impact; cleared incidents sink">(why?)</span></div>
+    <div class="meta">${i.freshness ? `<b>${i.freshness.label}</b> (last report ${i.freshness.age_min} min ago)` : ''} · reported for ~${i.duration_min || 0} min${i.recirculated ? ' · <span class="unverified">possibly recirculated (same wording as an expired incident)</span>' : ''}</div>
+    ${i.trend ? `<div class="meta">Trend <b>${i.trend.label}</b> (${i.trend.last30} report(s) in the last 30 min, ${i.trend.prev30} in the 30 before)${i.escalation ? ' · <span class="conflicting">escalated: ' + esc(i.escalation) + '</span>' : ''}</div>` : ''}
+    <div class="meta">Impact <b>${i.impact ? i.impact.level : 'low'}</b>${i.impact && i.impact.factors.length ? ': ' + i.impact.factors.map(esc).join(', ') : ''}</div>
+    ${i.recurrence && i.recurrence.days >= 2 ? `<div class="meta">Recurring: ${label(i.category)} at ${esc(i.place)} on <b>${i.recurrence.days}</b> different days in the last 30</div>` : ''}
+    ${(i.claims || []).length ? `<h3>Claim checks · ${Math.round(100 * (i.completeness || 0))}% verified</h3>` + i.claims.map(c => `
+      <div class="rep"><span class="${c.status === 'supported' ? 'corroborated' : c.status === 'contradicted' ? 'contradicted' : 'unverified'}">${c.status === 'supported' ? '✔' : c.status === 'contradicted' ? '✘' : '?'}</span>
+        <b>${CLAIM_NAMES[c.claim] || c.claim}</b>: ${esc(c.claimed)}
+        <div class="meta">${esc(c.status)}${c.status !== 'unverified' ? ' · ' + Math.round(c.confidence * 100) + '%' : ''}${c.note ? ' · ' + esc(c.note) : ''}
+        ${(c.supporting || []).length ? '<br>Supported by: ' + c.supporting.map(s => esc(s.source) + ' "' + esc(s.quote || (s.text || '').slice(0, 70)) + '"').join('; ') : ''}
+        ${(c.contradicting || []).length ? '<br>Contradicted by: ' + c.contradicting.map(s => esc(s.source) + ' "' + esc(s.quote || (s.text || '').slice(0, 70)) + '"').join('; ') : ''}</div></div>`).join('') : ''}
+    <h3>Verification</h3><div class="meta">${esc(i.verify_reason || 'Checking other sources…')}</div>
+    ${(i.evidence || []).map(e => `<div class="rep"><b>${esc(e.source)}</b>${e.distance_m != null ? ' · ' + e.distance_m + ' m away' : ''}<br>${esc(e.text)}
+       ${e.url ? `<br><a href="${esc(e.url)}" target="_blank" rel="noopener">open</a>` : ''}</div>`).join('')}
+    <h3>Reports (${i.n_reports})</h3>
+    ${i.reports.map(r => `<div class="rep"><b>${isYT(r) ? '▶ YouTube' + (r.source === 'news' ? ' news video' : ' comment') : esc(r.source)}</b> · ${r.posted_at ? ago(r.posted_at) : ''}${r.relation ? ' · <b>' + esc(r.relation) + '</b>' + (r.relation !== 'original' ? ' (' + Math.round(r.similarity || 0) + '% similar)' : '') : ''}${r.analysis && r.analysis.sentiment ? ' · ' + esc(r.analysis.sentiment) : ''}${r.analysis && r.analysis.relevance != null ? ' · relevance ' + Math.round(r.analysis.relevance*100) + '%' : ''}<br>${esc(r.text)}
+       ${r.image_url ? `<br><img src="${esc(r.image_url)}" referrerpolicy="no-referrer" style="max-width:100%;border-radius:6px;margin-top:6px">` : ''}
+       ${r.url ? `<br><a href="${esc(r.url)}" target="_blank" rel="noopener">source</a>` : ''}</div>`).join('')}`;
+  document.querySelectorAll('.item').forEach(el => el.classList.toggle('sel', el.getAttribute('onclick') === `show(${id})`));
+}
+
+async function load() {
+  const r = await fetch('/incidents'); const j = await r.json();
+  j.incidents.forEach(upsert); render();
+}
+function live() {
+  const es = new EventSource('/events');
+  es.onopen = () => document.getElementById('live').textContent = 'live';
+  es.onerror = () => document.getElementById('live').textContent = 'reconnecting…';
+  es.onmessage = ev => { JSON.parse(ev.data).forEach(upsert); render(); };
+}
+document.getElementById('showFeed').onchange = e => {
+  showFeed = e.target.checked;
+  incidents.forEach(applyVisibility); render();
+};
+document.getElementById('onlyYT').onchange = e => {
+  onlyYT = e.target.checked;
+  incidents.forEach(applyVisibility); render();
+};
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault(); const t = document.getElementById('t');
+  if (!t.value.trim()) return;
+  await fetch('/report', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(document.getElementById('sim').checked
+      ? {text: '[SIMULATED agency advisory] ' + t.value, source: 'official'} : {text: t.value})});
+  t.value = '';
+};
+setInterval(() => { incidents.forEach(i => { const m = markers.get(i.id); if (m && i.status !== 'resolved') m.setStyle({fillOpacity: fadeOpacity(i)}); }); render(); }, 60000);   // "x min ago" + fading
+
+async function loadTrends() {
+  try {
+    const j = await (await fetch('/api/trends')).json(), el = document.getElementById('trending');
+    el.style.display = j.emerging.length ? 'block' : 'none';
+    el.innerHTML = '<b style="color:var(--high)">▲ Trending now</b>' + j.emerging.map(e =>
+      `<div class="meta">${esc(e.place)}: ${e.last30} reports in 30 min (usual ${e.baseline_per30}) · ${e.ratio}× normal</div>`).join('');
+  } catch (e) {}
+}
+loadTrends(); setInterval(loadTrends, 30000);
+
+// map layers: heatmap of reported incidents and groups of nearby open incidents
+let heatLayer = null;
+const clusterLayer = L.layerGroup().addTo(map);
+async function loadHeat() {
+  const on = document.getElementById('lyHeat').checked;
+  if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
+  if (!on || !L.heatLayer) return;                       // plugin missing (offline): skip quietly
+  const j = await (await fetch('/api/map/heatmap?days=7')).json();
+  heatLayer = L.heatLayer(j.points, {radius: 28, blur: 22, maxZoom: 14}).addTo(map);
+}
+async function loadClusters() {
+  clusterLayer.clearLayers();
+  if (!document.getElementById('lyCl').checked) return;
+  const j = await (await fetch('/api/map/clusters?hours=6&radius=1500')).json();
+  j.clusters.filter(c => c.incidents >= 2).forEach(c => L.circle([c.lat, c.lon], {radius: c.radius_m, color: '#6ab0ff',
+    weight: 1, dashArray: '6 4', fillOpacity: .06}).bindTooltip(`${c.incidents} open incidents in this area: ${c.places.join(', ')}`).addTo(clusterLayer));
+}
+document.getElementById('lyHeat').onchange = loadHeat;
+document.getElementById('lyCl').onchange = loadClusters;
+setInterval(() => { loadHeat(); loadClusters(); }, 60000);
+load().then(live);
+</script>
+</body>
+</html>

@@ -1,0 +1,148 @@
+"""
+Authority review: a human confirms, rejects, resolves, merges or corrects an incident, or keeps it pending.
+
+The AI proposes (extraction, claim checks, status); the reviewer decides. Every action is written to review_actions
+with who, when, why and the before/after state. Automation never undoes a reviewer's reject, merge or resolve.
+ponytail: reviewer identity is a typed name (plus an optional shared key via REVIEW_KEY), not real accounts.
+"""
+import json
+import pipeline as p
+
+ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
+
+
+class ReviewError(ValueError):
+    pass
+
+
+def _log(con, inc_id, actor, action, old, new, reason, details=None):
+    con.execute("INSERT INTO review_actions(incident_id, at, actor, action, old_state, new_state, reason, details) "
+                "VALUES(?,?,?,?,?,?,?,?)", (inc_id, p.now_iso(), actor, action, old, new, reason, json.dumps(details or {})))
+
+
+def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_into=None):
+    """Apply one reviewer action. Returns the incident's review fields. Raises ReviewError on invalid requests."""
+    actor, reason = (actor or "").strip(), (reason or "").strip()
+    if not actor:
+        raise ReviewError("Reviewer name is required.")
+    if action not in ACTIONS:
+        raise ReviewError(f"Unknown action '{action}'. Use one of: {', '.join(ACTIONS)}.")
+    inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    if not inc:
+        raise ReviewError("Incident not found.")
+    if inc["review_status"] == "merged":
+        raise ReviewError(f"Incident #{inc_id} was merged into #{inc['merged_into']}; act on that one.")
+    old, now, details = inc["review_status"] or "pending", p.now_iso(), {}
+    new = old
+
+    if action == "confirm":
+        new = "confirmed"
+    elif action == "keep_pending":
+        new = "pending"
+    elif action == "reject":
+        if not reason:
+            raise ReviewError("A reason is required to reject an incident.")
+        new = "rejected"
+        con.execute("UPDATE incidents SET verification='rejected' WHERE id=?", (inc_id,))
+    elif action == "resolve":
+        new = "resolved"
+        con.execute("INSERT INTO status_log VALUES(?,?,?,?,?)",
+                    (inc_id, now, inc["status"], "resolved", f"closed by reviewer {actor}"))
+        con.execute("UPDATE incidents SET status='resolved', status_note=?, resolved_at=? WHERE id=?",
+                    (f"closed by reviewer {actor}", now, inc_id))
+    elif action == "correct":
+        if not category and not place:
+            raise ReviewError("Give a corrected category and/or place.")
+        if category:
+            if category not in p.CATEGORIES:
+                raise ReviewError(f"Unknown category '{category}'.")
+            details["category"] = [inc["category"], category]
+            con.execute("UPDATE incidents SET category=?, authority=? WHERE id=?",
+                        (category, p.AUTHORITY.get(category, "GCTP"), inc_id))
+        if place:
+            g = p.GAZ.match(place)
+            if not g:
+                raise ReviewError(f"'{place}' is not in the Chennai place list.")
+            details["place"] = [inc["place"], g["name"]]
+            con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=? WHERE id=?",
+                        (g["name"], g["lat"], g["lon"], g["radius_m"], inc_id))
+        # the claims were checked against the old category/place: check again
+        con.execute("UPDATE incidents SET verification='pending', verified_n=NULL WHERE id=?", (inc_id,))
+        con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc_id,))
+        new = old                                     # a correction is not a verdict
+    elif action == "merge":
+        new = "merged"
+        details = _merge(con, inc, merge_into)
+
+    if action == "merge":                             # the source row is now a tombstone
+        con.execute("UPDATE incidents SET review_status='merged', merged_into=?, reviewed_by=?, reviewed_at=?, "
+                    "review_note=?, updated_at=? WHERE id=?", (merge_into, actor, now, reason, now, inc_id))
+    else:
+        con.execute("UPDATE incidents SET review_status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? "
+                    "WHERE id=?", (new, actor, now, reason or None, now, inc_id))
+        p.rescore(con, inc_id)
+    _log(con, inc_id, actor, action, old, new, reason, details)
+    con.commit()
+    return {"id": inc_id, "action": action, "review_status": new, "reviewed_by": actor}
+
+
+def _merge(con, src, dst_id):
+    """Fold incident `src` into `dst_id`: its reports move over and the survivor is re-scored and re-verified."""
+    if not dst_id or dst_id == src["id"]:
+        raise ReviewError("Choose a different incident to merge into.")
+    dst = con.execute("SELECT * FROM incidents WHERE id=?", (dst_id,)).fetchone()
+    if not dst:
+        raise ReviewError(f"Incident #{dst_id} not found.")
+    if dst["review_status"] in ("merged", "rejected"):
+        raise ReviewError(f"Incident #{dst_id} was already {dst['review_status']}; pick another.")
+    moved = con.execute("UPDATE incident_reports SET incident_id=? WHERE incident_id=?", (dst_id, src["id"])).rowcount
+    flags = json.loads(dst["flags"] or "{}")
+    for k, v in json.loads(src["flags"] or "{}").items():
+        flags[k] = flags.get(k) or bool(v)
+    con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, "
+                "direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), verification='pending', verified_n=NULL, "
+                "n_reports=(SELECT count(*) FROM incident_reports WHERE incident_id=?), "
+                "n_sources=(SELECT count(DISTINCT author_hash) FROM incident_reports WHERE incident_id=?), "
+                "n_independent=(SELECT count(*) FROM incident_reports WHERE incident_id=? AND relation='original'), "
+                "updated_at=? WHERE id=?",
+                (src["first_seen"], src["last_seen"], json.dumps(flags), src["direction"], src["cause"],
+                 dst_id, dst_id, dst_id, p.now_iso(), dst_id))
+    for i in (src["id"], dst_id):
+        con.execute("DELETE FROM claim_checks WHERE incident_id=?", (i,))
+    p.refresh_status(con, dst_id)
+    p.rescore(con, dst_id)
+    p.log_evidence(con, dst_id)
+    return {"merged_into": dst_id, "reports_moved": moved}
+
+
+def why(d):
+    """Why this incident is in the queue (d is an incident row as built by app.incident_rows)."""
+    out = []
+    if d["verification"] == "conflicting":
+        out.append("Claims conflict between sources")
+    if d["verification"] in ("unverified", "pending") and (d.get("severity") or 0) >= 55:
+        out.append("High severity but not verified")
+    if "disagree" in (d.get("status_note") or ""):
+        out.append("Reports disagree about the status")
+    if d.get("escalation"):
+        out.append("Escalated: " + d["escalation"])
+    if d.get("recirculated"):
+        out.append("Possibly a recirculated old report")
+    return out or ["New incident awaiting review"]
+
+
+def queue_ids(con, hours=24):
+    """Incidents a person should look at: reported by people, recent, and not yet decided."""
+    since = p._since(hours=hours)
+    return [r["id"] for r in con.execute(
+        "SELECT id FROM incidents WHERE last_seen > ? AND COALESCE(review_status, 'pending') = 'pending' "
+        "AND verification != 'rejected' " + p.PEOPLE, (since,))]
+
+
+def history(con, inc_id=None, limit=100):
+    q, args = "SELECT * FROM review_actions", []
+    if inc_id:
+        q += " WHERE incident_id=?"
+        args.append(inc_id)
+    return [dict(r, details=json.loads(r["details"] or "{}"))
+            for r in con.execute(q + " ORDER BY id DESC LIMIT ?", args + [limit])]

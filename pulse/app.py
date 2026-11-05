@@ -1,0 +1,368 @@
+"""
+Chennai Mobility Pulse - API + live map.
+Run:  uvicorn app:app --port 8000      then open http://localhost:8000
+
+Starts three things in one process:
+  - collectors (fetch from Reddit, TomTom, Telegram, news, ...) unless NO_COLLECTORS=1
+  - pipeline worker (extract -> fuse -> verify)
+  - API + live map with Server-Sent Events
+"""
+import os, re, json, time, asyncio, hashlib, threading, logging, sqlite3
+from datetime import datetime, timezone, timedelta
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+import pipeline, review, interact
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+HERE = os.path.dirname(os.path.abspath(__file__))
+app = FastAPI(title="Chennai Mobility Pulse")
+_stop = threading.Event()
+
+@app.on_event("startup")
+def startup():
+    pipeline.db().close()                                   # make sure tables exist
+    threading.Thread(target=pipeline.run_forever, args=(_stop,), daemon=True).start()
+    if os.getenv("NO_COLLECTORS") != "1":
+        import collectors
+        app.state.sched = collectors.start_background()
+
+@app.on_event("shutdown")
+def shutdown():
+    _stop.set()
+
+def incident_rows(con, since_updated=None, ids=None):
+    if ids is not None:                                       # an explicit list (the review queue)
+        q, args = "SELECT * FROM incidents WHERE id IN (%s)" % ",".join("?" * len(ids)), list(ids)
+    else:
+        active_since = (datetime.now(timezone.utc) - timedelta(hours=pipeline.ACTIVE_HOURS)).isoformat()
+        q, args = "SELECT * FROM incidents WHERE last_seen > ?", [active_since]
+        if since_updated:
+            q += " AND updated_at > ?"; args.append(since_updated)
+    out = []
+    for inc in con.execute(q + " ORDER BY severity DESC", args).fetchall():
+        d = dict(inc)
+        d["evidence"] = json.loads(d["evidence"] or "[]")
+        d["flags"] = json.loads(d["flags"] or "{}")
+        d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
+            "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity FROM incident_reports WHERE incident_id=? "
+            "ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
+        d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'tomtom'",
+                                         (inc["id"],)).fetchone()
+        d["claims"] = [{**dict(r), "supporting": json.loads(r["supporting"] or "[]"),
+                        "contradicting": json.loads(r["contradicting"] or "[]")} for r in con.execute(
+            "SELECT claim, claimed, status, confidence, note, supporting, contradicting FROM claim_checks "
+            "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
+        d["evidence_log"] = [dict(r) for r in con.execute(
+            "SELECT at, n_reports, n_independent, verification, confidence FROM evidence_log "
+            "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
+        d["freshness"] = pipeline.freshness(inc["last_seen"])
+        d["duration_min"] = max(0, int((pipeline.parse_time(inc["last_seen"]) -
+                                        pipeline.parse_time(inc["first_seen"])).total_seconds() / 60))
+        d["impact"] = pipeline.impact_of(d["flags"], inc["category"], d["claims"])
+        d["trend"] = None if d["feed_only"] else pipeline.trend(con, inc["id"])
+        d["recurrence"] = None if d["feed_only"] else pipeline.recurrence(con, inc)
+        d["rank"] = pipeline.rank_score(d, d["impact"]["level"], d["freshness"]["score"])
+        out.append(d)
+    return out
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(HERE, "index.html"))
+
+
+@app.get("/data")
+def data_page():
+    return FileResponse(os.path.join(HERE, "data.html"))
+
+# News-video headlines are stored as source 'news' (a publisher) but people want to see them under YouTube.
+PLATFORM = "CASE WHEN source_id LIKE 'yt:%' THEN 'youtube' ELSE source END"
+PLATFORM_R = "CASE WHEN r.source_id LIKE 'yt:%' THEN 'youtube' ELSE r.source END"
+
+@app.get("/api/reports")
+def api_reports(limit: int = 1000):
+    """One row per report: what happened, where, and which platform it came from."""
+    con = pipeline.db()
+    try:
+        rows = [dict(r) for r in con.execute(
+            "SELECT " + PLATFORM_R + " AS platform, r.posted_at, r.text, r.url, r.image_url, r.analysis, r.relation, r.similarity, "
+            "i.id AS incident_id, i.category, i.place, i.lat, i.lon, i.severity, i.severity_band, "
+            "i.verification, i.verify_reason, i.authority, i.n_reports, i.n_sources, i.status, i.direction, i.cause, i.language "
+            "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id "
+            "ORDER BY r.posted_at DESC LIMIT ?", (limit,))]
+        by_platform = [dict(r) for r in con.execute(
+            "SELECT " + PLATFORM + " AS platform, count(*) AS collected, sum(processed) AS processed "
+            "FROM raw_posts GROUP BY platform ORDER BY collected DESC")]
+        return {"reports": rows, "by_platform": by_platform}
+    finally:
+        con.close()
+
+@app.get("/api/rejected")
+def api_rejected(limit: int = 500):
+    """Posts that were collected and read but never became an incident, with the reason."""
+    con = pipeline.db()
+    try:
+        rows = [dict(r) for r in con.execute(
+            "SELECT " + PLATFORM + " AS platform, text, url, posted_at, fetched_at, "
+            "COALESCE(reject_reason, 'Reason not recorded (processed before this feature)') AS reason "
+            "FROM raw_posts WHERE processed=1 AND source != 'tomtom' AND NOT EXISTS ("
+            "SELECT 1 FROM incident_reports ir WHERE ir.source=raw_posts.source AND ir.source_id=raw_posts.source_id) "
+            "ORDER BY fetched_at DESC LIMIT ?", (limit,))]
+        return {"rejected": rows}
+    finally:
+        con.close()
+
+@app.get("/api/youtube")
+def api_youtube(limit: int = 500):
+    """Everything collected from YouTube (news-video headlines and comments), what became of each, and the videos tracked."""
+    def run(c):
+        rows = []
+        for r in c.execute(
+                "SELECT r.source, r.source_id, r.text, r.url, r.posted_at, r.fetched_at, r.processed, r.reject_reason, "
+                "ir.incident_id, i.category, i.place, i.verification, i.severity_band, i.review_status "
+                "FROM raw_posts r LEFT JOIN incident_reports ir ON ir.source=r.source AND ir.source_id=r.source_id "
+                "LEFT JOIN incidents i ON i.id=ir.incident_id "
+                "WHERE r.source='youtube' OR r.source_id LIKE 'yt:%' ORDER BY r.fetched_at DESC LIMIT ?", (limit,)):
+            d = dict(r)
+            m = re.match(r'\[Comment on video "(.*?)"\] (.*)', d["text"], re.S)
+            d["kind"] = "headline" if d["source_id"].startswith("yt:") else "comment"
+            d["video"], d["text"] = (m.group(1), m.group(2)) if m else (None, d["text"])
+            if d["incident_id"] and d["verification"] != "rejected" and d["review_status"] != "merged":
+                d["state"] = "on_map"
+            elif d["processed"]:
+                d["state"] = "rejected"
+                d["reason"] = d["reject_reason"] or "Reason not recorded"
+            else:
+                d["state"] = "waiting"
+            rows.append(d)
+        videos = []
+        for cursor, kind in (("yt_news", "news channel"), ("yt_search", "keyword search")):
+            try:
+                row = c.execute("SELECT value FROM cursors WHERE source=?", (cursor,)).fetchone()
+            except sqlite3.OperationalError:                      # the collectors have not created the table yet
+                row = None
+            videos += [{"id": k, "title": v, "kind": kind, "url": f"https://www.youtube.com/watch?v={k}"}
+                       for k, v in json.loads(row[0] if row else "{}").items()]
+        return {"items": rows, "videos": videos}
+    return _with_db(run)
+
+@app.get("/review")
+def review_page():
+    return FileResponse(os.path.join(HERE, "review.html"))
+
+class ReviewAction(BaseModel):
+    actor: str
+    action: str
+    reason: str = ""
+    category: str | None = None
+    place: str | None = None
+    merge_into: int | None = None
+    key: str = ""
+
+@app.get("/api/review/queue")
+def api_review_queue(hours: int = 24):
+    """Incidents a person should look at, most important first, each with the reason it is here."""
+    def run(c):
+        ids = review.queue_ids(c, min(max(hours, 1), 168))
+        rows = incident_rows(c, ids=ids) if ids else []
+        for d in rows:
+            d["why"] = review.why(d)
+        rows.sort(key=lambda d: -d["rank"])
+        since = pipeline._since(hours=min(max(hours, 1), 168))
+        res_ids = [r["id"] for r in c.execute(
+            "SELECT id FROM incidents WHERE last_seen > ? AND status='resolved' AND verification != 'rejected' "
+            "AND COALESCE(review_status, 'pending') != 'merged' " + pipeline.PEOPLE, (since,))]
+        resolved = incident_rows(c, ids=res_ids) if res_ids else []
+        return {"queue": rows, "resolved": resolved, "categories": pipeline.CATEGORIES,
+                "places": sorted(x["name"] for x in pipeline.GAZ.places), "key_required": bool(os.getenv("REVIEW_KEY"))}
+    return _with_db(run)
+
+@app.post("/api/review/{inc_id}/action")
+def api_review_action(inc_id: int, a: ReviewAction):
+    expected = os.getenv("REVIEW_KEY")                        # optional shared key; real accounts are future work
+    if expected and a.key != expected:
+        raise HTTPException(403, "Wrong or missing review key.")
+    con = pipeline.db()
+    try:
+        return review.act(con, inc_id, a.action, a.actor, a.reason, a.category, a.place, a.merge_into)
+    except review.ReviewError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+def _check_key(key):
+    expected = os.getenv("REVIEW_KEY")
+    if expected and key != expected:
+        raise HTTPException(403, "Wrong or missing review key.")
+
+class DraftReq(BaseModel):
+    incident_id: int
+    kind: str
+    actor: str
+    key: str = ""
+
+class MsgAction(BaseModel):
+    actor: str
+    text: str | None = None
+    reason: str = ""
+    key: str = ""
+
+@app.post("/api/interactions/draft")
+def api_draft(r: DraftReq):
+    """Draft messages to the incident's individual reporters. Nothing is sent; a person must approve each one."""
+    _check_key(r.key)
+    con = pipeline.db()
+    try:
+        return {"drafts": interact.draft_for_incident(con, r.incident_id, r.kind, r.actor)}
+    except interact.InteractionError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.get("/api/interactions")
+def api_interactions(status: str = "", limit: int = 100):
+    return _with_db(lambda c: {"messages": interact.listing(c, status or None, min(max(limit, 1), 500)),
+                               "sender": interact.SENDER, "delivery": interact.DELIVERY})
+
+def _msg(fn, inter_id, body):
+    _check_key(body.key)
+    con = pipeline.db()
+    try:
+        return fn(con, inter_id)
+    except interact.InteractionError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.post("/api/interactions/{inter_id}/approve")
+def api_approve(inter_id: int, a: MsgAction):
+    return _msg(lambda c, i: interact.approve(c, i, a.actor, a.text), inter_id, a)
+
+@app.post("/api/interactions/{inter_id}/reject")
+def api_msg_reject(inter_id: int, a: MsgAction):
+    return _msg(lambda c, i: interact.reject(c, i, a.actor, a.reason), inter_id, a)
+
+@app.post("/api/interactions/opt-out")
+def api_opt_out(author_ref: str):
+    """Simulates the reporter replying STOP."""
+    return _with_db(lambda c: interact.opt_out(c, author_ref))
+
+@app.get("/api/review/log")
+def api_review_log(incident_id: int | None = None, limit: int = 50):
+    return _with_db(lambda c: {"actions": review.history(c, incident_id, min(max(limit, 1), 500))})
+
+@app.get("/analytics")
+def analytics_page():
+    return FileResponse(os.path.join(HERE, "analytics.html"))
+
+def _with_db(fn):
+    con = pipeline.db()
+    try:
+        return fn(con)
+    finally:
+        con.close()
+
+@app.get("/api/analytics/localities")
+def api_localities(days: int = 30, feed: int = 0):
+    return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed))})
+
+@app.get("/api/analytics/trends")
+def api_trend_series(days: int = 14, feed: int = 0):
+    def run(c):
+        out = pipeline.trends_over_time(c, min(max(days, 2), 90), bool(feed))
+        out["demo_data"] = bool(c.execute("SELECT 1 FROM incidents WHERE summary LIKE '[DEMO]%'").fetchone())
+        return out
+    return _with_db(run)
+
+@app.get("/api/map/heatmap")
+def api_heatmap(days: int = 7, category: str = "", feed: int = 0):
+    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed))})
+
+@app.get("/api/map/clusters")
+def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0):
+    return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed))})
+
+@app.get("/api/trends")
+def api_trends():
+    """Emerging bursts, recurring problems and recent status changes (resolution tracking)."""
+    con = pipeline.db()
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        recurring = [dict(r) for r in con.execute(
+            "SELECT place, category, count(DISTINCT substr(first_seen, 1, 10)) AS days, count(*) AS incidents "
+            "FROM incidents WHERE first_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
+            "WHERE r.incident_id=incidents.id AND r.source != 'tomtom') "
+            "GROUP BY place, category HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since,))]
+        changes = [dict(r) for r in con.execute(
+            "SELECT l.at, l.incident_id, i.place, i.category, l.old_status, l.new_status, l.note "
+            "FROM status_log l JOIN incidents i ON i.id=l.incident_id ORDER BY l.rowid DESC LIMIT 20")]
+        return {"emerging": pipeline.emerging(con), "recurring": recurring, "status_changes": changes}
+    finally:
+        con.close()
+
+@app.get("/api/evidence")
+def api_evidence():
+    """Raw posts vs independent evidence: the numbers behind 'N posts are not N confirmations'."""
+    con = pipeline.db()
+    try:
+        tot = dict(con.execute(
+            "SELECT count(*) AS reports, sum(relation='original') AS independent, sum(relation='copy') AS copies, "
+            "sum(relation='update') AS updates FROM incident_reports WHERE source != 'tomtom'").fetchone())
+        tot["independent"] = tot["independent"] or 0
+        tot["evidence_to_report_ratio"] = round(tot["independent"] / tot["reports"], 2) if tot["reports"] else None
+        cl = con.execute("SELECT count(*) AS n, sum(status='supported') AS ok, sum(status='contradicted') AS bad "
+                         "FROM claim_checks").fetchone()
+        tot["claims_checked"] = cl["n"]
+        tot["claim_agreement_rate"] = round((cl["ok"] or 0) / cl["n"], 2) if cl["n"] else None
+        tot["claims_by_type"] = [dict(r) for r in con.execute(
+            "SELECT claim, count(*) AS checked, sum(status='supported') AS supported, "
+            "sum(status='contradicted') AS contradicted FROM claim_checks GROUP BY claim")]
+        per = [dict(r) for r in con.execute(
+            "SELECT id, place, category, verification, verify_confidence, n_reports, n_sources, n_independent, "
+            "round(1.0 * n_independent / n_reports, 2) AS ratio FROM incidents WHERE n_reports >= 2 "
+            "ORDER BY n_reports DESC LIMIT 100")]
+        return {"social_totals": tot, "incidents": per}
+    finally:
+        con.close()
+
+@app.get("/incidents")
+def incidents():
+    con = pipeline.db()
+    try:
+        rows = incident_rows(con)
+        stats = con.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
+        return {"incidents": rows, "posts_total": stats["n"], "posts_pending": stats["pending"] or 0}
+    finally:
+        con.close()
+
+@app.get("/events")
+async def events():
+    async def stream():
+        last = pipeline.now_iso()
+        while True:
+            con = pipeline.db()
+            try:
+                rows = incident_rows(con, last)
+            finally:
+                con.close()
+            if rows:
+                last = max(r["updated_at"] for r in rows)
+                yield f"data: {json.dumps(rows)}\n\n"
+            else:
+                yield ": keep-alive\n\n"
+            await asyncio.sleep(2)
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+class Report(BaseModel):
+    text: str
+    source: str = "citizen"
+
+@app.post("/report")
+def report(r: Report):
+    """Manual / citizen report - goes through exactly the same pipeline."""
+    con = pipeline.db()
+    sid = hashlib.sha256(f"{r.text}{time.time()}".encode()).hexdigest()[:16]
+    con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at) "
+                "VALUES(?,?,?,?,?,?,?)", (r.source, sid, r.text, sid, pipeline.now_iso(), "", pipeline.now_iso()))
+    con.commit(); con.close()
+    return {"queued": sid}

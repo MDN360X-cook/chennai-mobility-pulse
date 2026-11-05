@@ -1,0 +1,430 @@
+"""
+Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC).
+
+Sources (no paid APIs, no logins to scraped sites):
+  1. TomTom Traffic Incidents API  - real accidents/jams/closures in Chennai (free key, 2,500 req/day)
+  2. Telegram public channels      - scraped from the public t.me/s/<channel> web preview (no account)
+  3. News RSS + full article text  - Google News (EN + Tamil) + city feeds; article body via trafilatura
+                                     (articles often embed viral X / Instagram / Facebook posts)
+  4. Official websites             - traffic advisories, CMRL / GCC / MTC notices (HTML scrape, polite)
+  5. Bluesky search                - free account + app password
+  6. Mastodon hashtag timelines    - public, no auth
+  7. YouTube comments              - free Data API quota
+
+pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-dotenv
+.env: TOMTOM_KEY, BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
+"""
+import os, re, json, sqlite3, hashlib, logging, time
+from datetime import datetime, timezone, timedelta
+from urllib.parse import urljoin, quote
+from urllib import robotparser
+import requests, feedparser
+from bs4 import BeautifulSoup
+from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.schedulers.background import BackgroundScheduler
+from dotenv import load_dotenv
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse.db")
+UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
+CHENNAI_BBOX = (80.10, 12.85, 80.33, 13.23)        # minLon, minLat, maxLon, maxLat
+MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|pothole|road|diversion|"
+                      r"signal|stuck|closed|blocked|போக்குவரத்து|விபத்து|தண்ணீர்|சாலை|"
+                      r"vandi|vellam|mazhai|kuzhi|nikkudhu|nikkuthu|nerisal|நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|"
+                      r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown", re.I)
+
+# ---------- storage ----------
+def db():
+    con = sqlite3.connect(DB, timeout=60)           # wait for the pipeline's write instead of failing after 5 s
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
+    con.execute("""CREATE TABLE IF NOT EXISTS raw_posts(
+        source TEXT, source_id TEXT, text TEXT, author_hash TEXT,
+        posted_at TEXT, url TEXT, fetched_at TEXT, processed INTEGER DEFAULT 0,
+        lat REAL, lon REAL, image_url TEXT,
+        PRIMARY KEY(source, source_id))""")
+    for col in ("lat REAL", "lon REAL", "image_url TEXT"):   # upgrade DBs made by the older script
+        try: con.execute(f"ALTER TABLE raw_posts ADD COLUMN {col}")
+        except sqlite3.OperationalError: pass
+    con.execute("CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, value TEXT)")
+    return con
+
+def get_cursor(con, src):
+    r = con.execute("SELECT value FROM cursors WHERE source=?", (src,)).fetchone()
+    return r[0] if r else None
+
+def set_cursor(con, src, val):
+    con.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (src, str(val)))
+
+def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, image=None):
+    author_hash = hashlib.sha256(str(author).encode()).hexdigest()[:16]   # no raw handles stored
+    cur = con.execute("INSERT OR IGNORE INTO raw_posts(source,source_id,text,author_hash,posted_at,url,fetched_at,lat,lon,image_url)"
+                      " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (source, str(sid), text, author_hash, posted_at, url,
+                       datetime.now(timezone.utc).isoformat(), lat, lon, image))
+    return cur.rowcount
+
+def iso(dt):
+    return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+_robots = {}
+def allowed(url):
+    """Respect robots.txt for every site we scrape."""
+    base = "/".join(url.split("/")[:3])
+    if base not in _robots:
+        rp = robotparser.RobotFileParser(base + "/robots.txt")
+        try: rp.read()
+        except Exception: rp = None
+        _robots[base] = rp
+    rp = _robots[base]
+    return rp is None or rp.can_fetch(UA["User-Agent"], url)
+
+# ---------- 1. TomTom traffic incidents (free key, ground truth) ----------
+TT_FIELDS = ("{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,"
+             "events{description},startTime,from,to,delay}}}")
+TT_CATEGORY = {1: "accident", 6: "jam", 7: "lane closed", 8: "road closed", 9: "road works",
+               11: "flooding", 14: "broken down vehicle"}
+
+def poll_tomtom():
+    key = os.getenv("TOMTOM_KEY")
+    if not key:
+        return
+    con, new = db(), 0
+    r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=30, params={
+        "key": key, "bbox": ",".join(map(str, CHENNAI_BBOX)), "fields": TT_FIELDS,
+        "language": "en-GB", "timeValidityFilter": "present"})
+    if r.status_code != 200:
+        logging.warning("tomtom %s: %s", r.status_code, r.text[:200]); return
+    for inc in r.json().get("incidents", []):
+        p, g = inc["properties"], inc["geometry"]
+        coords = g["coordinates"][0] if g["type"] == "LineString" else g["coordinates"]
+        desc = "; ".join(e["description"] for e in p.get("events", []))
+        cat = TT_CATEGORY.get(p.get("iconCategory"), "incident")
+        text = f"[{cat}] {desc} on {p.get('from', '')} to {p.get('to', '')}, delay {p.get('delay') or 0}s"
+        new += save(con, "tomtom", p["id"], text, "tomtom", p.get("startTime"),
+                    "https://www.tomtom.com/traffic-index/", lat=coords[1], lon=coords[0])
+    con.commit(); logging.info("tomtom: +%d", new)
+
+# ---------- 2. Telegram public channels via t.me/s web preview (no account) ----------
+TG_CHANNELS = []   # public Chennai traffic / news channel usernames, e.g. "channelname"
+
+def poll_tg_web():
+    con, new = db(), 0
+    for ch in TG_CHANNELS:
+        r = requests.get(f"https://t.me/s/{ch}", headers=UA, timeout=20)
+        if r.status_code != 200:
+            continue
+        last = int(get_cursor(con, f"tgw:{ch}") or 0)
+        soup = BeautifulSoup(r.text, "html.parser")
+        for m in soup.select("div.tgme_widget_message[data-post]"):
+            mid = int(m["data-post"].split("/")[-1])
+            body = m.select_one("div.tgme_widget_message_text")
+            t = m.select_one("time[datetime]")
+            if mid <= last or not body:
+                continue
+            new += save(con, "telegram", f"{ch}:{mid}", body.get_text(" ", strip=True), ch,
+                        t["datetime"] if t else None, f"https://t.me/{ch}/{mid}")
+            last = max(last, mid)
+        set_cursor(con, f"tgw:{ch}", last)
+        time.sleep(1.5)                                # be polite
+    con.commit(); logging.info("telegram web: +%d", new)
+
+# ---------- 3. News RSS + full article text ----------
+FEEDS = [
+    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
+    # add city-section RSS feeds of The Hindu, DT Next, TOI Chennai, News Minute, Hindu Tamil, Dinamani here
+]
+
+def article_text(url):
+    """Full article body (embedded X/IG/FB posts inside articles come through as text)."""
+    try:
+        import trafilatura
+        if not allowed(url):
+            return ""
+        html = trafilatura.fetch_url(url)
+        return (trafilatura.extract(html) or "")[:4000] if html else ""
+    except Exception:
+        return ""
+
+def poll_rss():
+    con, new = db(), 0
+    for f in FEEDS:
+        for e in feedparser.parse(f).entries:
+            if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?",
+                           (e.get("id", e.link),)).fetchone():
+                continue
+            posted = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat() if e.get("published_parsed") else None
+            text = f"{e.title}. {e.get('summary', '')}"
+            if MOBILITY.search(e.title):
+                text += "\n" + article_text(e.link)    # only fetch bodies for relevant headlines
+            new += save(con, "news", e.get("id", e.link), text,
+                        e.get("source", {}).get("title", "news"), posted, e.link)
+    con.commit(); logging.info("news: +%d", new)
+
+# ---------- 3b. Reddit via RSS (works only until Reddit ends RSS on 13 Nov 2026) ----------
+# Reddit lets an anonymous client make only a handful of requests a minute per IP (it answers 429 with x-ratelimit-reset).
+# So the design is: ONE combined request per minute for the newest posts of every Chennai subreddit, a site-wide search
+# for Chennai mobility posts in ANY subreddit every 5 minutes, and one keyword search of a single subreddit every 10.
+REDDIT_SUBS = ["chennai_greivance"]   # your own test subreddit name(s) (no "r/"): every post there is taken, keyword or not
+CITY_SUBS = ["Chennai", "chennaicity", "tamilnadu"]   # public subreddits: only posts that look mobility-related are taken
+MULTI_NEW = "https://www.reddit.com/r/" + "+".join(REDDIT_SUBS + CITY_SUBS) + "/new/.rss"
+MOBILITY_Q = "traffic OR accident OR flood OR waterlogging OR bus OR metro OR pothole OR signal OR road"
+# per-subreddit keyword search (catches older posts the "new" feed no longer shows), used one at a time in rotation
+CITY_FEEDS = [f"https://www.reddit.com/r/{sub}/search.rss?q={quote(MOBILITY_Q)}&restrict_sr=1&sort=new" for sub in CITY_SUBS]
+FLAIR_FEEDS = [("chennaicity", "Civic Watch")]   # flair text without the emoji
+# ponytail: plain-text search matches the flair (flair_name: syntax kept returning 0/429); add a flair check if noisy
+CITY_FEEDS += [f"https://www.reddit.com/r/{sub}/search.rss?q={quote(chr(34) + fl + chr(34))}&restrict_sr=1&sort=new"
+               for sub, fl in FLAIR_FEEDS]
+SITE_FEED = ("https://www.reddit.com/search.rss?q=" + quote(f"Chennai ({MOBILITY_Q})") + "&sort=new&t=day")
+OWN_SUBS = {s.lower() for s in REDDIT_SUBS}
+REDDIT_RSS_END = datetime(2026, 11, 13, tzinfo=timezone.utc)
+
+def reddit_image(entry):
+    """Post image from the RSS entry: media thumbnail, else the first i.redd.it / preview.redd.it link."""
+    for m in entry.get("media_thumbnail") or []:
+        if m.get("url"):
+            return m["url"]
+    html = entry.get("summary", "") + (entry.get("content") or [{}])[0].get("value", "")
+    m = re.search(r"https://(?:i|preview)\.redd\.it/[^\"'\s<>]+", html)
+    return m.group(0).replace("&amp;", "&") if m else None
+
+_rl = {"until": 0.0, "wait": 0}          # rate-limit back-off state
+
+def _poll_reddit(feeds):
+    if datetime.now(timezone.utc) >= REDDIT_RSS_END:
+        return                                         # Reddit RSS switched off; skip silently
+    if time.time() < _rl["until"]:
+        return                                         # still inside a rate-limit back-off: do not poke Reddit again
+    con, new, seen = db(), 0, set()
+    for n, f in enumerate(feeds):
+        r = requests.get(f, headers=UA, timeout=20)
+        if r.status_code == 429:
+            told = float(r.headers.get("retry-after") or r.headers.get("x-ratelimit-reset") or 0)
+            _rl["wait"] = min(max(told + 5, _rl["wait"] * 2, 60), 600)     # what Reddit says, doubling while it keeps refusing
+            _rl["until"] = time.time() + _rl["wait"]
+            logging.warning("reddit 429: pausing Reddit for %d s (keeps the IP out of the penalty box)", _rl["wait"])
+            break
+        if r.status_code != 200:
+            logging.warning("reddit %s", r.status_code)
+            continue
+        _rl["wait"] = 0
+        for e in feedparser.parse(r.content).entries:
+            if e.get("id", e.link) in seen:
+                continue
+            seen.add(e.get("id", e.link))
+            body = BeautifulSoup(e.get("summary", ""), "html.parser").get_text(" ", strip=True)
+            body = re.sub(r"\s*submitted by\s+/u/\S+.*$", "", body, flags=re.S).strip()   # RSS footer + raw username
+            if body.lower().startswith(e.title.lower()):
+                body = body[len(e.title):].lstrip(" .")                                   # selftext repeating the title
+            text = f"{e.title}. {body}" if body else e.title
+            own = any(f"/r/{s}/" in e.link.lower() for s in OWN_SUBS)
+            if not own and not MOBILITY.search(text):                                     # other subreddits: mobility posts only
+                continue
+            new += save(con, "reddit", e.get("id", e.link), text[:4000],
+                        e.get("author", "reddit"), e.get("published") or e.get("updated"), e.link,
+                        image=reddit_image(e))
+        con.commit()
+        if n < len(feeds) - 1:
+            time.sleep(8)                              # a second request in the same minute: leave a gap
+    con.commit(); logging.info("reddit: +%d", new)
+
+_rot = {"n": 0}
+
+def poll_reddit():
+    """Runs every minute. Normally exactly one request; two on every 5th minute."""
+    n = _rot["n"]; _rot["n"] += 1
+    feeds = [MULTI_NEW]
+    if n % 5 == 0:
+        feeds.append(SITE_FEED)                        # Chennai mobility posts in ANY subreddit
+    elif n % 10 == 7:
+        feeds.append(CITY_FEEDS[(n // 10) % len(CITY_FEEDS)])
+    return _poll_reddit(feeds)
+
+# ---------- 4. Official websites (advisories / service notices) ----------
+# Fill with the exact notice/advisory page URLs after checking them in a browser.
+OFFICIAL_PAGES = {
+    # "gctp":  "https://<chennai traffic police advisories page>",
+    # "cmrl":  "https://<chennai metro news / service updates page>",
+    # "gcc":   "https://<greater chennai corporation press releases page>",
+}
+
+def poll_official():
+    con, new = db(), 0
+    for name, url in OFFICIAL_PAGES.items():
+        if not allowed(url):
+            logging.info("robots.txt blocks %s", url); continue
+        r = requests.get(url, headers=UA, timeout=30)
+        if r.status_code != 200:
+            continue
+        soup = BeautifulSoup(r.text, "html.parser")
+        for a in soup.find_all("a", href=True):
+            title = a.get_text(" ", strip=True)
+            if len(title) > 15 and MOBILITY.search(title):
+                link = urljoin(url, a["href"])
+                new += save(con, "official", f"{name}:{link}", title, name, None, link)
+    con.commit(); logging.info("official: +%d", new)
+
+# ---------- 5. Bluesky search (free account + app password) ----------
+BSKY = "https://bsky.social/xrpc"
+PLACES = ["Chennai", "Guindy", "Velachery", "Tambaram", "Kathipara", "OMR", "Adyar",
+          "Anna Nagar", "Vadapalani", "Koyambedu", "T Nagar", "Porur"]
+_bsky = {"jwt": None}
+
+def poll_bluesky():
+    if not os.getenv("BSKY_HANDLE"):
+        return
+    con, new = db(), 0
+    since = get_cursor(con, "bsky") or iso(datetime.now(timezone.utc) - timedelta(hours=6))
+    newest = since
+    for place in PLACES:
+        for attempt in range(2):
+            if not _bsky["jwt"]:
+                s = requests.post(f"{BSKY}/com.atproto.server.createSession", timeout=20, json={
+                    "identifier": os.getenv("BSKY_HANDLE"), "password": os.getenv("BSKY_APP_PASSWORD")})
+                s.raise_for_status(); _bsky["jwt"] = s.json()["accessJwt"]
+            r = requests.get(f"{BSKY}/app.bsky.feed.searchPosts", timeout=20,
+                             headers={"Authorization": f"Bearer {_bsky['jwt']}"},
+                             params={"q": f"{place} (traffic OR accident OR flooding OR bus OR metro)",
+                                     "sort": "latest", "limit": 100, "since": since})
+            if r.status_code in (400, 401) and attempt == 0:
+                _bsky["jwt"] = None; continue
+            break
+        if r.status_code != 200:
+            continue
+        for p in r.json().get("posts", []):
+            rec, au = p.get("record", {}), p.get("author", {})
+            created = rec.get("createdAt", "")
+            new += save(con, "bluesky", p["uri"], rec.get("text", ""), au.get("did"), created,
+                        f"https://bsky.app/profile/{au.get('handle')}/post/{p['uri'].rsplit('/', 1)[-1]}")
+            newest = max(newest, created)
+    set_cursor(con, "bsky", newest)
+    con.commit(); logging.info("bluesky: +%d", new)
+
+# ---------- 6. Mastodon hashtag timelines (public, no auth) ----------
+MASTODON = "https://mastodon.social"
+TAGS = ["chennai", "chennairains", "chennaitraffic", "chennaimetro"]
+
+def poll_mastodon():
+    con, new = db(), 0
+    for tag in TAGS:
+        params = {"limit": 40}
+        since = get_cursor(con, f"masto:{tag}")
+        if since: params["since_id"] = since
+        r = requests.get(f"{MASTODON}/api/v1/timelines/tag/{tag}", params=params, headers=UA, timeout=20)
+        if r.status_code != 200:
+            continue
+        posts = r.json()
+        for p in posts:
+            text = BeautifulSoup(p["content"], "html.parser").get_text(" ", strip=True)
+            new += save(con, "mastodon", p["id"], text, p["account"]["acct"], p["created_at"], p["url"])
+        if posts:
+            set_cursor(con, f"masto:{tag}", posts[0]["id"])
+    con.commit(); logging.info("mastodon: +%d", new)
+
+# ---------- 7. YouTube comments (free quota: search rarely, read comments often) ----------
+YT = "https://www.googleapis.com/youtube/v3"
+
+# Chennai / Tamil Nadu news channels (channel ids checked against the API). Their uploads playlist is "UU" + id[2:],
+# which costs 1 quota unit to read instead of 100 for a search. Live streams show up there too.
+NEWS_CHANNELS = {"Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "Polimer News": "UC8Z-VjXBtDJTvq6aqkIskPg",
+                 "News7 Tamil": "UCGyZswzm4G-wEfRQHgMSAuw", "News18 Tamil Nadu": "UCat88i6_rELqI_prwvjspRA",
+                 "ABP Nadu": "UC730W2Tw77OQ8dOOCKWXaPQ"}
+YT_PER_CHANNEL = 3          # newest mobility-related videos kept per channel
+CHENNAI_WORD = re.compile(r"chennai|சென்னை", re.I)
+
+def _yt_videos(con):                                                  # {video_id: title} from both finders
+    return {**json.loads(get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
+
+def find_yt_news_videos():
+    """Latest mobility-related videos (incl. live streams) from the news channels. The title itself is a news report."""
+    key = os.getenv("YT_API_KEY")
+    if not key:
+        return
+    con, vids, new = db(), {}, 0
+    since = iso(datetime.now(timezone.utc) - timedelta(days=2))
+    for name, cid in NEWS_CHANNELS.items():
+        r = requests.get(f"{YT}/playlistItems", timeout=20, params={
+            "key": key, "part": "snippet", "playlistId": "UU" + cid[2:], "maxResults": 15})
+        if r.status_code != 200:
+            logging.info("youtube %s: HTTP %s", name, r.status_code)
+            continue
+        kept = 0
+        for it in r.json().get("items", []):
+            s, vid = it["snippet"], it["snippet"]["resourceId"]["videoId"]
+            title = s.get("title", "")
+            if s.get("publishedAt", "") < since or not (MOBILITY.search(title) or CHENNAI_WORD.search(title)):
+                continue
+            vids[vid] = f"{name}: {title}"
+            kept += 1
+            if MOBILITY.search(title):                                # the headline is itself a report
+                new += save(con, "news", f"yt:{vid}", f"{title} ({name})", name, s.get("publishedAt"),
+                            f"https://www.youtube.com/watch?v={vid}")
+            if kept >= YT_PER_CHANNEL:
+                break
+    set_cursor(con, "yt_news", json.dumps(vids))
+    con.commit(); logging.info("youtube news videos: %d tracked, +%d headlines", len(vids), new)
+
+def find_yt_videos():
+    """Keyword search for other Chennai videos. Costs 100 units a call, so it runs rarely."""
+    key = os.getenv("YT_API_KEY")
+    if not key:
+        return
+    con = db()
+    r = requests.get(f"{YT}/search", timeout=20, params={
+        "key": key, "part": "snippet", "type": "video", "order": "date", "maxResults": 5, "regionCode": "IN",
+        "q": "Chennai traffic OR Chennai rain OR Chennai accident",
+        "publishedAfter": iso(datetime.now(timezone.utc) - timedelta(days=1))})
+    if r.status_code == 200:
+        set_cursor(con, "yt_search", json.dumps({i["id"]["videoId"]: i["snippet"]["title"] for i in r.json().get("items", [])}))
+        con.commit()
+
+def poll_yt_comments():
+    """Comments that look mobility-related are saved with the video title as context, so 'stuck here 2 hours' under a
+    'Velachery flooding' video still gets a place. The prefilter runs on the comment alone, so chatter is dropped."""
+    key = os.getenv("YT_API_KEY")
+    if not key:
+        return
+    con, new, seen = db(), 0, 0
+    for v, title in _yt_videos(con).items():
+        r = requests.get(f"{YT}/commentThreads", timeout=20, params={
+            "key": key, "part": "snippet", "videoId": v, "order": "time", "maxResults": 100,
+            "textFormat": "plainText"})
+        if r.status_code != 200:                                      # comments off, or quota
+            continue
+        for it in r.json().get("items", []):
+            s = it["snippet"]["topLevelComment"]["snippet"]
+            text = s.get("textOriginal", "")
+            seen += 1
+            if MOBILITY.search(text):
+                new += save(con, "youtube", it["id"], f"[Comment on video \"{title}\"] {text}",
+                            s.get("authorChannelId", {}).get("value"), s.get("publishedAt"),
+                            f"https://www.youtube.com/watch?v={v}&lc={it['id']}")
+    con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
+
+# ---------- scheduler ----------
+JOBS = [(poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1),
+        (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
+# ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
+# Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).
+
+def _add_jobs(s):
+    now = datetime.now()
+    for fn, minutes in JOBS:
+        # ponytail: Reddit RSS allows ~1 request per several seconds per IP, so stagger its jobs
+        delay = {poll_yt_comments: 1}.get(fn, 0)
+        start = now + timedelta(minutes=delay)
+        s.add_job(fn, "interval", minutes=minutes, next_run_time=start, max_instances=1)
+
+def start_background():
+    """Used by app.py so one command runs collectors + pipeline + map."""
+    s = BackgroundScheduler()
+    _add_jobs(s); s.start()
+    return s
+
+if __name__ == "__main__":
+    s = BlockingScheduler()
+    _add_jobs(s); s.start()

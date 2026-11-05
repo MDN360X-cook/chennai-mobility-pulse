@@ -1,0 +1,1110 @@
+"""
+Chennai Mobility Pulse - intelligence pipeline.
+
+raw_posts (filled by collectors.py)
+  -> prefilter -> LLM extraction (batch of 10) -> gazetteer geocoding
+  -> incident fusion -> VERIFICATION (searches other sources) -> incidents table
+  -> the live map reads incidents (app.py)
+
+LLM: Gemini free tier -> Groq free tier -> rule-based fallback (works with no key at all).
+Verification sources are plug-ins: subclass EvidenceSource and add it to SOURCES.
+"""
+import os, re, csv, json, math, time, hashlib, sqlite3, logging, collections
+from datetime import datetime, timezone, timedelta
+from urllib.parse import quote_plus
+import requests
+from rapidfuzz import fuzz
+from dotenv import load_dotenv
+
+load_dotenv()
+log = logging.getLogger("pipeline")
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(HERE, "pulse.db")
+UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
+
+CATEGORIES = ["congestion", "accident", "road_blocked", "bus_delay", "bus_breakdown",
+              "metro_disruption", "overcrowding", "waterlogging", "road_damage", "pedestrian"]
+AUTHORITY = {"congestion": "GCTP", "accident": "GCTP", "road_blocked": "GCTP",
+             "bus_delay": "MTC", "bus_breakdown": "MTC", "overcrowding": "MTC",
+             "metro_disruption": "CMRL", "waterlogging": "GCC", "road_damage": "GCC",
+             "pedestrian": "GCC"}
+BASE_SEVERITY = {"accident": 40, "road_blocked": 40, "waterlogging": 30, "congestion": 25,
+                 "metro_disruption": 30, "bus_breakdown": 20, "bus_delay": 15,
+                 "overcrowding": 15, "road_damage": 15, "pedestrian": 10}
+COMPATIBLE = {"accident": {"accident", "congestion", "road_blocked"},
+              "congestion": {"congestion", "accident", "road_blocked", "waterlogging", "bus_delay", "bus_breakdown"},
+              "road_blocked": {"road_blocked", "accident", "congestion", "waterlogging", "bus_delay", "bus_breakdown"},
+              "waterlogging": {"waterlogging", "congestion", "road_blocked", "bus_delay", "bus_breakdown"},
+              # a bus problem at the same place is usually the road problem seen from the bus's side
+              "bus_delay": {"bus_delay", "waterlogging", "road_blocked", "congestion", "accident"},
+              "bus_breakdown": {"bus_breakdown", "waterlogging", "road_blocked", "congestion"}}
+MERGE_WINDOW_MIN, ACTIVE_HOURS, MIN_RADIUS_M = 60, 3, 500
+MOBILITY_RE = re.compile(
+    r"traffic|accident|crash|collision|jam|block|waterlog|flood|thanni|water|bus|metro|train|"
+    r"pothole|road|diversion|signal|stuck|closed|crowd|footpath|varala|late|delay|"
+    r"போக்குவரத்து|விபத்து|தண்ணீர்|சாலை|பேருந்து|மெட்ரோ|"
+    # Tanglish: vehicle, flood, rain, pothole, standing/stuck, congestion; plus road furniture
+    r"vandi|vellam|mazhai|rain|kuzhi|pallam|nikkudhu|nikkuthu|nerisal|lorry|flyover|junction|vehicle|"
+    # more Tanglish that carries a report with no English word: bridge, collided, fell, tree, closed, way, street, not moving
+    r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|"
+    r"ambulance|breakdown|"
+    # Tamil script: congestion, flood, rain, pothole, train, bus (பஸ்), vehicle, signal, water standing, stuck, closed
+    r"நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|நிற்க|மூடப்பட்ட", re.I)
+
+# ---------------------------------------------------------------- database
+def db():
+    con = sqlite3.connect(DB, timeout=30)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("PRAGMA journal_mode=WAL")      # readers and the collectors no longer block behind a writer
+    except sqlite3.OperationalError:
+        pass                                        # another connection holds the file right now; WAL is retried next open
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS raw_posts(
+        source TEXT, source_id TEXT, text TEXT, author_hash TEXT, posted_at TEXT, url TEXT,
+        fetched_at TEXT, processed INTEGER DEFAULT 0, lat REAL, lon REAL, image_url TEXT,
+        PRIMARY KEY(source, source_id));
+    CREATE TABLE IF NOT EXISTS incidents(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, place TEXT, lat REAL, lon REAL,
+        radius_m INTEGER, first_seen TEXT, last_seen TEXT, n_reports INTEGER DEFAULT 0,
+        n_sources INTEGER DEFAULT 0, severity INTEGER DEFAULT 0, severity_band TEXT,
+        authority TEXT, verification TEXT DEFAULT 'pending', verify_reason TEXT,
+        verify_confidence REAL, verified_at TEXT, evidence TEXT, flags TEXT DEFAULT '{}',
+        summary TEXT, updated_at TEXT);
+    CREATE TABLE IF NOT EXISTS incident_reports(
+        incident_id INTEGER, source TEXT, source_id TEXT, text TEXT, url TEXT,
+        author_hash TEXT, posted_at TEXT, image_url TEXT, PRIMARY KEY(source, source_id));
+    CREATE TABLE IF NOT EXISTS llm_cache(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS geo_cache(q TEXT PRIMARY KEY, lat REAL, lon REAL);
+    CREATE TABLE IF NOT EXISTS claim_checks(
+        incident_id INTEGER, claim TEXT, claimed TEXT, status TEXT, confidence REAL,
+        supporting TEXT, contradicting TEXT, note TEXT, checked_at TEXT,
+        PRIMARY KEY(incident_id, claim));
+    CREATE TABLE IF NOT EXISTS interactions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER, platform TEXT, source_id TEXT, author_ref TEXT,
+        language TEXT, kind TEXT, draft_text TEXT, status TEXT, created_at TEXT, reviewed_by TEXT, reviewed_at TEXT,
+        sent_at TEXT, delivery TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS opt_outs(author_ref TEXT PRIMARY KEY, at TEXT);
+    CREATE TABLE IF NOT EXISTS review_actions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER, at TEXT, actor TEXT, action TEXT,
+        old_state TEXT, new_state TEXT, reason TEXT, details TEXT);
+    CREATE TABLE IF NOT EXISTS status_log(
+        incident_id INTEGER, at TEXT, old_status TEXT, new_status TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS evidence_log(
+        incident_id INTEGER, at TEXT, n_reports INTEGER, n_independent INTEGER, verification TEXT, confidence REAL);
+    """)
+    for tbl, col in (("raw_posts", "lat REAL"), ("raw_posts", "lon REAL"), ("raw_posts", "image_url TEXT"), ("raw_posts", "reject_reason TEXT"), ("raw_posts", "llm_tries INTEGER DEFAULT 0"),
+                     ("raw_posts", "next_try TEXT"),
+                     ("incident_reports", "image_url TEXT"), ("incident_reports", "analysis TEXT"),
+                     ("incidents", "status TEXT DEFAULT 'unknown'"), ("incidents", "direction TEXT"),
+                     ("incidents", "cause TEXT"), ("incidents", "language TEXT"),
+                     ("incidents", "n_independent INTEGER DEFAULT 0"), ("incidents", "completeness REAL"), ("incidents", "verified_n INTEGER"),
+                     ("incidents", "peak_severity INTEGER"),
+                     ("incidents", "review_status TEXT DEFAULT 'pending'"), ("incidents", "reviewed_by TEXT"),
+                     ("incidents", "reviewed_at TEXT"), ("incidents", "review_note TEXT"),
+                     ("incidents", "merged_into INTEGER"), ("incidents", "status_note TEXT"), ("incidents", "resolved_at TEXT"),
+                     ("incidents", "escalation TEXT"), ("incidents", "escalated_at TEXT"),
+                     ("incidents", "recirculated INTEGER DEFAULT 0"),
+                     ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
+        try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
+        except sqlite3.OperationalError: pass
+    return con
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+def parse_time(s):
+    if not s:
+        return datetime.now(timezone.utc)
+    for fmt in (None, "%a, %d %b %Y %H:%M:%S %z"):
+        try:
+            d = datetime.fromisoformat(s.replace("Z", "+00:00")) if fmt is None else datetime.strptime(s, fmt)
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            continue
+    return datetime.now(timezone.utc)
+
+def haversine_m(lat1, lon1, lat2, lon2):
+    p = math.pi / 180
+    a = (math.sin((lat2 - lat1) * p / 2) ** 2 +
+         math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2)
+    return 12742000 * math.asin(math.sqrt(a))
+
+# ---------------------------------------------------------------- gazetteer
+class Gazetteer:
+    def __init__(self, path=os.path.join(HERE, "gazetteer.csv")):
+        self.places = []
+        with open(path, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                aliases = [a.strip().lower() for a in r["aliases"].split("|") if a.strip()]
+                self.places.append({"name": r["name"], "aliases": aliases + [r["name"].lower()],
+                                    "lat": float(r["lat"]), "lon": float(r["lon"]),
+                                    "radius_m": int(r["radius_m"])})
+
+    def match(self, mention):
+        """Exact alias inside the mention first, then fuzzy match."""
+        m = mention.lower()
+        best = None
+        for p in self.places:
+            for a in p["aliases"]:
+                if re.search(rf"\b{re.escape(a)}\b", m) and (best is None or len(a) > best[1]):
+                    best = (p, len(a))
+        if best:
+            return best[0]
+        try:
+            from rapidfuzz import fuzz
+            # whole-word spans compared with ratio, not partial_ratio: partial_ratio matched Nanganallur to Sholinganallur
+            # (shared ending) and Madipakkam to Thoraipakkam. 85 still accepts typos like "velachary" or "thambaram".
+            toks = re.findall(r"[\w஀-௿]+", m)       # the Tamil block, whose vowel signs \w alone would split on
+            spans = {" ".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 1, min(i + 4, len(toks)) + 1)}
+            scored = max(((fuzz.ratio(a, s), p) for s in spans for p in self.places for a in p["aliases"]),
+                         key=lambda x: x[0], default=(0, None))
+            if scored[0] >= 85:
+                return scored[1]
+        except ImportError:
+            pass
+        return None
+
+    def find_in_text(self, text):
+        return self.match(text)
+
+    def nearest(self, lat, lon):
+        return min(self.places, key=lambda p: haversine_m(lat, lon, p["lat"], p["lon"]))
+
+GAZ = Gazetteer()
+
+def nominatim(con, q):
+    """Fallback geocoder. 1 request/second policy, results cached forever."""
+    row = con.execute("SELECT lat, lon FROM geo_cache WHERE q=?", (q,)).fetchone()
+    if row:
+        return (row["lat"], row["lon"]) if row["lat"] is not None else None
+    res = None
+    try:
+        time.sleep(1.1)
+        r = requests.get("https://nominatim.openstreetmap.org/search", headers=UA, timeout=15,
+                         params={"q": f"{q}, Chennai, Tamil Nadu", "format": "json", "limit": 1,
+                                 "viewbox": "80.10,13.23,80.33,12.85", "bounded": 1})
+        if r.ok and r.json():
+            res = (float(r.json()[0]["lat"]), float(r.json()[0]["lon"]))
+    except Exception as e:
+        log.debug("nominatim failed: %s", e)
+    con.execute("INSERT OR REPLACE INTO geo_cache VALUES(?,?,?)",
+                (q, res[0] if res else None, res[1] if res else None))
+    return res
+
+# ---------------------------------------------------------------- LLM
+def _gemini(prompt):
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("no gemini key")
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                      params={"key": key}, timeout=60, json={
+                          "contents": [{"parts": [{"text": prompt}]}],
+                          "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
+    r.raise_for_status()
+    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+
+def _groq(prompt):
+    key = os.getenv("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("no groq key")
+    primary = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    # Each Groq model has its own free daily budget. When the primary is rate-limited, a bigger sibling answers instead of
+    # the pipeline dropping to crude keyword rules. Set GROQ_FALLBACK_MODEL= (empty) to turn this off.
+    fallback = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
+    models = [primary] + ([fallback] if fallback and fallback != primary else [])
+    for n, model in enumerate(models):
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}],
+                "response_format": {"type": "json_object"}, "temperature": 0, "max_completion_tokens": 8000}
+        if "gpt-oss" in model:
+            body["reasoning_effort"] = "low"          # reasoning models otherwise burn the token budget and cut the JSON
+        r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=90,
+                          headers={"Authorization": f"Bearer {key}"}, json=body)
+        if r.status_code == 429 and n < len(models) - 1:
+            log.info("groq %s rate-limited, trying %s", model, models[n + 1])
+            continue
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+
+def llm_json(con, prompt):
+    """Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash."""
+    key = hashlib.sha256(prompt.encode()).hexdigest()
+    row = con.execute("SELECT value FROM llm_cache WHERE key=?", (key,)).fetchone()
+    if row:
+        return json.loads(row["value"])
+    for fn in (_gemini, _groq):
+        for attempt in range(3):
+            try:
+                out = json.loads(fn(prompt))
+                con.execute("INSERT OR REPLACE INTO llm_cache VALUES(?,?)", (key, json.dumps(out)))
+                return out
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code == 429 and attempt < 2:
+                    try: wait = float(e.response.headers.get("retry-after", 8))
+                    except ValueError: wait = 8
+                    time.sleep(min(wait + 1, 30)); continue   # free-tier rate limit: wait as told, retry twice
+                log.warning("%s failed: %s", fn.__name__, e); break
+            except Exception as e:
+                log.debug("%s unavailable: %s", fn.__name__, e); break
+    return None
+
+EXTRACT_PROMPT = """You extract mobility incidents in Chennai from public posts written in English, Tamil or Tanglish.
+Return JSON: {"results": [ one object per post, same order ]}.
+Each object:
+{"i": <post index>, "is_mobility": true/false,
+ "relevance": 0.0-1.0 (how sure this is a genuine, current mobility problem),
+ "category": one of %s or null,
+ "language": "english" | "tamil" | "tanglish" | "mixed",
+ "sentiment": "urgent" | "frustrated" | "concerned" | "neutral",
+ "location_mentions": [place names exactly as written],
+ "location_confidence": 0.0-1.0 or null,
+ "location_ambiguous": true if the place is vague ("near the station", "this road") else false,
+ "minutes_ago": integer or null (how long before posting it started, e.g. "20 mins back" -> 20),
+ "status": "ongoing" | "resolved" | "unknown",
+ "direction": direction of travel or affected side, else null,
+ "cause": the underlying reason the author states (rain, accident, roadwork, breakdown, event, VIP movement),
+          NOT the problem itself - "heavy traffic" is the issue, not a cause; null if no reason is given,
+ "claims": {"issue": short text or null, "location": short text or null, "time": short text or null,
+            "cause": short text or null, "service_impact": short text or null},
+ "evidence_spans": [exact phrases from the post that support the fields above],
+ "evidence": {"road_blocked": bool, "vehicles_stuck": bool, "injury": bool, "official_source": bool},
+ "summary": "max 12 words in English"}
+Rules: use null for anything the post does not say - never guess. "claims" holds only what the author asserts.
+Only current, real incidents count as mobility. Opinions, jokes, old news, ads, general discussion -> is_mobility false.
+BUT a complaint about a concrete road or transport problem at a named place IS a mobility report even when it is angry or
+blames the government. Judge the concrete problem and ignore the political tone ("Nanganallur road is in a terrible state,
+what is the government doing" -> road_damage at Nanganallur). Only posts with no concrete road/transport problem at all
+(pure politics, "everything is bad", "roads are bad everywhere in India") are false.
+A post saying an incident has just cleared / reopened / normalised IS a mobility report: is_mobility true, status "resolved".
+NOT mobility (is_mobility false): memes and jokes, retrospectives about past events or past years, comparisons or opinions
+about other cities, petitions and advocacy, weather forecasts, classifieds, prices, travel tips, praise or general chat.
+Category guide: congestion = slow or stuck traffic, signal failure; accident = collision or crash;
+road_blocked = road closed, fallen tree, stalled lorry or diversion blocking the road; waterlogging = water standing
+or flooding on a road; road_damage = potholes or broken road; bus_delay = bus late or not arriving;
+bus_breakdown = a bus itself stalled; overcrowding = crowded bus, train or station; metro_disruption = metro delay or
+stoppage; pedestrian = footpath, crossing or pavement problems. When a post names a root problem and its effects
+(flooding AND buses not coming), choose the root problem.
+status: "ongoing" when the post describes the problem happening now (stuck, not moving, blocked, still rising),
+"resolved" when it says cleared, "unknown" only when nothing indicates either.
+Tanglish = Tamil written in English letters, mixed with English. Spelling is not fixed (nikkudhu/nikkuthu/nikudhu,
+varala/varalai/varavae illa, la/le/ila = "in"), so read by sound. Judge what the post says is happening, not the language.
+Glossary - traffic: "semma traffic"/"jam"=heavy, "vandi nagara matengudhu"=vehicles not moving, "nikkudhu"=standing/stuck,
+"slow ah pogudhu"=moving slowly, "signal work aagala"=signal not working (congestion).
+Water: "thanni nikkudhu/thengi irukku/theengi irukku"=water standing, "vellam"=flood.
+Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
+bad condition (road_damage), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
+through, "maram vizhundhuduchu"=a tree fell, "paalam"=bridge, "diversion la anuppuraanga"=being diverted.
+Accident: "mothiduchu/mothi"=collided, "vizhundhutaanga"=people fell, "adi pattuduchu"=got hurt, "ambulance vandhuruku"=ambulance came.
+Bus/train/metro: "bus varala/varavae illa"=bus not coming (bus_delay), "late ah varudhu"=coming late, "break down aagiduchu"=stalled,
+"romba crowd/kootam"=very crowded, "nikka idam illa"=no room to stand (overcrowding).
+Time: "10 nimisham munnadi"=10 minutes ago, "1 mani neram aachu"=it has been 1 hour, "ippo thaan"=just now, "kaalaila"=this morning.
+Status: "clear aayiduchu/ippo clear/normal aagiduchu"=cleared (resolved), "innum/ippavum nikkudhu"=still happening (ongoing).
+Negation and filler: "illa/illai/venam"=not, "da/di/bro/machan/sir/pls"=filler. "ena panudhu/enna pannuraanga"=what are they doing (a
+rhetorical jab, not a report by itself), "mokka/kalaai"=a lame joke or teasing.
+Examples (these are only illustrations):
+"Ashok Nagar la pipe udanju road la thanni oduthu, bike poga mudiyala" -> mobility, waterlogging, Ashok Nagar, ongoing.
+"Mogappair la road mosama irukku, corporation enna pannuthu?" -> mobility (angry but a concrete road problem), road_damage, Mogappair.
+"Alwarpet la jam ippo clear, vandi poguthu" -> mobility, congestion, Alwarpet, status resolved.
+"Bus stop pakkam romba traffic" -> mobility, congestion, but the place is vague so location_ambiguous true.
+"Perambur la 20 nimisham munnadi accident aachu" -> accident, minutes_ago 20.
+"Naan metro la daily poren, service romba nalla irukku" -> NOT mobility (praise). "Bus fare romba adhigam, government kavanikkanum" ->
+NOT mobility (a price opinion). "Naalaiku mazhai varum nu sonnanga" -> NOT mobility (forecast).
+
+Posts:
+%s"""
+
+TAMIL_RE = re.compile(r"[஀-௿]")
+TANGLISH_RE = re.compile(r"\b(romba|semma|varala|nikkudhu|nikkuthu|aayiduchu|aachu|irukku|illa|mosama|"
+                         r"vandi|thanni|pannunga|ennada|enna|inga|anga|sari|konjam)\b", re.I)
+RESOLVED_RE = re.compile(r"cleared|clear now|resolved|reopened|back to normal|moving now|normal now|clear aayiduchu", re.I)
+ONGOING_RE = re.compile(r"\bstill\b|ongoing|right now|currently|stuck|not moving|nikkudhu|nikkuthu", re.I)
+
+def detect_language(t):
+    if TAMIL_RE.search(t):
+        return "mixed" if re.search(r"[A-Za-z]{3,}", t) else "tamil"
+    return "tanglish" if TANGLISH_RE.search(t) else "english"
+
+def normalize(ext, text):
+    """Fill/repair the analysis fields so downstream code can rely on them (LLM output or rules)."""
+    ext = dict(ext)
+    if ext.get("language") not in ("english", "tamil", "tanglish", "mixed"):
+        ext["language"] = detect_language(text)
+    elif ext["language"] == "tamil" and not TAMIL_RE.search(text):
+        ext["language"] = "tanglish"                # Tamil words in Latin letters are Tanglish, whatever the LLM says
+    if ext.get("status") not in ("ongoing", "resolved"):
+        ext["status"] = "resolved" if RESOLVED_RE.search(text) else "ongoing" if ONGOING_RE.search(text) else "unknown"
+    if ext.get("sentiment") not in ("urgent", "frustrated", "concerned", "neutral"):
+        ext["sentiment"] = "neutral"
+    try:
+        ext["relevance"] = max(0.0, min(1.0, float(ext["relevance"])))
+    except (KeyError, TypeError, ValueError):
+        ext["relevance"] = 1.0 if ext.get("is_mobility") else 0.0
+    c = (ext.get("cause") or "").strip().lower()
+    if c in ("traffic", "traffic jam", "heavy traffic", "congestion", "jam", "none", "unknown") or             c == (ext.get("category") or "").replace("_", " "):
+        ext["cause"] = None                         # the issue restated is not a cause
+    ext.setdefault("claims", {}); ext.setdefault("evidence_spans", [])
+    for k in ("direction", "cause", "location_confidence"):
+        ext.setdefault(k, None)
+    ext["location_ambiguous"] = bool(ext.get("location_ambiguous"))
+    return ext
+
+RULES = [("accident", r"accident|crash|collision|விபத்து|accident aayiduchu|hit by"),
+         ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்"),
+         ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree"),
+         ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
+         ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
+         ("bus_delay", r"bus.*(varala|not (come|arriv)|late|delay|waiting)|no bus"),
+         ("overcrowding", r"overcrowd|crowded|packed|romba crowd"),
+         ("road_damage", r"pothole|damaged road|road damage|craters?"),
+         ("pedestrian", r"footpath|pavement|crossing|streetlight|wheelchair"),
+         ("congestion", r"traffic|jam|congest|slow.moving|bumper|semma traffic|போக்குவரத்து")]
+
+def rule_extract(text):
+    """No-LLM fallback so the system never stops."""
+    t = text.lower()
+    cat = next((c for c, rx in RULES if re.search(rx, t)), None)
+    m = re.search(r"(\d+)\s*(min|mins|minutes)\s*(ago|back)", t)
+    return {"is_mobility": cat is not None, "category": cat, "location_mentions": [text],
+            "minutes_ago": int(m.group(1)) if m else None,
+            "evidence": {"road_blocked": bool(re.search(r"block|closed", t)),
+                         "vehicles_stuck": "stuck" in t, "injury": bool(re.search(r"injur|hurt|ambulance", t)),
+                         "official_source": False},
+            "direction": (lambda d: d.group(1) or d.group(2) if d else None)(
+                re.search(r"towards?\s+([a-z]+)|([a-z]+)\s+side", t)),
+            "summary": text[:80]}
+
+def extract_batch(con, posts):
+    numbered = "\n".join(f"[{i}] {p['text'][:600]}" for i, p in enumerate(posts))
+    out = llm_json(con, EXTRACT_PROMPT % (CATEGORIES, numbered))
+    results = {}
+    if out and isinstance(out.get("results"), list):
+        for r in out["results"]:
+            if isinstance(r, dict) and isinstance(r.get("i"), int):
+                results[r["i"]] = r
+    exts = []
+    for i, post in enumerate(posts):
+        e = results.get(i)
+        if e is None:                                   # LLM missed this post (or is down): rules keep the system alive
+            e = dict(rule_extract(post["text"]), _fallback=True)
+        exts.append(normalize(e, post["text"]))
+    n_rules = sum(1 for e in exts if e.get("_fallback"))
+    log.info("extract: %d post(s) -> %d by LLM, %d by rules%s", len(exts), len(exts) - n_rules, n_rules,
+             "  <-- LLM unavailable or rate-limited" if n_rules else "")
+    return exts
+
+# ---------------------------------------------------------------- source independence
+COPY_SIM = 85          # token-sort similarity (0-100) at/above which two reports count as the same content
+
+def _norm(t):
+    return re.sub(r"\s+", " ", re.sub(r"https?://\S+|[^\w\s]", " ", (t or "").lower())).strip()
+
+def similarity(a, b):
+    a, b = _norm(a), _norm(b)
+    return fuzz.token_sort_ratio(a, b) if a and b else 0.0
+
+def classify_report(con, inc_id, post):
+    """How a new report relates to what the incident already holds:
+       copy     - near-identical text or the same image as an earlier report (a repost, not new evidence)
+       update   - same author again (counts as one source)
+       original - a different author with their own wording (independent evidence)
+    ponytail: lexical similarity, not embeddings; swap in sentence-transformers if paraphrases slip through."""
+    rows = con.execute("SELECT author_hash, text, image_url FROM incident_reports WHERE incident_id=?",
+                       (inc_id,)).fetchall()
+    best = 0.0
+    for row in rows:
+        sim = similarity(post["text"], row["text"])
+        best = max(best, sim)
+        if sim >= COPY_SIM or (post.get("image_url") and post["image_url"] == row["image_url"]):
+            return "copy", best
+    if any(row["author_hash"] == post["author_hash"] for row in rows):
+        return "update", best
+    return "original", best
+
+def log_evidence(con, inc_id):
+    """Append a point to the incident's corroboration history whenever evidence or verdict changes."""
+    i = con.execute("SELECT n_reports, n_independent, verification, verify_confidence FROM incidents WHERE id=?",
+                    (inc_id,)).fetchone()
+    last = con.execute("SELECT n_independent, verification, confidence FROM evidence_log "
+                       "WHERE incident_id=? ORDER BY rowid DESC LIMIT 1", (inc_id,)).fetchone()
+    cur = (i["n_independent"], i["verification"], i["verify_confidence"])
+    if last is None or tuple(last) != cur:
+        con.execute("INSERT INTO evidence_log VALUES(?,?,?,?,?,?)",
+                    (inc_id, now_iso(), i["n_reports"], i["n_independent"], i["verification"], i["verify_confidence"]))
+
+# ---------------------------------------------------------------- verification plug-ins
+class EvidenceSource:
+    """Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...)."""
+    name = "base"
+    def search(self, con, inc):  # -> list of {"source","text","url","time","distance_m"?}
+        return []
+
+class LocalCorpus(EvidenceSource):
+    """Everything the collectors already gathered from OTHER platforms in the last 2 hours."""
+    name = "collected_posts"
+    def search(self, con, inc):
+        since = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
+        # the platform that first reported it can't confirm itself; every OTHER platform can
+        first = con.execute("SELECT source FROM incident_reports WHERE incident_id=? ORDER BY posted_at LIMIT 1",
+                            (inc["id"],)).fetchone()
+        own = {first["source"]} if first else set()
+        hits = []
+        for r in con.execute("SELECT source, text, url, posted_at, lat, lon FROM raw_posts "
+                             "WHERE fetched_at > ? ORDER BY fetched_at DESC LIMIT 2000", (since,)):
+            if r["source"] in own:
+                continue
+            near = (r["lat"] is not None and
+                    haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
+            named = place and any(re.search(rf"\b{re.escape(a)}\b", (r["text"] or "").lower())
+                                  for a in place["aliases"])
+            if near or named:
+                hits.append({"source": r["source"], "text": (r["text"] or "")[:300],
+                             "url": r["url"], "time": r["posted_at"]})
+            if len(hits) >= 8:
+                break
+        return hits
+
+class TomTomNearby(EvidenceSource):
+    """Live TomTom incidents within ~1.5 km (free key)."""
+    name = "tomtom"
+    def search(self, con, inc):
+        key = os.getenv("TOMTOM_KEY")
+        if not key:
+            return []
+        d = 0.015
+        try:
+            r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=20, params={
+                "key": key, "bbox": f"{inc['lon']-d},{inc['lat']-d},{inc['lon']+d},{inc['lat']+d}",
+                "fields": "{incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,startTime}}}",
+                "language": "en-GB", "timeValidityFilter": "present"})
+            r.raise_for_status()
+        except Exception as e:
+            log.debug("tomtom verify failed: %s", e); return []
+        hits = []
+        for i in r.json().get("incidents", []):
+            p, g = i["properties"], i["geometry"]
+            c = g["coordinates"][0] if g["type"] == "LineString" else g["coordinates"]
+            hits.append({"source": "tomtom",
+                         "text": "; ".join(e["description"] for e in p.get("events", [])) +
+                                 f" ({p.get('from', '')} to {p.get('to', '')}, magnitude {p.get('magnitudeOfDelay')})",
+                         "url": "https://www.tomtom.com/traffic-index/", "time": p.get("startTime"),
+                         "distance_m": int(haversine_m(c[1], c[0], inc["lat"], inc["lon"]))})
+        return hits[:5]
+
+class NewsSearch(EvidenceSource):
+    """Live Google News search for this place + issue (free RSS, no key)."""
+    name = "news_search"
+    WORDS = {"accident": "accident", "waterlogging": "waterlogging OR flooding", "congestion": "traffic",
+             "road_blocked": "road closed OR traffic", "metro_disruption": "metro", "bus_delay": "bus",
+             "bus_breakdown": "bus", "overcrowding": "crowd", "road_damage": "road damage OR pothole",
+             "pedestrian": "footpath"}
+    def search(self, con, inc):
+        try:
+            import feedparser
+            q = f'"{inc["place"]}" Chennai ({self.WORDS.get(inc["category"], "traffic")}) when:1d'
+            feed = feedparser.parse(requests.get(
+                f"https://news.google.com/rss/search?q={quote_plus(q)}&hl=en-IN&gl=IN&ceid=IN:en",
+                headers=UA, timeout=20).content)
+        except Exception as e:
+            log.debug("news verify failed: %s", e); return []
+        return [{"source": "news", "text": e.title, "url": e.link, "time": e.get("published")}
+                for e in feed.entries[:5]]
+
+SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch()]   # <- add future sources here
+
+# ---------------------------------------------------------------- claim-level verification
+# A report is split into claims; each claim is checked on its own. The incident status is a deterministic
+# roll-up of the claim results, so "many posts" or one official delay notice never blanket-confirms everything.
+CLAIMS = ("issue", "location", "time", "cause", "service_impact")
+CLAIM_NAMES = {"issue": "Issue", "location": "Place", "time": "Time", "cause": "Cause", "service_impact": "Impact"}
+TOMTOM_ISSUES = {"accident", "congestion", "road_blocked", "waterlogging"}
+
+CLAIM_PROMPT = """You verify the individual claims of a reported mobility incident in Chennai.
+Incident: %s at %s, first reported %s UTC.
+Claims asserted by the reports (and by whom):
+%s
+Reports already attached to this incident (R):
+%s
+Evidence from other sources (E):
+%s
+For EACH claim above decide, using only R and E items written by someone other than the claim's own author:
+- "supported": an independent item explicitly describes the same thing for that claim
+- "contradicted": an independent item says otherwise (cleared, a different place, time or cause)
+- "unverified": no independent item addresses that claim
+Rules: a post never supports its own claim. An item about the same place or a general topic does not support the issue.
+A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
+Return JSON: {"claims": {"<claim name>": {"status": "...", "confidence": 0.0-1.0, "supporting": ["R1", "E2"], "contradicting": [], "quote": "the exact words copied from the cited item that prove it (same language, no translation)", "note": "one short sentence"}}}
+Include only the claims listed."""
+
+def incident_claims(con, inc):
+    """What the incident's reports assert, claim by claim, and who asserted it (copies add nothing)."""
+    out = {c: [] for c in CLAIMS}
+    for row in con.execute("SELECT source, author_hash, text, analysis FROM incident_reports "
+                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy'", (inc["id"],)):
+        a = json.loads(row["analysis"] or "{}")
+        cl = a.get("claims") or {}
+        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6]}
+        out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
+        out["location"].append({**who, "text": cl.get("location") or inc["place"]})
+        when = cl.get("time") or (f"started {a['minutes_ago']} min before posting"
+                                  if a.get("minutes_ago") is not None else None)
+        for name, val in (("time", when), ("cause", cl.get("cause") or a.get("cause")),
+                          ("service_impact", cl.get("service_impact"))):
+            if val:
+                out[name].append({**who, "text": str(val)})
+    return {c: v for c, v in out.items() if v}
+
+def _claim(status="unverified", conf=0.3, note="No independent item addresses this claim.", sup=None, con_=None):
+    return {"status": status, "confidence": conf, "note": note, "supporting": sup or [], "contradicting": con_ or []}
+
+def check_claims(con, inc, claims, reports, evidence):
+    """-> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}}"""
+    res = {c: _claim() for c in claims}
+    r_lab = {f"R{i + 1}": x for i, x in enumerate(reports)}
+    e_lab = {f"E{i + 1}": x for i, x in enumerate(evidence)}
+    who = lambda x: (x["source"], (x["author_hash"] or "")[:6])
+    asserters = {c: {(a["source"], a["author"]) for a in v} for c, v in claims.items()}
+
+    if evidence or len(reports) > 1:               # nothing to compare against otherwise
+        claims_block = "\n".join(
+            f'- {c}: "{v[0]["text"]}" (asserted by ' + ", ".join(sorted({f"{a['source']}/{a['author']}" for a in v})) + ")"
+            for c, v in claims.items())
+        reports_block = "\n".join(f"R{i + 1} ({x['source']}/{(x['author_hash'] or '')[:6]}) {x['text'][:250]}"
+                                  for i, x in enumerate(reports)) or "(none)"
+        evidence_block = "\n".join(
+            f"E{i + 1} ({x['source']}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
+            for i, x in enumerate(evidence)) or "(none)"
+        out = llm_json(con, CLAIM_PROMPT % (inc["category"], inc["place"], inc["first_seen"],
+                                            claims_block, reports_block, evidence_block))
+        for c, v in ((out or {}).get("claims") or {}).items():
+            if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
+                continue
+            ok = lambda labels: [l for l in (labels or []) if l in r_lab or l in e_lab]
+            sup, opp = ok(v.get("supporting")), ok(v.get("contradicting"))
+            if len(asserters[c]) == 1:             # a post never supports its own claim
+                sup = [l for l in sup if not (l in r_lab and who(r_lab[l]) in asserters[c])]
+            status = v["status"]
+            if status == "supported" and not sup:
+                status = "unverified"
+            if status == "contradicted" and not opp:
+                status = "unverified"
+            quote, note = str(v.get("quote") or ""), str(v.get("note") or "")[:160]
+            if status != "unverified":                 # the quoted words must really be in a cited item
+                texts = [(e_lab.get(l) or r_lab.get(l))["text"] or "" for l in (sup if status == "supported" else opp)]
+                if not quote or not any(fuzz.partial_ratio(_norm(quote), _norm(t)) >= 85 for t in texts):
+                    status, note = "unverified", "The judge's supporting quote was not found in the cited item."
+            try:
+                conf = max(0.0, min(1.0, float(v.get("confidence", 0.5))))
+            except (TypeError, ValueError):
+                conf = 0.5
+            res[c] = _claim(status, conf if status != "unverified" else 0.3, note, sup if status == "supported" else [],
+                            opp if status == "contradicted" else [])
+            res[c]["quote"] = quote if status != "unverified" else ""
+
+    # deterministic floors for the two claims every report makes
+    near = [(l, x) for l, x in e_lab.items() if x["source"] == "tomtom" and x.get("distance_m", 9e9) <= 1500]
+    for c in ("issue", "location"):
+        if c not in res or res[c]["status"] == "contradicted":
+            continue
+        n = len(asserters[c])
+        if near and inc["category"] in TOMTOM_ISSUES:
+            res[c] = _claim("supported", 0.8, f"TomTom live incident {near[0][1]['distance_m']} m away", [l for l, _ in near])
+        elif n >= 2 and res[c]["status"] != "supported":
+            res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree", list(r_lab))
+
+    for c in res:                                   # which kinds of source stand behind each claim
+        labels = res[c]["supporting"] + res[c]["contradicting"]
+        res[c]["sources"] = sorted({(e_lab.get(l) or r_lab.get(l))["source"] for l in labels})
+    return res
+
+def overall_status(claims):
+    """Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified,
+    conflicting, rejected."""
+    st = lambda k: claims.get(k, {}).get("status")
+    issue = claims.get("issue")
+    if issue and issue["status"] == "contradicted" and issue["confidence"] >= 0.7:
+        return "rejected", issue["confidence"]
+    opposed = [k for k, v in claims.items() if v["status"] == "contradicted"]
+    if opposed:
+        return "conflicting", max(claims[k]["confidence"] for k in opposed)
+    if st("issue") == "supported" and st("location") == "supported":
+        conf = min(claims["issue"]["confidence"], claims["location"]["confidence"])
+        official = "official" in claims["issue"]["sources"] and "official" in claims["location"]["sources"]
+        return ("agency_confirmed" if official else "corroborated"), conf
+    return "unverified", 0.3
+
+def verify(con, inc):
+    if inc.get("review_status") in ("rejected", "merged"):
+        return                                      # a human already decided; automation must not undo it
+    evidence = []
+    for src in SOURCES:
+        try:
+            evidence += src.search(con, inc)
+        except Exception as e:
+            log.warning("source %s failed: %s", src.name, e)
+    reports = con.execute("SELECT source, author_hash, text FROM incident_reports WHERE incident_id=? "
+                          "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20",
+                          (inc["id"],)).fetchall()
+    # a copy of the incident's own posts is not outside evidence
+    evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
+    claims = incident_claims(con, inc)
+    res = check_claims(con, inc, claims, reports, evidence) if claims else {}
+    status, conf = overall_status(res) if res else ("unverified", 0.3)
+    if status == "corroborated" and not any(s in ("tomtom", "official") for v in res.values() for s in v["sources"]):
+        conf = min(conf, 0.75)                      # citizen/news support alone never reaches official-level confidence
+
+    e_lab = {f"E{i + 1}": x for i, x in enumerate(evidence)}
+    r_lab = {f"R{i + 1}": x for i, x in enumerate(reports)}
+    def snip(l, quote=""):
+        x = e_lab.get(l) or r_lab.get(l)
+        return {"source": x["source"], "text": (x["text"] or "")[:140], "quote": quote,
+                "url": x.get("url") if isinstance(x, dict) else None}
+    used = sorted({l for v in res.values() for l in v["supporting"] + v["contradicting"] if l in e_lab})
+    done = sum(v["status"] == "supported" for v in res.values())
+    completeness = done / len(res) if res else 0.0
+    mark = {"supported": "✔", "contradicted": "✘", "unverified": "?"}
+    reason = ", ".join(f"{CLAIM_NAMES[c]} {mark[v['status']]}" for c, v in res.items())
+    reason = f"{reason} ({done} of {len(res)} claims verified)" if res else "No claims to verify."
+
+    con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc["id"],))
+    for c, v in res.items():
+        claimed = "; ".join(dict.fromkeys(a["text"] for a in claims[c]))[:200]
+        con.execute("INSERT INTO claim_checks VALUES(?,?,?,?,?,?,?,?,?)",
+                    (inc["id"], c, claimed, v["status"], v["confidence"],
+                     json.dumps([snip(l, v.get("quote", "")) for l in v["supporting"]]),
+                     json.dumps([snip(l, v.get("quote", "")) for l in v["contradicting"]]),
+                     v["note"], now_iso()))
+    con.execute("UPDATE incidents SET verification=?, verify_confidence=?, verify_reason=?, verified_at=?, "
+                "evidence=?, completeness=?, verified_n=?, updated_at=? WHERE id=?",
+                (status, conf, reason, now_iso(), json.dumps([e_lab[l] for l in used][:10]), completeness,
+                 inc.get("n_reports"), now_iso(), inc["id"]))
+    rescore(con, inc["id"])
+    log_evidence(con, inc["id"])
+    log.info("incident %s %s -> %s (%s)", inc["id"], inc["place"], status, reason)
+
+def mark_feed_only(con, inc_id):
+    """TomTom-only incident: a sensor feed detected it, nobody independent has reported it yet."""
+    if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'tomtom'", (inc_id,)).fetchone():
+        return                                      # a person reported it too: verify() decides
+    con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.5, "
+                "verify_reason='Detected by the TomTom traffic feed only; no independent report yet.' WHERE id=?",
+                (inc_id,))
+    rescore(con, inc_id)
+    log_evidence(con, inc_id)
+
+# ---------------------------------------------------------------- time and impact intelligence
+QUIET_MIN = 60          # an "ongoing" incident nobody has mentioned for this long is only "potentially resolved"
+
+def freshness(last_seen, now=None):
+    """Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS)."""
+    mins = ((now or datetime.now(timezone.utc)) - parse_time(last_seen)).total_seconds() / 60
+    return {"label": "fresh" if mins < 30 else "ageing" if mins < 120 else "stale",
+            "score": round(max(0.0, 1 - mins / (ACTIVE_HOURS * 60)), 2), "age_min": max(0, int(mins))}
+
+def incident_status(con, inc_id, now=None):
+    """-> (status, note): ongoing | potentially_resolved | resolved | unknown, from what the reports say, in time order.
+    One 'cleared' post is only 'potentially resolved'; two authors or an agency make it 'resolved'."""
+    now = now or datetime.now(timezone.utc)
+    marks = []
+    for row in con.execute("SELECT source, author_hash, posted_at, analysis FROM incident_reports "
+                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy'", (inc_id,)):
+        st = json.loads(row["analysis"] or "{}").get("status")
+        if st in ("ongoing", "resolved"):
+            marks.append((parse_time(row["posted_at"]), st, row["author_hash"], row["source"]))
+    if not marks:
+        return "unknown", ""
+    marks.sort(key=lambda m: m[0])
+    first_clear = next((m[0] for m in marks if m[1] == "resolved"), None)
+    came_back = first_clear is not None and any(m[1] == "ongoing" and m[0] > first_clear for m in marks)
+    note = "Reports disagree: someone reported it ongoing after it was reported cleared" if came_back else ""
+    last = marks[-1]
+    if last[1] == "resolved":
+        last_on = max((m[0] for m in marks if m[1] == "ongoing"), default=None)
+        clear = [m for m in marks if m[1] == "resolved" and (last_on is None or m[0] > last_on)]
+        who = len({m[2] for m in clear})
+        sure = who >= 2 or any(m[3] == "official" for m in clear)
+        return ("resolved" if sure else "potentially_resolved"), note or f"{who} report(s) say it has cleared"
+    quiet = (now - last[0]).total_seconds() / 60
+    if quiet > QUIET_MIN:
+        return "potentially_resolved", f"no report for {int(quiet)} min"
+    return "ongoing", note
+
+def refresh_status(con, inc_id):
+    st, note = incident_status(con, inc_id)
+    if st == "unknown" and con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source='tomtom'",
+                                       (inc_id,)).fetchone():
+        st, note = "ongoing", "detected by the TomTom feed"
+    old = con.execute("SELECT status, review_status FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    if old["review_status"] == "resolved":
+        return                                      # a reviewer closed it: new posts do not silently reopen it
+    if old["status"] != st:
+        con.execute("INSERT INTO status_log VALUES(?,?,?,?,?)", (inc_id, now_iso(), old["status"], st, note))
+        con.execute("UPDATE incidents SET status=?, status_note=?, resolved_at=?, updated_at=? WHERE id=?",
+                    (st, note, now_iso() if st == "resolved" else None, now_iso(), inc_id))
+        rescore(con, inc_id)                            # a cleared incident is less severe
+    else:
+        con.execute("UPDATE incidents SET status_note=? WHERE id=?", (note, inc_id))
+
+def refresh_statuses(con):
+    """Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
+    for row in con.execute("SELECT id FROM incidents WHERE last_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
+                           "WHERE r.incident_id=incidents.id AND r.source != 'tomtom')", (since,)).fetchall():
+        refresh_status(con, row["id"])
+
+def _report_times(con, inc_id):
+    return [parse_time(x["posted_at"]) for x in con.execute(
+        "SELECT posted_at FROM incident_reports WHERE incident_id=? AND source != 'tomtom' "
+        "AND COALESCE(relation, 'original') != 'copy'", (inc_id,))]
+
+def trend(con, inc_id, now=None):
+    """Is the report rate rising, steady, fading or quiet? Last 30 min vs the 30 before."""
+    now = now or datetime.now(timezone.utc)
+    ts = _report_times(con, inc_id)
+    a = sum(now - timedelta(minutes=30) <= t <= now for t in ts)
+    b = sum(now - timedelta(minutes=60) <= t < now - timedelta(minutes=30) for t in ts)
+    label = "quiet" if a == b == 0 else "rising" if a >= 2 and a > b else "fading" if b > a else "steady"
+    return {"label": label, "last30": a, "prev30": b}
+
+def emerging(con, now=None):
+    """Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate."""
+    now = now or datetime.now(timezone.utc)
+    rows = con.execute("SELECT i.place, r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+                       "WHERE r.source != 'tomtom' AND COALESCE(r.relation, 'original') != 'copy' "
+                       "AND i.last_seen > ?", ((now - timedelta(hours=48)).isoformat(),)).fetchall()
+    now_n, base_n = collections.Counter(), collections.Counter()
+    for row in rows:
+        t = parse_time(row["posted_at"])
+        if now - t <= timedelta(minutes=30):
+            now_n[row["place"]] += 1
+        elif now - t <= timedelta(hours=24):
+            base_n[row["place"]] += 1
+    out = []
+    for place, n in now_n.items():
+        base = base_n[place] / 47.0                    # average reports per 30 min over the previous 23.5 h
+        if n >= 3 and n >= 2 * max(base, 0.5):
+            out.append({"place": place, "last30": n, "baseline_per30": round(base, 2),
+                        "ratio": round(n / max(base, 0.5), 1)})
+    return sorted(out, key=lambda x: -x["ratio"])
+
+def recurrence(con, inc):
+    """The same issue at the same place on different days over the last 30 days."""
+    rows = con.execute("SELECT first_seen FROM incidents WHERE place=? AND category=? AND first_seen > ?",
+                       (inc["place"], inc["category"],
+                        (datetime.now(timezone.utc) - timedelta(days=30)).isoformat())).fetchall()
+    days = {str(x["first_seen"])[:10] for x in rows}
+    return {"days": len(days), "incidents": len(rows)}
+
+def recirculated(con, post, lat, lon):
+    """Same wording as a report of an incident that already expired nearby: possibly old news coming round again."""
+    now = datetime.now(timezone.utc)
+    lo, hi = (now - timedelta(hours=72)).isoformat(), (now - timedelta(hours=ACTIVE_HOURS)).isoformat()
+    for row in con.execute("SELECT r.text, i.lat, i.lon FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+                           "WHERE i.last_seen BETWEEN ? AND ? AND r.source != 'tomtom'", (lo, hi)):
+        if haversine_m(lat, lon, row["lat"], row["lon"]) <= 1500 and similarity(post["text"], row["text"]) >= COPY_SIM:
+            return True
+    return False
+
+def impact_of(flags, category, claims=()):
+    """How much the reported problem affects road users and services (separate from severity, which mixes in trust)."""
+    factors = []
+    if flags.get("road_blocked"): factors.append("road blocked")
+    if flags.get("injury"): factors.append("injury reported")
+    if flags.get("vehicles_stuck"): factors.append("vehicles stuck")
+    if category in ("bus_delay", "bus_breakdown", "overcrowding"): factors.append("bus service affected")
+    if category == "metro_disruption": factors.append("metro service affected")
+    for c in claims:
+        if c.get("claim") == "service_impact" and c.get("claimed"):
+            factors.append("service impact reported")
+            break
+    score = 2 * ("road blocked" in factors) + 2 * ("injury reported" in factors) + len(
+        [f for f in factors if f not in ("road blocked", "injury reported")])
+    return {"level": "high" if score >= 4 else "moderate" if score >= 2 else "low", "factors": factors}
+
+# ---------------------------------------------------------------- spatial and historical intelligence
+# Everything here counts REPORTS and incidents, not traffic: a rise in posts is not a measured rise in congestion.
+PEOPLE = ("AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
+          "AND r.source != 'tomtom')")                   # incidents at least one person reported
+
+def _since(days=0, hours=0):
+    return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
+
+def locality_stats(con, days=30, include_feed=False):
+    """Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days)."""
+    rows = con.execute("SELECT place, category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
+                       "FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                       + ("" if include_feed else PEOPLE), (_since(days),)).fetchall()
+    by = collections.defaultdict(list)
+    for r in rows:
+        by[r["place"]].append(r)
+    out = []
+    for place, rs in by.items():
+        seen = {str(r["first_seen"])[:10] for r in rs}
+        ev = sum(r["n_independent"] or 0 for r in rs)
+        good = sum(r["verification"] in ("corroborated", "agency_confirmed") for r in rs)
+        out.append({"place": place, "incidents": len(rs), "days_seen": len(seen),
+                    "reports": sum(r["n_reports"] or 0 for r in rs), "independent": ev,
+                    "verified_share": round(good / len(rs), 2),
+                    "top_category": collections.Counter(r["category"] for r in rs).most_common(1)[0][0],
+                    "avg_severity": round(sum(r["severity"] or 0 for r in rs) / len(rs)),
+                    "lat": round(sum(r["lat"] for r in rs) / len(rs), 5),
+                    "lon": round(sum(r["lon"] for r in rs) / len(rs), 5),
+                    "score": round(len(rs) + 0.5 * len(seen) + 0.1 * ev, 1),
+                    "hotspot": len(rs) >= 3 or len(seen) >= 2})
+    return sorted(out, key=lambda x: -x["score"])
+
+def clusters(con, hours=6, radius_m=1500, include_feed=False):
+    """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
+    rows = con.execute("SELECT id, place, category, lat, lon, n_reports, severity FROM incidents "
+                       "WHERE last_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
+                       + ("" if include_feed else PEOPLE) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
+    groups = []
+    for r in rows:
+        for g in groups:
+            if haversine_m(g["lat"], g["lon"], r["lat"], r["lon"]) <= radius_m:
+                g["items"].append(r)
+                n = len(g["items"])
+                g["lat"] += (r["lat"] - g["lat"]) / n            # running centroid
+                g["lon"] += (r["lon"] - g["lon"]) / n
+                break
+        else:
+            groups.append({"lat": r["lat"], "lon": r["lon"], "items": [r]})
+    return sorted(({"lat": round(g["lat"], 5), "lon": round(g["lon"], 5), "incidents": len(g["items"]),
+                    "reports": sum(i["n_reports"] or 0 for i in g["items"]),
+                    "places": sorted({i["place"] for i in g["items"]}),
+                    "categories": dict(collections.Counter(i["category"] for i in g["items"])),
+                    "max_severity": max(i["severity"] or 0 for i in g["items"]), "radius_m": radius_m}
+                   for g in groups), key=lambda x: -x["incidents"])
+
+def heat_points(con, days=7, category=None, include_feed=False):
+    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [_since(days)]
+    if category:
+        q += " AND category=?"
+        args.append(category)
+    q += "" if include_feed else " " + PEOPLE
+    return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
+            for r in con.execute(q, args)]
+
+def trends_over_time(con, days=14, include_feed=False):
+    """Incidents and reports per day, plus per-category change between the two halves of the window."""
+    now = datetime.now(timezone.utc)
+    labels = [(now - timedelta(days=d)).date().isoformat() for d in range(days - 1, -1, -1)]
+    per = {d: {"incidents": 0, "reports": 0} for d in labels}
+    half = max(1, days // 2)
+    cut = (now - timedelta(days=half - 1)).date().isoformat()          # dates >= cut are the recent half
+    recent, prev = collections.Counter(), collections.Counter()
+    for r in con.execute("SELECT category, first_seen FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                         + ("" if include_feed else PEOPLE), (_since(days),)):
+        d = str(r["first_seen"])[:10]
+        if d in per:
+            per[d]["incidents"] += 1
+        (recent if d >= cut else prev)[r["category"]] += 1
+    for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+                         "WHERE r.source != 'tomtom' AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
+                         (_since(days),)):
+        d = parse_time(r["posted_at"]).astimezone(timezone.utc).date().isoformat()
+        if d in per:
+            per[d]["reports"] += 1
+    change = [{"category": c, "recent": recent[c], "previous": prev[c],
+               "change_pct": round(100 * (recent[c] - prev[c]) / prev[c]) if prev[c] else None}
+              for c in sorted(set(recent) | set(prev))]
+    return {"days": [{"date": d, **per[d]} for d in labels], "category_change": change, "recent_window_days": half,
+            "note": "Counts of reports and incidents, not measured traffic. Dates are UTC; coverage depends on the sources collected."}
+
+IMPACT_W = {"low": 0.2, "moderate": 0.6, "high": 1.0}
+
+def rank_score(inc, impact_level, fresh_score):
+    """Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink."""
+    conf = (inc.get("verify_confidence") or 0.3) if inc.get("verification") in ("corroborated", "agency_confirmed") else 0.3
+    s = (0.35 * (inc.get("severity") or 0) / 100 + 0.25 * fresh_score + 0.25 * conf
+         + 0.15 * IMPACT_W.get(impact_level, 0.2))
+    if inc.get("review_status") == "confirmed":
+        s += 0.10                                   # an authority reviewer vouched for it
+    s *= 0.3 if inc.get("status") == "resolved" else 0.7 if inc.get("status") == "potentially_resolved" else 1.0
+    return round(100 * s)
+
+# ---------------------------------------------------------------- fusion + severity
+def band(score):
+    return "Critical" if score >= 75 else "High" if score >= 55 else "Medium" if score >= 30 else "Low"
+
+def rescore(con, inc_id):
+    inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    flags = json.loads(inc["flags"] or "{}")
+    score = (BASE_SEVERITY.get(inc["category"], 10) + 10 * math.log2(1 + (inc["n_independent"] or inc["n_sources"]))
+             + 15 * bool(flags.get("road_blocked")) + 15 * bool(flags.get("injury"))
+             + 5 * bool(flags.get("vehicles_stuck"))
+             + 20 * (inc["verification"] == "corroborated") + 25 * (inc["verification"] == "agency_confirmed")
+             - 15 * (inc["verification"] == "conflicting") - 30 * (inc["verification"] == "rejected"))
+    peak = max(inc["peak_severity"] or 0, int(max(0, min(100, score))))     # how bad it got, kept for history
+    score -= 40 * (inc["status"] == "resolved") + 15 * (inc["status"] == "potentially_resolved")
+    score = int(max(0, min(100, score)))
+    con.execute("UPDATE incidents SET severity=?, severity_band=?, peak_severity=?, updated_at=? WHERE id=?",
+                (score, band(score), peak, now_iso(), inc_id))
+
+def fuse(con, post, ext, place, lat, lon, radius):
+    t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
+    if datetime.now(timezone.utc) - t > timedelta(hours=ACTIVE_HOURS):
+        return None, False                              # old report: stored, never shown as active
+    cat = ext["category"]
+    window = (t - timedelta(minutes=MERGE_WINDOW_MIN)).isoformat()
+    best = None
+    for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? "
+                           "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')", (window,)):
+        if inc["category"] not in COMPATIBLE.get(cat, {cat}):
+            continue
+        d = haversine_m(lat, lon, inc["lat"], inc["lon"])
+        if d <= max(MIN_RADIUS_M, radius, inc["radius_m"]) and (best is None or d < best[1]):
+            best = (inc, d)
+    if not best and ext.get("status") == "resolved":
+        return None, False                              # "cleared" with nothing active to clear: nothing to show
+    ev = ext.get("evidence") or {}
+    if best:
+        inc = best[0]
+        flags = json.loads(inc["flags"] or "{}")
+        before = dict(flags)
+        for k, v in ev.items():
+            flags[k] = flags.get(k) or bool(v)
+        con.execute("UPDATE incidents SET last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
+                    (t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
+        added = [k for k in ("road_blocked", "injury") if flags.get(k) and not before.get(k)]
+        if added:                                       # a worse detail appeared after the first report
+            con.execute("UPDATE incidents SET escalation=?, escalated_at=? WHERE id=?",
+                        ("newly reported: " + ", ".join(a.replace("_", " ") for a in added), now_iso(), inc["id"]))
+        inc_id, created = inc["id"], False
+    else:
+        cur = con.execute(
+            "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
+            "flags, summary, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (cat, place, lat, lon, radius, t.isoformat(), t.isoformat(), AUTHORITY.get(cat, "GCTP"),
+             json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso()))
+        inc_id, created = cur.lastrowid, True
+        if post["source"] != "tomtom" and recirculated(con, post, lat, lon):
+            con.execute("UPDATE incidents SET recirculated=1 WHERE id=?", (inc_id,))
+    relation, sim = classify_report(con, inc_id, post)
+    analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
+                                         "location_confidence", "claims", "evidence_spans", "summary", "minutes_ago")}
+    con.execute("INSERT OR IGNORE INTO incident_reports(incident_id, source, source_id, text, url, author_hash, "
+                "posted_at, image_url, analysis, relation, similarity) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (inc_id, post["source"], post["source_id"], post["text"][:1000], post["url"],
+                 post["author_hash"], post["posted_at"], post.get("image_url"), json.dumps(analysis),
+                 relation, round(sim, 1)))
+    con.execute("UPDATE incidents SET direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), "
+                "language=COALESCE(language, ?) WHERE id=?",
+                (ext.get("direction"), ext.get("cause"), ext.get("language"), inc_id))
+    con.execute("UPDATE incidents SET n_reports=(SELECT count(*) FROM incident_reports WHERE incident_id=?), "
+                "n_sources=(SELECT count(DISTINCT author_hash) FROM incident_reports WHERE incident_id=?), "
+                "n_independent=(SELECT count(*) FROM incident_reports WHERE incident_id=? AND relation='original') "
+                "WHERE id=?", (inc_id, inc_id, inc_id, inc_id))
+    refresh_status(con, inc_id)
+    rescore(con, inc_id)
+    log_evidence(con, inc_id)
+    return inc_id, created
+
+# ---------------------------------------------------------------- worker
+TOMTOM_CAT = {"accident": "accident", "jam": "congestion", "lane closed": "road_blocked",
+              "road closed": "road_blocked", "road works": "road_blocked", "flooding": "waterlogging",
+              "broken down vehicle": "road_blocked"}
+
+def process_batch(con, limit=10):
+    posts = con.execute("SELECT * FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?) "
+                        "ORDER BY fetched_at LIMIT ?", (now_iso(), limit)).fetchall()
+    if not posts:
+        return 0
+    posts = [dict(p) for p in posts]
+    to_verify = set()
+    llm_posts = []
+
+    def reject(p, why):                                 # remember WHY a post never reached the map
+        con.execute("UPDATE raw_posts SET reject_reason=? WHERE source=? AND source_id=?",
+                    (why, p["source"], p["source_id"]))
+    for p in posts:
+        if p["source"] == "tomtom" and p["lat"] is not None:
+            # already structured + located: no LLM needed
+            tag = re.match(r"\[(.*?)\]", p["text"] or "")
+            cat = TOMTOM_CAT.get(tag.group(1) if tag else "", "congestion")
+            near = GAZ.nearest(p["lat"], p["lon"])
+            ext = {"category": cat, "summary": p["text"][:80], "evidence": {"official_source": True}}
+            inc_id, _ = fuse(con, p, ext, near["name"], p["lat"], p["lon"], 600)
+            if inc_id:
+                mark_feed_only(con, inc_id)
+        elif MOBILITY_RE.search(p["text"] or ""):
+            llm_posts.append(p)
+        else:
+            reject(p, "No mobility keywords (prefilter)")
+        if not llm_posts or llm_posts[-1] is not p:      # posts waiting for the LLM are marked done after it answers
+            con.execute("UPDATE raw_posts SET processed=1 WHERE source=? AND source_id=?",
+                        (p["source"], p["source_id"]))
+    con.commit()                                        # release the write lock BEFORE waiting on the LLM (can take 30 s+)
+    if llm_posts:
+        for p, ext in zip(llm_posts, extract_batch(con, llm_posts)):
+            tries = p.get("llm_tries") or 0
+            if ext.get("_fallback") and not ext.get("is_mobility") and tries < 3:
+                # the LLM was unavailable and the crude rules see nothing: don't decide for good, try again later
+                wait = timedelta(seconds=45 * (tries + 1))
+                con.execute("UPDATE raw_posts SET llm_tries=?, next_try=? WHERE source=? AND source_id=?",
+                            (tries + 1, (datetime.now(timezone.utc) + wait).isoformat(), p["source"], p["source_id"]))
+                continue
+            con.execute("UPDATE raw_posts SET processed=1 WHERE source=? AND source_id=?", (p["source"], p["source_id"]))
+            how = "rules fallback" if ext.get("_fallback") else "LLM"
+            if not ext.get("is_mobility") or ext.get("category") not in CATEGORIES or ext["relevance"] < 0.5:
+                reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}")
+                continue                                # noise: not a genuine mobility report
+            if ext["location_ambiguous"]:
+                reject(p, f"Location too vague to map · {ext['category']}")
+                continue                                # "near the station": too vague to put on a map
+            place = None
+            for m in (ext.get("location_mentions") or []) + [p["text"]]:
+                place = GAZ.match(m)
+                if place:
+                    break
+            if place:
+                name, lat, lon, radius = place["name"], place["lat"], place["lon"], place["radius_m"]
+            else:
+                hit = next((nominatim(con, m) for m in ext.get("location_mentions") or [] if m), None)
+                if not hit:
+                    reject(p, f"No Chennai location found · {ext['category']}")
+                    continue                            # no location: keep the post, keep it off the map
+                lat, lon = hit
+                name, radius = (ext["location_mentions"][0][:40]), 800
+            inc_id, created = fuse(con, p, ext, name, lat, lon, radius)
+            if inc_id:
+                to_verify.add(inc_id)
+            else:
+                reject(p, f"Too old, or a 'cleared' report with nothing active · {ext['category']} at {name}")
+    con.commit()
+    for inc_id in to_verify:
+        inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        last = parse_time(inc["verified_at"]) if inc["verified_at"] else None
+        new_reports = inc["n_reports"] != inc["verified_n"]      # fresh evidence can upgrade OR contradict a verdict
+        if inc["verification"] != "agency_confirmed" and (new_reports or
+                last is None or datetime.now(timezone.utc) - last > timedelta(minutes=5)):
+            verify(con, dict(inc))
+            con.commit()
+    return len(posts)
+
+def reverify_pending(con):
+    """Every few minutes, look again at unverified active incidents: new evidence may have arrived."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? AND verification IN ('pending','unverified','conflicting') "
+                           "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
+                           "AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source != 'tomtom') "
+                           "AND (verified_at IS NULL OR verified_at < ?)", (since, cutoff)).fetchall():
+        verify(con, dict(inc)); con.commit()
+
+def run_forever(stop=None):
+    con = db()
+    last_reverify = 0
+    while not (stop and stop.is_set()):
+        try:
+            n = process_batch(con)
+            if time.time() - last_reverify > 300:
+                reverify_pending(con); refresh_statuses(con); con.commit(); last_reverify = time.time()
+        except Exception as e:
+            log.exception("worker error: %s", e); n = 0
+        time.sleep(1 if n else 5)
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    run_forever()

@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+requests
+feedparser
+beautifulsoup4
+trafilatura
+apscheduler
+python-dotenv
+rapidfuzz

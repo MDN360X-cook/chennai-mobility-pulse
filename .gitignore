@@ -1,0 +1,10 @@
+# secrets and local state: never commit
+.env
+venv/
+__pycache__/
+*.pyc
+# live database and its journal files (a consistent copy goes in the zip backup instead)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal

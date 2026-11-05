@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chennai Mobility Pulse - Data</title>
+<style>
+:root{--bg:#0f131a;--panel:#171c26;--line:#262d3a;--txt:#e8ebf0;--mut:#8b94a5;--ok:#3ecf6e;--warn:#f0a23b;--bad:#ef5350}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header a{color:#6ab0ff;text-decoration:none;font-size:13px}
+.sub{color:var(--mut);font-size:12px}
+.chips{display:flex;gap:8px;padding:12px 20px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12px;color:var(--txt)}
+.chip.on{border-color:#6ab0ff;background:#1c2a3f}.chip b{margin-left:6px;color:var(--mut)}
+.bar{display:flex;gap:10px;padding:12px 20px;flex-wrap:wrap}
+input,select,button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit}
+input{min-width:240px}button{cursor:pointer}
+.wrap{padding:0 20px 40px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:1000px}
+th{position:sticky;top:0;background:var(--bg);text-align:left;color:var(--mut);font-weight:600;font-size:12px;padding:8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:hover td{background:#141922}
+.pf{display:inline-block;padding:2px 8px;border-radius:5px;font-size:12px;font-weight:600;background:#22304a;color:#9cc7ff;white-space:nowrap}
+.sev{font-weight:700}.Low{color:#7fc8a9}.Medium{color:#e6d35a}.High{color:var(--warn)}.Critical{color:var(--bad)}
+.v-corroborated{color:var(--ok)}.v-agency_confirmed{color:#58c4ff}.v-unverified{color:var(--mut)}.v-conflicting{color:var(--warn)}.v-rejected,.v-contradicted{color:var(--bad)}.v-pending{color:var(--mut)}
+.txt{max-width:420px;word-break:break-word}.mut{color:var(--mut);font-size:12px}
+a{color:#6ab0ff}
+.tabs{display:flex;gap:6px;padding:10px 20px 0;border-bottom:1px solid var(--line)}
+.tab{padding:8px 16px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;color:var(--mut);background:var(--bg)}
+.tab.on{color:var(--txt);background:var(--panel);border-color:#6ab0ff}.tab b{margin-left:6px}
+</style></head><body>
+<header>
+  <h1>Chennai Mobility Pulse &middot; Data</h1>
+  <a href="/">&larr; Live map</a>
+  <span class="sub" id="status">loading…</span>
+</header>
+<div class="tabs"><span class="tab on" id="tabA">Incident reports<b id="nA"></b></span><span class="tab" id="tabR">Rejected posts<b id="nR"></b></span><span class="tab" id="tabY">YouTube<b id="nY"></b></span></div>
+<div id="viewA">
+<div class="chips" id="chips"></div>
+<div class="bar">
+  <input id="q" placeholder="Search place, issue or text…">
+  <select id="cat"><option value="">All issue types</option></select>
+  <select id="ver"><option value="">All verification</option><option value="agency_confirmed">agency confirmed</option><option>corroborated</option><option>unverified</option><option>conflicting</option><option>rejected</option><option>pending</option></select>
+  <button id="csv">Download CSV</button>
+</div>
+<div class="wrap"><table>
+<thead><tr>
+ <th data-k="posted_at">Time</th><th data-k="platform">Platform</th><th data-k="category">Issue</th>
+ <th data-k="place">Where</th><th data-k="severity">Severity</th><th data-k="verification">Verified</th>
+ <th>Post / evidence</th><th data-k="incident_id">Incident</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<div id="viewR" style="display:none">
+<div class="bar">
+  <input id="rq" placeholder="Search rejected posts…">
+  <select id="rrea"><option value="">All reasons</option></select>
+  <span class="sub" style="align-self:center">Posts we collected and read but kept off the map, and why.</span>
+</div>
+<div class="wrap"><table>
+<thead><tr><th>Collected</th><th>Platform</th><th>Why rejected</th><th>Post</th></tr></thead>
+<tbody id="rrows"></tbody></table></div>
+</div>
+<div id="viewY" style="display:none">
+<div class="chips" id="ysum"></div>
+<div class="bar">
+  <input id="yq" placeholder="Search YouTube posts or videos…">
+  <select id="yst"><option value="">All outcomes</option><option value="on_map">On the map</option><option value="rejected">Rejected</option><option value="waiting">Waiting</option></select>
+  <select id="yk"><option value="">Headlines and comments</option><option value="headline">News-video headlines</option><option value="comment">Comments</option></select>
+  <span class="sub" style="align-self:center">News-channel video titles and mobility comments. Anything marked "on the map" is an incident you can see live.</span>
+</div>
+<div class="wrap"><table>
+<thead><tr><th>Collected</th><th>Type</th><th>Outcome</th><th>Post</th><th>Video</th></tr></thead>
+<tbody id="yrows"></tbody></table></div>
+<details style="padding:0 20px 30px"><summary class="sub" style="cursor:pointer">Videos being tracked (<span id="nVid">0</span>)</summary>
+<div id="vids" class="txt" style="max-width:none;padding-top:6px"></div></details>
+</div>
+<script>
+let ALL=[], BY=[], platform='', sortK='posted_at', sortDir=-1;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const label=s=>({tomtom:'TomTom',reddit:'Reddit',telegram:'Telegram',news:'Google News',mastodon:'Mastodon',bluesky:'Bluesky',youtube:'YouTube',official:'Official site',citizen:'Test / citizen'}[s]||s);
+function ago(iso){if(!iso)return'';const m=Math.round((Date.now()-new Date(iso))/60000);
+  return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'}
+function fmt(iso){return iso?new Date(iso).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):''}
+async function load(){
+  const r=await fetch('/api/reports'); const j=await r.json();
+  ALL=j.reports; BY=j.by_platform;
+  const cats=[...new Set(ALL.map(x=>x.category).filter(Boolean))].sort();
+  const sel=$('cat'), cur=sel.value;
+  sel.innerHTML='<option value="">All issue types</option>'+cats.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('');
+  $('nA').textContent=ALL.length; draw(); $('status').textContent=`${ALL.length} reports · updated ${new Date().toLocaleTimeString()}`;
+}
+function filtered(){
+  const q=$('q').value.toLowerCase(), cat=$('cat').value, ver=$('ver').value;
+  let a=ALL.filter(x=>(!platform||x.platform===platform)&&(!cat||x.category===cat)&&(!ver||x.verification===ver)&&
+    (!q||(x.text+' '+x.place+' '+x.category).toLowerCase().includes(q)));
+  a.sort((x,y)=>{const A=x[sortK]??'',B=y[sortK]??'';return (A>B?1:A<B?-1:0)*sortDir});
+  return a;
+}
+function draw(){
+  const counts={}; ALL.forEach(x=>counts[x.platform]=(counts[x.platform]||0)+1);
+  const raw={}; BY.forEach(b=>raw[b.platform]=b.collected);
+  const plats=[...new Set([...Object.keys(counts),...Object.keys(raw)])];
+  $('chips').innerHTML=`<span class="chip ${platform===''?'on':''}" data-p="">All<b>${ALL.length}</b></span>`+
+    plats.map(p=>`<span class="chip ${platform===p?'on':''}" data-p="${esc(p)}" title="${raw[p]||0} posts collected, ${counts[p]||0} became incident reports">${esc(label(p))}<b>${counts[p]||0}/${raw[p]||0}</b></span>`).join('')+
+    `<span class="sub" style="align-self:center">chip numbers = used in incidents / collected</span>`;
+  $('rows').innerHTML=filtered().map(x=>`<tr>
+    <td>${fmt(x.posted_at)}<div class="mut">${ago(x.posted_at)}</div></td>
+    <td><span class="pf">${esc(label(x.platform))}</span></td>
+    <td>${esc(x.category)}</td>
+    <td><b>${esc(x.place)}</b><div class="mut">${x.lat!=null?x.lat.toFixed(4)+', '+x.lon.toFixed(4):''}</div></td>
+    <td class="sev ${esc(x.severity_band)}">${esc(x.severity_band)} ${x.severity??''}<div class="mut">${x.n_reports} reports · ${x.n_sources} sources</div></td>
+    <td class="v-${esc(x.verification)}">${esc((x.verification||'').replace('_',' '))}<div class="mut">${esc(x.verify_reason||'')}</div></td>
+    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td>
+    <td>#${x.incident_id}<div class="mut">${esc(x.authority||'')}</div></td></tr>`).join('')
+    ||'<tr><td colspan="8" class="mut">No data yet.</td></tr>';
+}
+$('chips').onclick=e=>{const c=e.target.closest('.chip');if(c){platform=c.dataset.p;draw()}};
+['q','cat','ver'].forEach(i=>$(i).oninput=draw);
+document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{
+  const k=th.dataset.k; sortDir=(sortK===k)?-sortDir:-1; sortK=k; draw()});
+$('csv').onclick=()=>{
+  const cols=['posted_at','platform','category','place','lat','lon','severity','severity_band','verification','verify_reason','authority','text','url','incident_id'];
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv=[cols.join(',')].concat(filtered().map(r=>cols.map(c=>q(r[c])).join(','))).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='chennai_mobility_data.csv'; a.click();
+};
+let REJ=[];
+const rkey=x=>x.reason.split(' · ')[0];
+async function loadRej(){
+  const j=await (await fetch('/api/rejected')).json(); REJ=j.rejected;
+  const ks=[...new Set(REJ.map(rkey))].sort(), cur=$('rrea').value;
+  $('rrea').innerHTML='<option value="">All reasons</option>'+ks.map(k=>`<option ${k===cur?'selected':''}>${esc(k)}</option>`).join('');
+  $('nR').textContent=REJ.length; drawRej();
+}
+function drawRej(){
+  const q=$('rq').value.toLowerCase(), k=$('rrea').value;
+  $('rrows').innerHTML=REJ.filter(x=>(!k||rkey(x)===k)&&(!q||x.text.toLowerCase().includes(q))).map(x=>`<tr>
+    <td>${fmt(x.fetched_at)}<div class="mut">${ago(x.fetched_at)}</div></td>
+    <td><span class="pf">${esc(label(x.platform))}</span></td>
+    <td><b>${esc(rkey(x))}</b><div class="mut">${esc(x.reason.split(' · ').slice(1).join(' · '))}</div></td>
+    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td></tr>`).join('')
+    ||'<tr><td colspan="4" class="mut">No rejected posts.</td></tr>';
+}
+let YT={items:[],videos:[]};
+async function loadYT(){
+  YT=await (await fetch('/api/youtube')).json();
+  const n=k=>YT.items.filter(x=>x.state===k).length;
+  $('nY').textContent=YT.items.length; $('nVid').textContent=YT.videos.length;
+  $('ysum').innerHTML=`<span class="chip">Videos tracked<b>${YT.videos.length}</b></span><span class="chip">Collected<b>${YT.items.length}</b></span>`+
+    `<span class="chip" style="border-color:var(--ok)">On the map<b>${n('on_map')}</b></span><span class="chip">Rejected<b>${n('rejected')}</b></span><span class="chip">Waiting<b>${n('waiting')}</b></span>`;
+  $('vids').innerHTML=YT.videos.map(v=>`<div><span class="mut">${esc(v.kind)}</span> &middot; <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a></div>`).join('')||'<span class="mut">None yet. Needs YT_API_KEY in .env.</span>';
+  drawYT();
+}
+function drawYT(){
+  const q=$('yq').value.toLowerCase(), st=$('yst').value, k=$('yk').value;
+  $('yrows').innerHTML=YT.items.filter(x=>(!st||x.state===st)&&(!k||x.kind===k)&&(!q||(x.text+' '+(x.video||'')).toLowerCase().includes(q))).map(x=>`<tr>
+    <td>${fmt(x.fetched_at)}<div class="mut">${ago(x.fetched_at)}</div></td>
+    <td><span class="pf">${x.kind==='headline'?'News video':'Comment'}</span></td>
+    <td>${x.state==='on_map'?`<b class="v-corroborated">On the map</b><div class="mut">#${x.incident_id} · ${esc((x.category||'').replace(/_/g,' '))} · ${esc(x.place)} · ${esc(x.verification)}</div>`
+        :x.state==='rejected'?`<b class="v-rejected">Rejected</b><div class="mut">${esc(x.reason)}</div>`:'<span class="mut">Waiting for the pipeline</span>'}</td>
+    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td>
+    <td class="mut txt">${esc(x.video||'')}</td></tr>`).join('')
+    ||'<tr><td colspan="5" class="mut">Nothing from YouTube yet.</td></tr>';
+}
+function tab(v){['A','R','Y'].forEach(t=>{$('view'+t).style.display=t===v?'':'none';$('tab'+t).classList.toggle('on',t===v)})}
+$('tabA').onclick=()=>tab('A'); $('tabR').onclick=()=>tab('R'); $('tabY').onclick=()=>tab('Y');
+['rq','rrea'].forEach(i=>$(i).oninput=drawRej);
+['yq','yst','yk'].forEach(i=>$(i).oninput=drawYT);
+load(); loadRej(); loadYT(); setInterval(()=>{load();loadRej();loadYT()},10000);
+</script></body></html>
