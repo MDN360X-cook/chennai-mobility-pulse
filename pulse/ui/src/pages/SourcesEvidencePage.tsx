@@ -25,7 +25,7 @@ export const SourcesEvidencePage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D8D3C7]">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Sources &amp; Evidence</h1>
-          <p className="text-xs md:text-sm text-[#666257]">What each source has actually delivered, and how much of it became an incident.</p>
+          <p className="text-xs md:text-sm text-[#666257]">What each source delivered, and how much became an incident.</p>
         </div>
       </div>
 
@@ -62,7 +62,6 @@ export const SourcesEvidencePage: React.FC = () => {
               <tr key={s.id} className="hover:bg-[#F6F3EC]">
                 <td className="py-3 px-4">
                   <div className="font-semibold text-[#1C1F24] flex items-center gap-2">
-                    <Database className="w-3.5 h-3.5 text-[#1C1F24]" />
                     {s.name}
                     {s.simulated && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm bg-[#1C1F24]/10 text-[#1C1F24]">SIMULATED</span>}
                   </div>
@@ -92,7 +91,6 @@ export const SourcesEvidencePage: React.FC = () => {
         </table>
       </div>
       <p className="text-xs text-[#666257] flex items-start gap-1.5">
-        <Info className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#1C1F24]" />
         “Quiet” means no new item arrived recently (the source may simply have nothing to report), not that it is broken. Most collected posts are not
         about mobility and are filtered out, which is why “In incidents” is much smaller than “Collected”.
       </p>

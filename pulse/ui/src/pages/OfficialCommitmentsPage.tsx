@@ -13,7 +13,7 @@ export const OfficialCommitmentsPage: React.FC<OfficialCommitmentsPageProps> = (
   <div className="p-4 lg:p-6 space-y-4 max-w-[1100px] mx-auto w-full">
     <div className="pb-3 border-b border-[#D8D3C7]">
       <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Official Commitments</h1>
-      <p className="text-xs md:text-sm text-[#666257]">Publicly announced civic projects and deadlines, compared with what citizens report.</p>
+      <p className="text-xs md:text-sm text-[#666257]">Not connected to any official source yet.</p>
     </div>
 
     <div className="p-6 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm space-y-3">

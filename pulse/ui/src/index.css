@@ -32,7 +32,7 @@
     font-weight: 600;
     color: var(--ink);
   }
-  span[class*="text-2xl"], span[class*="text-xl"], strong[class*="text-2xl"] {
+  span[class*="text-3xl"], span[class*="text-2xl"], span[class*="text-xl"], strong[class*="text-2xl"] {
     font-family: var(--font-serif);
     font-weight: 600;
     font-variant-numeric: lining-nums tabular-nums;

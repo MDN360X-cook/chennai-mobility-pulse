@@ -64,71 +64,39 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
-      {/* 1. Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D8D3C7]">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Chennai at a glance</h1>
-          <p className="text-xs md:text-sm text-[#666257]">
-            Incidents active in the last 3 hours, built from public posts and live traffic feeds.
-          </p>
-        </div>
-        <span className="text-xs text-[#666257] hidden sm:flex items-center gap-1.5">
-          <Clock className="w-3.5 h-3.5 text-[#2E7D4F]" />
-          {live.lastUpdate ? `Updated ${ago(live.lastUpdate.toISOString())}` : 'Loading…'}
-        </span>
+      {/* 1. Heading */}
+      <div className="pb-3 border-b border-[#D8D3C7]">
+        <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Chennai at a glance</h1>
+        <p className="text-xs md:text-sm text-[#666257]">Incidents active in the last 3 hours.</p>
       </div>
 
-      {/* 2. Key numbers, all counted from the live data */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-        <div className="lg:col-span-8 grid grid-cols-3 gap-3">
-          <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm flex items-center justify-between">
-            <div>
-              <span className="text-xs font-medium text-[#666257] block">Active incidents</span>
-              <span className="text-xl lg:text-2xl font-bold text-[#1C1F24] leading-none mt-0.5 block">{incidents.length}</span>
-            </div>
-            <span className="text-[11px] text-[#666257] hidden md:block text-right">
-              {live.incidents.filter((i) => !i.feedOnly).length} reported by people<br />
-              {live.incidents.filter((i) => i.feedOnly).length} TomTom feed only
-            </span>
-          </div>
-
-          <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm flex items-center justify-between">
-            <div>
-              <span className="text-xs font-medium text-[#B3261E] block">Critical</span>
-              <span className="text-xl lg:text-2xl font-bold text-[#B3261E] leading-none mt-0.5 block">
-                {incidents.filter((i) => i.severity === 'CRITICAL').length}
-              </span>
-            </div>
-            <span className="text-[11px] text-[#666257] hidden md:block text-right">
-              {incidents.filter((i) => i.severity === 'HIGH').length} more at high severity
-            </span>
-          </div>
-
-          <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm flex items-center justify-between">
-            <div>
-              <span className="text-xs font-medium text-[#2E7D4F] block">Corroborated or confirmed</span>
-              <span className="text-xl lg:text-2xl font-bold text-[#1C1F24] leading-none mt-0.5 block">
-                {incidents.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
-              </span>
-            </div>
-            <span className="text-[11px] text-[#666257] hidden md:block text-right">
-              {incidents.filter((i) => i.verificationStatus === 'UNVERIFIED').length} still unverified
-            </span>
-          </div>
+      {/* 2. Key numbers as one ledger row (counted from the live data) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#D8D3C7] divide-x divide-[#D8D3C7]">
+        <div className="px-4 py-3">
+          <span className="text-xs text-[#666257] block">Active incidents</span>
+          <span className="text-3xl font-bold text-[#1C1F24] leading-tight block">{incidents.length}</span>
+          <span className="text-[11px] text-[#666257]">
+            {live.incidents.filter((i) => !i.feedOnly).length} reported, {live.incidents.filter((i) => i.feedOnly).length} TomTom only
+          </span>
         </div>
-
-        <div className="lg:col-span-4 py-2.5 px-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 truncate pr-2">
-            <FileClock className="w-4 h-4 text-[#BF7A0A] shrink-0" />
-            <span className="truncate text-[#666257]">
-              <strong className="text-[#1C1F24]">Review queue:</strong>{' '}
-              {live.incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length} reported incidents await a reviewer.
-            </span>
-          </div>
-          <a href="/review" target="_blank" rel="noreferrer" className="text-[#1C1F24] hover:underline font-semibold shrink-0 flex items-center gap-1">
-            <span>Open</span>
-            <ArrowRight className="w-3 h-3" />
-          </a>
+        <div className="px-4 py-3">
+          <span className="text-xs text-[#666257] block">Critical</span>
+          <span className="text-3xl font-bold text-[#B3261E] leading-tight block">{incidents.filter((i) => i.severity === 'CRITICAL').length}</span>
+          <span className="text-[11px] text-[#666257]">{incidents.filter((i) => i.severity === 'HIGH').length} more at high</span>
+        </div>
+        <div className="px-4 py-3">
+          <span className="text-xs text-[#666257] block">Corroborated or confirmed</span>
+          <span className="text-3xl font-bold text-[#1C1F24] leading-tight block">
+            {incidents.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
+          </span>
+          <span className="text-[11px] text-[#666257]">{incidents.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
+        </div>
+        <div className="px-4 py-3">
+          <span className="text-xs text-[#666257] block">Waiting for a reviewer</span>
+          <span className="text-3xl font-bold text-[#1C1F24] leading-tight block">
+            {live.incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length}
+          </span>
+          <a href="/review" target="_blank" rel="noreferrer" className="text-[11px] text-[#1C1F24] underline">Open review queue</a>
         </div>
       </div>
 
@@ -139,8 +107,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-[#1C1F24]">Chennai Mobility Map</h2>
-                <span className="text-xs text-[#666257]">· incidents on the map, GCC boundary approximate</span>
+                <h2 className="text-sm font-bold text-[#1C1F24]">Map</h2>
+                <span className="text-xs text-[#666257]">boundary is approximate</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -191,8 +159,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           <div className="mt-2 flex items-center justify-between text-xs text-[#666257]">
-            <span>Click any marker to highlight incident details</span>
-            <span className="font-medium text-[#1C1F24]">OpenStreetMap · boundary is approximate</span>
+            <span>Click a marker for details</span>
+            <span className="font-medium text-[#1C1F24]">OpenStreetMap</span>
           </div>
         </div>
 
@@ -203,7 +171,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-[#D8D3C7]">
                 <div>
                   <h2 className="text-sm font-bold text-[#1C1F24]">Needs attention</h2>
-                  <p className="text-[11px] text-[#666257]">High-impact issues requiring action</p>
                 </div>
                 <button
                   onClick={onNavigateToIncidents}
@@ -284,7 +251,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-[#1C1F24]" />
                 Last 7 days
               </span>
             </div>
@@ -321,7 +287,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-[#B3261E]" />
                 Problem areas
               </span>
               <span className="text-[11px] text-[#666257]">Last 24 h</span>
@@ -350,10 +315,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-[#1C1F24]" />
-                Situation summary
+                Summary
               </span>
-              <span className="text-[11px] text-[#666257]">written from the data</span>
             </div>
             {top ? (
               <>

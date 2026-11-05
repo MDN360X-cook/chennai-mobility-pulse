@@ -76,7 +76,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
   return (
     <div className="space-y-4">
       <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm flex items-center gap-2.5 text-xs text-[#666257]">
-        <Info className="w-4 h-4 text-[#1C1F24] shrink-0" />
         <span className="leading-snug">
           <strong className="text-[#1C1F24]">What these numbers are:</strong> counts of reports and incidents from the sources we collect, not measured traffic.
           Copied posts are merged, so many posts about one flooded subway count as one incident. TomTom-only incidents are excluded from history.
@@ -90,7 +89,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h3 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4 text-[#1C1F24]" />
                   Incident volume over time
                 </h3>
                 <p className="text-xs text-[#666257]">Unique incidents compared with independent public reports (UTC days)</p>
@@ -136,7 +134,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
                 <h3 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5">
-                  <BarChart2 className="w-4 h-4 text-[#1C1F24]" />
                   Area comparison
                 </h3>
                 <p className="text-xs text-[#666257]">Localities with reported incidents</p>
@@ -189,7 +186,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
         <div className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-              <PieChart className="w-3.5 h-3.5 text-[#1C1F24]" />
               Issue categories
             </h3>
             <span className="text-[11px] text-[#666257]">Active now</span>
@@ -220,7 +216,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
         <div className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#1C1F24]" />
               Verification mix
             </h3>
             <span className="text-[11px] text-[#666257]">Active now</span>
@@ -243,7 +238,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
         <div className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#1C1F24] flex items-center gap-1.5">
-              <Languages className="w-3.5 h-3.5 text-[#1C1F24]" />
               Language and tone of reports
             </h3>
             <span className="text-[11px] text-[#666257]">{people.length} reported</span>

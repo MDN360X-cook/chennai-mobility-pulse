@@ -22,16 +22,15 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       <div className="pb-3 border-b border-[#D8D3C7]">
-        <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Chennai Mobility Briefing</h1>
+        <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Briefing</h1>
         <p className="text-xs md:text-sm text-[#666257]">
-          What the collected evidence shows right now. This page summarises and compares; it does not forecast.
+          A summary of the current evidence. No forecasting.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <section className="lg:col-span-7 p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm space-y-3">
           <h2 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-[#BF7A0A]" />
             Needs attention now
           </h2>
           {top.length === 0 && <p className="text-sm text-[#666257]">No incidents reported by people are active right now.</p>}
@@ -57,7 +56,6 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
         <section className="lg:col-span-5 space-y-3">
           <div className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
             <h2 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5 mb-2">
-              <Zap className="w-4 h-4 text-[#B3261E]" />
               Sudden increases
             </h2>
             <p className="text-[11px] text-[#666257] mb-2">Three or more independent reports in 30 minutes, at least twice the usual rate.</p>
@@ -75,7 +73,6 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
 
           <div className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
             <h2 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5 mb-2">
-              <Flame className="w-4 h-4 text-[#BF7A0A]" />
               Problem areas
             </h2>
             {live.hotspots.length === 0 ? (
@@ -95,7 +92,6 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <section className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
           <h2 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5 mb-1">
-            <Repeat className="w-4 h-4 text-[#1C1F24]" />
             Recurring problems
           </h2>
           <p className="text-[11px] text-[#666257] mb-2">The same issue at the same place on two or more different days in the last 30 days.</p>
@@ -117,7 +113,6 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
 
         <section className="p-4 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
           <h2 className="text-sm font-bold text-[#1C1F24] flex items-center gap-1.5 mb-1">
-            <History className="w-4 h-4 text-[#1C1F24]" />
             Recent status changes
           </h2>
           <p className="text-[11px] text-[#666257] mb-2">Resolution tracking: incidents reported as cleared, or closed by a reviewer.</p>

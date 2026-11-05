@@ -64,9 +64,9 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D8D3C7]">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Incident Management</h1>
+          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Incidents</h1>
           <p className="text-xs md:text-sm text-[#666257]">
-            Investigate each incident, see which claims are verified and by whom, and record a reviewer decision.
+            Select a row to see the evidence and record a decision.
           </p>
         </div>
 

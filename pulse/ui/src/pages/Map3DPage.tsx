@@ -283,8 +283,7 @@ export const Map3DPage: React.FC = () => {
 
       <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#D8D3C7] rounded-sm space-y-3 text-xs select-none">
         <div>
-          <h2 className="text-sm font-bold text-[#1C1F24]">3D density map</h2>
-          <p className="text-[#666257] leading-snug">Taller, darker columns mean more happening in that area.</p>
+          <p className="text-[#1C1F24] leading-snug">Taller, darker columns mean more is happening in that area.</p>
         </div>
 
         <div>

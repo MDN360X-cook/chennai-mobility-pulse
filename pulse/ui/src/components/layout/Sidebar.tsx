@@ -178,7 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!collapsed ? (
           <div className="text-xs text-[#666257] leading-snug">
             <span className="font-semibold text-[#1C1F24] block">Prototype</span>
-            Built from public posts. Not an official government system.
+            Built from public posts. Not an official system. Simulated items are tagged.
           </div>
         ) : (
           <div className="flex items-center justify-center w-8 h-8 mx-auto rounded-full bg-[#1C1F24]/10 text-[#1C1F24] text-[10px] font-bold" title="Prototype, not an official government system">
