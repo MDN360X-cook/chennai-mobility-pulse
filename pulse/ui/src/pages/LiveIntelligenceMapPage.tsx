@@ -483,11 +483,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                     <p className="text-xs text-[#5A6472] italic bg-[#F3F5F8] p-2 rounded-sm">
                       "{ev.sourceText}"
                     </p>
-                    <div className="flex items-center justify-between text-[11px] pt-0.5">
-                      <span className="text-[#0F8F47] font-semibold flex items-center gap-1">
-                        <ShieldCheck className="w-3 h-3" />
-                        {ev.verificationStatus}
-                      </span>
+                    <div className="flex items-center justify-end text-[11px] pt-0.5">
                       <a
                         href={ev.sourceUrl}
                         target="_blank"
