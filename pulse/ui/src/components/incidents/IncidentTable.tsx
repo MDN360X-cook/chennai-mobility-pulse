@@ -82,12 +82,12 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#DFE6EA] rounded-xl shadow-xs overflow-hidden w-full">
+    <div className="bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm overflow-hidden w-full">
       {/* Compact One-Row Toolbar: Search & Filters */}
-      <div className="p-3 lg:p-3.5 border-b border-[#DFE6EA] flex flex-wrap items-center justify-between gap-2.5">
+      <div className="p-3 lg:p-3.5 border-b border-[#D8D3C7] flex flex-wrap items-center justify-between gap-2.5">
         {/* Search */}
         <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#61758A]" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#666257]" />
           <input
             type="text"
             value={searchTerm}
@@ -96,7 +96,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               setCurrentPage(1);
             }}
             placeholder="Search by ID, road, or area..."
-            className="w-full pl-9 pr-3 py-1.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg text-xs md:text-sm text-[#183247] placeholder-[#61758A] focus:outline-none focus:border-[#21627F] focus:bg-[#FFFFFF] transition-colors"
+            className="w-full pl-9 pr-3 py-1.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs md:text-sm text-[#1C1F24] placeholder-[#666257] focus:outline-none focus:border-[#1C1F24] focus:bg-[#FFFFFF] transition-colors"
           />
         </div>
 
@@ -108,7 +108,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               setCategoryFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-2.5 py-1.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+            className="px-2.5 py-1.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
           >
             <option value="ALL">All categories</option>
             <option value="Traffic Congestion">Traffic congestion</option>
@@ -125,7 +125,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               setSeverityFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-2.5 py-1.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+            className="px-2.5 py-1.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
           >
             <option value="ALL">All severities</option>
             <option value="CRITICAL">Critical</option>
@@ -140,7 +140,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               setStatusFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-2.5 py-1.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+            className="px-2.5 py-1.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
           >
             <option value="ALL">All statuses</option>
             <option value="AGENCY_CONFIRMED">Agency confirmed</option>
@@ -158,7 +158,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                 setStatusFilter('ALL');
                 setCurrentPage(1);
               }}
-              className="text-xs text-[#21627F] hover:underline px-2 py-1 font-semibold"
+              className="text-xs text-[#1C1F24] hover:underline px-2 py-1 font-semibold"
             >
               Reset
             </button>
@@ -170,13 +170,13 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm border-collapse min-w-[850px]">
           <thead>
-            <tr className="bg-[#F5F7F8] text-[#61758A] border-b border-[#DFE6EA] text-xs font-semibold uppercase tracking-wider select-none">
+            <tr className="bg-[#F6F3EC] text-[#666257] border-b border-[#D8D3C7] text-xs font-semibold uppercase tracking-wider select-none">
               <th className="py-2.5 px-4">Incident ID</th>
               <th className="py-2.5 px-4">Issue</th>
               <th className="py-2.5 px-4">Location</th>
               <th
                 onClick={() => handleSort('firstDetected')}
-                className="py-2.5 px-4 cursor-pointer hover:text-[#183247]"
+                className="py-2.5 px-4 cursor-pointer hover:text-[#1C1F24]"
               >
                 <div className="flex items-center gap-1">
                   <span>Detected</span>
@@ -185,7 +185,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               </th>
               <th
                 onClick={() => handleSort('relatedReportCount')}
-                className="py-2.5 px-4 cursor-pointer hover:text-[#183247] text-right"
+                className="py-2.5 px-4 cursor-pointer hover:text-[#1C1F24] text-right"
               >
                 <div className="flex items-center justify-end gap-1">
                   <span>Reports</span>
@@ -194,7 +194,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               </th>
               <th
                 onClick={() => handleSort('priorityScore')}
-                className="py-2.5 px-4 cursor-pointer hover:text-[#183247] text-right"
+                className="py-2.5 px-4 cursor-pointer hover:text-[#1C1F24] text-right"
               >
                 <div className="flex items-center justify-end gap-1">
                   <span>Priority</span>
@@ -204,7 +204,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               <th className="py-2.5 px-4">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#DFE6EA]">
+          <tbody className="divide-y divide-[#D8D3C7]">
             {paginatedData.length > 0 ? (
               paginatedData.map((item) => {
                 const isSelected = selectedIncidentId === item.id;
@@ -215,47 +215,47 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     key={item.id}
                     onClick={() => onSelectIncident(item)}
                     className={`cursor-pointer transition-colors group ${
-                      isSelected ? 'bg-[#EDF2F5]' : 'hover:bg-[#F5F7F8]'
+                      isSelected ? 'bg-[#ECE8DE]' : 'hover:bg-[#F6F3EC]'
                     }`}
                   >
                     {/* ID */}
-                    <td className="py-3 px-4 font-mono text-xs font-semibold text-[#21627F] whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1C1F24] whitespace-nowrap">
                       {item.id}
                     </td>
 
                     {/* Issue */}
                     <td className="py-3 px-4 max-w-sm">
-                      <div className="font-semibold text-sm text-[#183247] group-hover:text-[#21627F] transition-colors truncate">
+                      <div className="font-semibold text-sm text-[#1C1F24] group-hover:text-[#1C1F24] transition-colors truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#61758A] truncate">{item.category}</div>
+                      <div className="text-xs text-[#666257] truncate">{item.category}</div>
                     </td>
 
                     {/* Location */}
-                    <td className="py-3 px-4 text-[#183247]">
+                    <td className="py-3 px-4 text-[#1C1F24]">
                       <div className="font-medium text-sm truncate">{item.location}</div>
-                      <div className="text-xs text-[#61758A]">{item.locality} · {item.zone}</div>
+                      <div className="text-xs text-[#666257]">{item.locality} · {item.zone}</div>
                     </td>
 
                     {/* Detected */}
-                    <td className="py-3 px-4 text-[#61758A] whitespace-nowrap text-xs">
+                    <td className="py-3 px-4 text-[#666257] whitespace-nowrap text-xs">
                       {item.firstDetected}
                     </td>
 
                     {/* Reports */}
-                    <td className="py-3 px-4 text-right font-semibold text-sm text-[#183247]">
+                    <td className="py-3 px-4 text-right font-semibold text-sm text-[#1C1F24]">
                       {item.relatedReportCount}
                     </td>
 
                     {/* Priority */}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <span
-                        className={`text-xs font-bold px-2 py-0.5 rounded ${
+                        className={`text-xs font-bold px-2 py-0.5 rounded-sm ${
                           isCritical
-                            ? 'text-[#C94F52] bg-[#C94F52]/10'
+                            ? 'text-[#B3261E] bg-[#B3261E]/10'
                             : item.severity === 'HIGH'
-                            ? 'text-[#D99535] bg-[#D99535]/10'
-                            : 'text-[#183247] bg-[#EDF2F5]'
+                            ? 'text-[#BF7A0A] bg-[#BF7A0A]/10'
+                            : 'text-[#1C1F24] bg-[#ECE8DE]'
                         }`}
                       >
                         {item.priorityScore}
@@ -266,7 +266,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                          className={`text-xs font-semibold px-2 py-0.5 rounded-sm ${
                             VERIFICATION_STYLE[item.verificationStatus]
                           }`}
                         >
@@ -280,7 +280,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               })
             ) : (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-[#61758A] text-sm">
+                <td colSpan={7} className="py-8 text-center text-[#666257] text-sm">
                   No incidents matched your search or filters.
                 </td>
               </tr>
@@ -290,27 +290,27 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
       </div>
 
       {/* Compact Pagination Footer */}
-      <div className="p-2.5 lg:p-3 bg-[#F5F7F8] border-t border-[#DFE6EA] flex items-center justify-between text-xs text-[#61758A] select-none">
+      <div className="p-2.5 lg:p-3 bg-[#F6F3EC] border-t border-[#D8D3C7] flex items-center justify-between text-xs text-[#666257] select-none">
         <div>
-          Showing <strong className="text-[#183247]">{paginatedData.length}</strong> of{' '}
-          <strong className="text-[#183247]">{filteredData.length}</strong> incidents
+          Showing <strong className="text-[#1C1F24]">{paginatedData.length}</strong> of{' '}
+          <strong className="text-[#1C1F24]">{filteredData.length}</strong> incidents
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
             disabled={currentPage === 1}
-            className="p-1 rounded-md bg-[#FFFFFF] border border-[#DFE6EA] disabled:opacity-40 hover:bg-[#EDF2F5] text-[#183247] transition-colors"
+            className="p-1 rounded-sm bg-[#FFFFFF] border border-[#D8D3C7] disabled:opacity-40 hover:bg-[#ECE8DE] text-[#1C1F24] transition-colors"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
-          <span className="text-xs text-[#183247] px-2 font-medium">
+          <span className="text-xs text-[#1C1F24] px-2 font-medium">
             Page {currentPage} of {totalPages}
           </span>
           <button
             onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
             disabled={currentPage === totalPages}
-            className="p-1 rounded-md bg-[#FFFFFF] border border-[#DFE6EA] disabled:opacity-40 hover:bg-[#EDF2F5] text-[#183247] transition-colors"
+            className="p-1 rounded-sm bg-[#FFFFFF] border border-[#D8D3C7] disabled:opacity-40 hover:bg-[#ECE8DE] text-[#1C1F24] transition-colors"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>

@@ -10,13 +10,13 @@ export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 's
   const getStyle = () => {
     switch (label) {
       case 'REAL DATA':
-        return 'text-[#278B7A] border-[#278B7A]/30 bg-[#278B7A]/10';
+        return 'text-[#2E7D4F] border-[#2E7D4F]/30 bg-[#2E7D4F]/10';
       case 'SIMULATED DATA':
-        return 'text-[#21627F] border-[#21627F]/30 bg-[#21627F]/10';
+        return 'text-[#1C1F24] border-[#1C1F24]/30 bg-[#1C1F24]/10';
       case 'UNVERIFIED CLAIM':
-        return 'text-[#D99535] border-[#D99535]/35 bg-[#D99535]/10';
+        return 'text-[#BF7A0A] border-[#BF7A0A]/35 bg-[#BF7A0A]/10';
       default:
-        return 'text-[#61758A] border-[#DFE6EA] bg-[#EDF2F5]';
+        return 'text-[#666257] border-[#D8D3C7] bg-[#ECE8DE]';
     }
   };
 
@@ -24,7 +24,7 @@ export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 's
 
   return (
     <span
-      className={`inline-flex items-center font-medium tracking-normal border rounded-md shrink-0 select-none ${sizeClasses} ${getStyle()}`}
+      className={`inline-flex items-center font-medium tracking-normal border rounded-sm shrink-0 select-none ${sizeClasses} ${getStyle()}`}
       title={`Data Provenance: ${label}`}
     >
       {label}

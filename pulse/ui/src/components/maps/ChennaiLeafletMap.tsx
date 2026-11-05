@@ -18,22 +18,24 @@ interface ChennaiLeafletMapProps {
   };
   height?: string;
   className?: string;
+  /** small maps start with the legend collapsed */
+  compactLegend?: boolean;
 }
 
 const CATEGORY_COLORS: Record<IncidentCategory, string> = {
-  'Traffic Congestion': '#21627F',
-  'Waterlogging & Drainage': '#278B7A',
-  'Potholes & Road Damage': '#D99535',
-  'Road Closures & Diversions': '#64748B',
-  'Accidents & Hazards': '#C94F52',
-  'Public Transport Disruptions': '#059669',
+  'Traffic Congestion': '#1C1F24',
+  'Waterlogging & Drainage': '#2E7D4F',
+  'Potholes & Road Damage': '#BF7A0A',
+  'Road Closures & Diversions': '#5F5B52',
+  'Accidents & Hazards': '#B3261E',
+  'Public Transport Disruptions': '#2E7D4F',
 };
 
 const SEVERITY_COLORS: Record<string, string> = {
-  LOW: '#278B7A',
-  MEDIUM: '#D99535',
-  HIGH: '#E07B39',
-  CRITICAL: '#C94F52',
+  LOW: '#2E7D4F',
+  MEDIUM: '#BF7A0A',
+  HIGH: '#CC5A1B',
+  CRITICAL: '#B3261E',
 };
 
 // One icon per kind of problem (Lucide icon shapes). Colour shows severity; the icon shows what the problem is.
@@ -72,7 +74,9 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   activeLayers,
   height = '100%',
   className = '',
+  compactLegend = false,
 }) => {
+  const [legendOpen, setLegendOpen] = useState(!compactLegend);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -108,7 +112,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       // Mask outside Chennai: darkens everything outside Greater Chennai Corporation
       const maskGeoJSON = L.geoJSON(CHENNAI_OUTSIDE_MASK_GEOJSON, {
         style: {
-          fillColor: '#183247',
+          fillColor: '#1C1F24',
           fillOpacity: 0.38,
           stroke: false,
         },
@@ -117,7 +121,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
       // Soft Glow outer perimeter line
       const outerGlow = L.polyline(CHENNAI_GCC_BOUNDARY, {
-        color: '#278B7A',
+        color: '#2E7D4F',
         weight: 6,
         opacity: 0.3,
         lineCap: 'round',
@@ -127,7 +131,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
       // Precise GCC Boundary line
       const boundaryLine = L.polyline(CHENNAI_GCC_BOUNDARY, {
-        color: '#21627F',
+        color: '#1C1F24',
         weight: 2.5,
         opacity: 0.95,
         dashArray: '5, 5',
@@ -172,7 +176,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       hotspots.forEach((spot) => {
         const radius = spot.riskLevel === 'CRITICAL' ? 1200 : spot.riskLevel === 'ELEVATED' ? 800 : 500;
         const color =
-          spot.riskLevel === 'CRITICAL' ? '#C94F52' : spot.riskLevel === 'ELEVATED' ? '#D99535' : '#21627F';
+          spot.riskLevel === 'CRITICAL' ? '#B3261E' : spot.riskLevel === 'ELEVATED' ? '#BF7A0A' : '#1C1F24';
 
         const circle = L.circle(spot.coordinates, {
           color: color,
@@ -185,8 +189,8 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         circle.bindTooltip(
           `<div style="font-family: 'Inter', sans-serif; font-size: 12px; padding: 3px 6px;">
-            <strong style="color: #183247;">${spot.name}</strong><br/>
-            <span style="color: #61758A;">${spot.locality} · ${spot.trend}</span>
+            <strong style="color: #1C1F24;">${spot.name}</strong><br/>
+            <span style="color: #666257;">${spot.locality} · ${spot.trend}</span>
           </div>`,
           { sticky: true }
         );
@@ -203,11 +207,11 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         if (inc.category === 'Waterlogging & Drainage' && !activeLayers.waterlogging) return;
 
         const isSelected = selectedIncident?.id === inc.id;
-        const color = CATEGORY_COLORS[inc.category] || '#21627F';
+        const color = CATEGORY_COLORS[inc.category] || '#1C1F24';
         const isCritical = inc.severity === 'CRITICAL';
 
         // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
-        const sev = SEVERITY_COLORS[inc.severity] ?? '#21627F';
+        const sev = SEVERITY_COLORS[inc.severity] ?? '#1C1F24';
         const size = isSelected ? 40 : 32;
         const pinHtml = `
           <div style="position: relative; width: ${size}px; height: ${size}px;">
@@ -215,7 +219,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             <div style="
               position: relative; width: 100%; height: 100%; border-radius: 50%;
               background: ${sev};
-              border: ${isSelected ? '3px solid #183247' : '2px solid #FFFFFF'};
+              border: ${isSelected ? '3px solid #1C1F24' : '2px solid #FFFFFF'};
               box-shadow: 0 1px 6px rgba(24, 50, 71, .5);
               display: flex; align-items: center; justify-content: center;
               cursor: pointer;
@@ -238,8 +242,8 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         marker.bindTooltip(
           `<div style="font-family: 'Inter', sans-serif; font-size: 12px; padding: 4px; line-height: 1.35;">
-            <div style="font-weight: 700; color: #183247;">${inc.title}</div>
-            <div style="color: #61758A; font-size: 11px; margin-top: 2px;">
+            <div style="font-weight: 700; color: #1C1F24;">${inc.title}</div>
+            <div style="color: #666257; font-size: 11px; margin-top: 2px;">
               ${inc.category} · ${inc.locality} · <span style="color: ${sev}; font-weight: 600;">${inc.severity}</span>
             </div>
           </div>`,
@@ -272,19 +276,19 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
   return (
     <div
-      className={`relative w-full overflow-hidden bg-[#E2E8F0] border border-[#DFE6EA] rounded-xl ${className}`}
+      className={`relative w-full overflow-hidden bg-[#E3DED2] border border-[#D8D3C7] rounded-sm ${className}`}
       style={{ height }}
     >
       {/* Real Map Canvas */}
       <div ref={mapContainerRef} className="w-full h-full z-0" />
 
       {/* Floating Apple/ArcGIS Style Controls (Top Right) */}
-      <div className="absolute top-4 right-4 z-[400] flex flex-col gap-1.5 shadow-sm">
+      <div className="absolute top-4 right-4 z-[400] flex flex-col gap-1.5">
         <button
           onClick={handleZoomIn}
           title="Zoom in"
           aria-label="Zoom in"
-          className="p-2.5 rounded-lg bg-[#FFFFFF] border border-[#DFE6EA] text-[#183247] hover:bg-[#F5F7F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#D8D3C7] text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -292,7 +296,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           onClick={handleZoomOut}
           title="Zoom out"
           aria-label="Zoom out"
-          className="p-2.5 rounded-lg bg-[#FFFFFF] border border-[#DFE6EA] text-[#183247] hover:bg-[#F5F7F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#D8D3C7] text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -300,24 +304,40 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           onClick={handleResetView}
           title="Reset to Central Chennai"
           aria-label="Reset view"
-          className="p-2.5 rounded-lg bg-[#FFFFFF] border border-[#DFE6EA] text-[#61758A] hover:text-[#183247] hover:bg-[#F5F7F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#D8D3C7] text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Legend & Mask Status Indicator (Bottom Left) */}
-      <div className="absolute bottom-4 left-4 z-[400] px-4 py-2 bg-[#FFFFFF]/95 backdrop-blur-md border border-[#DFE6EA] rounded-lg text-xs select-none shadow-sm flex flex-wrap items-center gap-4 text-[#61758A]">
-        <div className="flex items-center gap-1.5 text-[#183247] font-semibold">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#21627F] border border-[#278B7A]" />
+      {/* Legend (bottom left): what the icons and colours mean */}
+      <div className="absolute bottom-4 left-4 z-[400] select-none">
+        {!legendOpen ? (
+          <button
+            onClick={() => setLegendOpen(true)}
+            className="px-3 py-1.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm text-xs font-semibold text-[#1C1F24] hover:bg-[#F6F3EC]"
+          >
+            Legend
+          </button>
+        ) : (
+          <div className="relative px-4 py-2.5 bg-[#FFFFFF]/95 border border-[#D8D3C7] rounded-sm text-xs flex flex-col gap-2 text-[#666257]">
+            <button
+              onClick={() => setLegendOpen(false)}
+              aria-label="Hide legend"
+              className="absolute top-1 right-2 text-[#666257] hover:text-[#1C1F24] text-base leading-none"
+            >
+              ×
+            </button>
+        <div className="flex items-center gap-1.5 text-[#1C1F24] font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#1C1F24] border border-[#2E7D4F]" />
           <span>GCC boundary (approximate)</span>
         </div>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
-          <span className="font-semibold text-[#183247]">Problem</span>
+          <span className="font-semibold text-[#1C1F24]">Problem</span>
           {LEGEND_TYPES.map(([cat, label]) => (
             <div key={cat} className="flex items-center gap-1.5">
               <span
-                className="w-5 h-5 rounded-full bg-[#61758A] flex items-center justify-center"
+                className="w-5 h-5 rounded-full bg-[#666257] flex items-center justify-center"
                 dangerouslySetInnerHTML={{ __html: svgIcon(cat, '#FFFFFF', 12) }}
               />
               <span>{label}</span>
@@ -325,14 +345,16 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           ))}
         </div>
         <div className="flex items-center gap-3">
-          <span className="font-semibold text-[#183247]">Severity</span>
-          {[['Low', '#278B7A'], ['Medium', '#D99535'], ['High', '#E07B39'], ['Critical', '#C94F52']].map(([name, col]) => (
+          <span className="font-semibold text-[#1C1F24]">Severity</span>
+          {[['Low', '#2E7D4F'], ['Medium', '#BF7A0A'], ['High', '#CC5A1B'], ['Critical', '#B3261E']].map(([name, col]) => (
             <div key={name} className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full border border-white" style={{ background: col, boxShadow: '0 0 0 1px rgba(24,50,71,.25)' }} />
               <span>{name}</span>
             </div>
           ))}
         </div>
+          </div>
+        )}
       </div>
     </div>
   );

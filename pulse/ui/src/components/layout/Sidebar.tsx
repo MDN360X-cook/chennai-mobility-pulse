@@ -10,7 +10,6 @@ import {
   Database,
   ChevronLeft,
   ChevronRight,
-  Compass,
   Table2,
   ShieldCheck,
   ExternalLink,
@@ -59,6 +58,15 @@ const TOOLS = [
   { href: '/classic', label: 'Classic map', icon: Map },
 ];
 
+/** A heartbeat-style line in a square: the product name is "Pulse", so the mark is a pulse. */
+const PulseMark: React.FC = () => (
+  <span className="flex items-center justify-center w-8 h-8 bg-[#1C1F24] shrink-0" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F6F3EC" strokeWidth="2.2" strokeLinecap="square" strokeLinejoin="miter">
+      <polyline points="2,13 7,13 9.5,6 13,19 15.5,11 17,13 22,13" />
+    </svg>
+  </span>
+);
+
 export const Sidebar: React.FC<SidebarProps> = ({
   currentPage,
   onSelectPage,
@@ -68,37 +76,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   return (
     <aside
-      className={`relative flex flex-col justify-between shrink-0 bg-[#FFFFFF] border-r border-[#DFE6EA] transition-all duration-200 z-30 select-none ${
+      className={`relative flex flex-col justify-between shrink-0 bg-[#FFFFFF] border-r border-[#D8D3C7] transition-all duration-200 z-30 select-none ${
         collapsed ? 'w-16' : 'w-64'
       }`}
     >
       <div>
-        {/* Brand Header */}
-        <div className="flex items-center justify-between h-16 px-4 border-b border-[#DFE6EA]">
+        {/* Brand: a wordmark and a small pulse line, not a generic icon in a coloured square */}
+        <div className="flex items-center justify-between h-16 px-4 border-b border-[#D8D3C7]">
           {!collapsed ? (
-            <div className="flex items-center gap-3 overflow-hidden">
-              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-[#21627F] text-white shrink-0 shadow-sm">
-                <Compass className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[15px] font-bold tracking-tight text-[#183247] truncate">
-                  Chennai Mobility
-                </span>
-                <span className="text-xs text-[#61758A] truncate font-medium">
-                  Civic Intelligence Workspace
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <PulseMark />
+              <div className="flex flex-col min-w-0 leading-none">
+                <span className="text-[10px] uppercase tracking-[0.18em] text-[#666257]">Chennai</span>
+                <span className="text-[20px] font-semibold text-[#1C1F24] truncate mt-0.5" style={{ fontFamily: 'var(--font-serif)' }}>
+                  Mobility Pulse
                 </span>
               </div>
             </div>
           ) : (
-            <div className="mx-auto flex items-center justify-center w-8 h-8 rounded-lg bg-[#21627F] text-white shadow-sm">
-              <Compass className="w-4 h-4 text-white" />
+            <div className="mx-auto">
+              <PulseMark />
             </div>
           )}
 
           <button
             onClick={onToggleCollapse}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-1.5 text-[#61758A] hover:text-[#183247] hover:bg-[#EDF2F5] rounded-md transition-colors"
+            className="p-1.5 text-[#666257] hover:text-[#1C1F24] hover:bg-[#ECE8DE] rounded-sm transition-colors"
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
@@ -114,15 +118,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.id}
                 onClick={() => onSelectPage(item.id)}
                 title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-left text-sm font-medium transition-colors ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-left text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[#EDF2F5] text-[#21627F] font-semibold'
-                    : 'text-[#61758A] hover:text-[#183247] hover:bg-[#F5F7F8]'
+                    ? 'bg-[#ECE8DE] text-[#1C1F24] font-semibold'
+                    : 'text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC]'
                 } ${collapsed ? 'justify-center px-0' : ''}`}
               >
                 <Icon
                   className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? 'text-[#21627F]' : 'text-[#61758A]'
+                    isActive ? 'text-[#1C1F24]' : 'text-[#666257]'
                   }`}
                 />
                 {!collapsed && (
@@ -130,10 +134,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="truncate">{item.label}</span>
                     {(item.id === 'incidents' ? incidentCount : item.badge) !== undefined && (
                       <span
-                        className={`text-xs px-2 py-0.5 rounded-md font-medium ${
+                        className={`text-xs px-2 py-0.5 rounded-sm font-medium ${
                           isActive
-                            ? 'bg-[#21627F]/10 text-[#21627F]'
-                            : 'bg-[#EDF2F5] text-[#61758A]'
+                            ? 'bg-[#1C1F24]/10 text-[#1C1F24]'
+                            : 'bg-[#ECE8DE] text-[#666257]'
                         }`}
                       >
                         {item.id === 'incidents' ? incidentCount : item.badge}
@@ -147,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         <div className="px-3 pb-3 space-y-1">
-          {!collapsed && <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[#8497A8]">Tools</span>}
+          {!collapsed && <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[#8C877B]">Tools</span>}
           {TOOLS.map((t) => (
             <a
               key={t.href}
@@ -155,7 +159,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               target="_blank"
               rel="noreferrer"
               title={collapsed ? t.label : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-[#61758A] hover:text-[#183247] hover:bg-[#F5F7F8] transition-colors ${collapsed ? 'justify-center px-0' : ''}`}
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-sm text-sm font-medium text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors ${collapsed ? 'justify-center px-0' : ''}`}
             >
               <t.icon className="w-4 h-4 shrink-0" />
               {!collapsed && (
@@ -170,14 +174,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Footer: what this is, without an invented person */}
-      <div className="p-3.5 border-t border-[#DFE6EA] bg-[#F5F7F8]/60">
+      <div className="p-3.5 border-t border-[#D8D3C7] bg-[#F6F3EC]/60">
         {!collapsed ? (
-          <div className="text-xs text-[#61758A] leading-snug">
-            <span className="font-semibold text-[#183247] block">Prototype</span>
+          <div className="text-xs text-[#666257] leading-snug">
+            <span className="font-semibold text-[#1C1F24] block">Prototype</span>
             Built from public posts. Not an official government system.
           </div>
         ) : (
-          <div className="flex items-center justify-center w-8 h-8 mx-auto rounded-full bg-[#21627F]/10 text-[#21627F] text-[10px] font-bold" title="Prototype, not an official government system">
+          <div className="flex items-center justify-center w-8 h-8 mx-auto rounded-full bg-[#1C1F24]/10 text-[#1C1F24] text-[10px] font-bold" title="Prototype, not an official government system">
             P
           </div>
         )}

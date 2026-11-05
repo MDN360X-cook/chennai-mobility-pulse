@@ -89,7 +89,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
     (selectedVerification !== 'ALL' ? 1 : 0);
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E2E8F0]">
+    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E3DED2]">
       {/* 1. MAP VIEWPORT: Dominant Full-Screen Element */}
       <div className="absolute inset-0 z-0">
         <ChennaiLeafletMap
@@ -105,19 +105,19 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
       {/* 2. TOP FLOATING CONTROLS: Compact and Accessible */}
       <div className="absolute top-3.5 left-3.5 z-[400] flex flex-wrap items-center gap-2">
         {/* Compact Search */}
-        <div className="flex items-center bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg shadow-sm px-3 py-1.5 w-64 md:w-72">
-          <Search className="w-4 h-4 text-[#61758A] mr-2 shrink-0" />
+        <div className="flex items-center bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm px-3 py-1.5 w-64 md:w-72">
+          <Search className="w-4 h-4 text-[#666257] mr-2 shrink-0" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search road or area..."
-            className="w-full text-xs md:text-sm text-[#183247] placeholder-[#61758A] bg-transparent focus:outline-none"
+            className="w-full text-xs md:text-sm text-[#1C1F24] placeholder-[#666257] bg-transparent focus:outline-none"
           />
           {searchTerm && (
             <button
               onClick={() => setSearchTerm('')}
-              className="text-[#61758A] hover:text-[#183247] p-0.5"
+              className="text-[#666257] hover:text-[#1C1F24] p-0.5"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -127,16 +127,16 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
         {/* Filter Toggle */}
         <button
           onClick={() => setShowFilterDrawer(!showFilterDrawer)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs md:text-sm font-semibold shadow-xs transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-xs md:text-sm font-semibold transition-colors ${
             showFilterDrawer || activeFiltersCount > 0
-              ? 'bg-[#21627F] text-white border-[#21627F]'
-              : 'bg-[#FFFFFF] text-[#183247] border-[#DFE6EA] hover:bg-[#F5F7F8]'
+              ? 'bg-[#1C1F24] text-white border-[#1C1F24]'
+              : 'bg-[#FFFFFF] text-[#1C1F24] border-[#D8D3C7] hover:bg-[#F6F3EC]'
           }`}
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
           <span>Filters</span>
           {activeFiltersCount > 0 && (
-            <span className="w-4 h-4 rounded-full bg-white text-[#21627F] text-[10px] font-bold flex items-center justify-center ml-0.5">
+            <span className="w-4 h-4 rounded-full bg-white text-[#1C1F24] text-[10px] font-bold flex items-center justify-center ml-0.5">
               {activeFiltersCount}
             </span>
           )}
@@ -145,32 +145,32 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
         {/* Export Report Trigger */}
         <button
           onClick={() => setIsExportModalOpen(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFE6EA] bg-[#FFFFFF] hover:bg-[#F5F7F8] text-[#183247] text-xs md:text-sm font-semibold shadow-xs transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[#D8D3C7] bg-[#FFFFFF] hover:bg-[#F6F3EC] text-[#1C1F24] text-xs md:text-sm font-semibold transition-colors"
         >
-          <FileDown className="w-3.5 h-3.5 text-[#21627F]" />
+          <FileDown className="w-3.5 h-3.5 text-[#1C1F24]" />
           <span>Export Report</span>
         </button>
       </div>
 
       {/* 3. COLLAPSIBLE FILTER PANEL */}
       {showFilterDrawer && (
-        <div className="absolute top-14 left-3.5 z-[450] w-76 bg-[#FFFFFF] border border-[#DFE6EA] rounded-xl shadow-xl p-3.5 text-xs space-y-3 animate-in fade-in zoom-in-95 duration-150">
-          <div className="flex items-center justify-between pb-1.5 border-b border-[#DFE6EA]">
-            <h4 className="font-bold text-xs text-[#183247]">Filter incidents</h4>
+        <div className="absolute top-14 left-3.5 z-[450] w-76 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm shadow-xl p-3.5 text-xs space-y-3 animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between pb-1.5 border-b border-[#D8D3C7]">
+            <h4 className="font-bold text-xs text-[#1C1F24]">Filter incidents</h4>
             <button
               onClick={() => setShowFilterDrawer(false)}
-              className="text-[#61758A] hover:text-[#183247] p-1"
+              className="text-[#666257] hover:text-[#1C1F24] p-1"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold text-[#61758A] block mb-1">Category</label>
+            <label className="text-[11px] font-semibold text-[#666257] block mb-1">Category</label>
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-2.5 py-1 bg-[#F5F7F8] border border-[#DFE6EA] rounded-md text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+              className="w-full px-2.5 py-1 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
             >
               <option value="ALL">All categories</option>
               <option value="Traffic Congestion">Traffic congestion</option>
@@ -183,11 +183,11 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold text-[#61758A] block mb-1">Severity</label>
+            <label className="text-[11px] font-semibold text-[#666257] block mb-1">Severity</label>
             <select
               value={selectedSeverity}
               onChange={(e) => setSelectedSeverity(e.target.value)}
-              className="w-full px-2.5 py-1 bg-[#F5F7F8] border border-[#DFE6EA] rounded-md text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+              className="w-full px-2.5 py-1 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
             >
               <option value="ALL">All severities</option>
               <option value="CRITICAL">Critical</option>
@@ -198,11 +198,11 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold text-[#61758A] block mb-1">Verification status</label>
+            <label className="text-[11px] font-semibold text-[#666257] block mb-1">Verification status</label>
             <select
               value={selectedVerification}
               onChange={(e) => setSelectedVerification(e.target.value)}
-              className="w-full px-2.5 py-1 bg-[#F5F7F8] border border-[#DFE6EA] rounded-md text-xs text-[#183247] focus:outline-none focus:border-[#21627F]"
+              className="w-full px-2.5 py-1 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm text-xs text-[#1C1F24] focus:outline-none focus:border-[#1C1F24]"
             >
               <option value="ALL">All verification states</option>
               <option value="AGENCY_CONFIRMED">Agency confirmed</option>
@@ -212,12 +212,12 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             </select>
           </div>
 
-          <p className="text-[11px] text-[#61758A] leading-snug">
+          <p className="text-[11px] text-[#666257] leading-snug">
             Shows incidents active in the last 3 hours. Older ones leave the map automatically.
           </p>
 
-          <div className="pt-2 border-t border-[#DFE6EA] flex items-center justify-between text-[11px]">
-            <span className="text-[#61758A]">{filteredIncidents.length} matching</span>
+          <div className="pt-2 border-t border-[#D8D3C7] flex items-center justify-between text-[11px]">
+            <span className="text-[#666257]">{filteredIncidents.length} matching</span>
             {activeFiltersCount > 0 && (
               <button
                 onClick={() => {
@@ -226,7 +226,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                   setSelectedVerification('ALL');
                   setSelectedDateRange('today');
                 }}
-                className="text-[#21627F] hover:underline font-semibold"
+                className="text-[#1C1F24] hover:underline font-semibold"
               >
                 Reset all
               </button>
@@ -239,12 +239,12 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
       {/* STATE 2: COMPACT INCIDENT PANEL (Clear, concise card) */}
       {selectedIncident && panelState === 'compact' && (
-        <div className="absolute bottom-5 right-5 z-[450] w-88 bg-[#FFFFFF] border border-[#DFE6EA] rounded-xl shadow-xl p-3.5 text-xs space-y-2.5 animate-in slide-in-from-bottom-2 duration-150">
+        <div className="absolute bottom-5 right-5 z-[450] w-88 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm shadow-xl p-3.5 text-xs space-y-2.5 animate-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 truncate pr-2">
-              <span className="font-bold text-xs text-[#21627F] truncate">{selectedIncident.locality}</span>
-              <span className="text-[#CBD5E1]">·</span>
-              <span className="text-[#61758A] text-[11px] truncate">{selectedIncident.category}</span>
+              <span className="font-bold text-xs text-[#1C1F24] truncate">{selectedIncident.locality}</span>
+              <span className="text-[#CDC7B9]">·</span>
+              <span className="text-[#666257] text-[11px] truncate">{selectedIncident.category}</span>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
@@ -253,7 +253,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 onClick={() => setPanelState('expanded')}
                 title="Expand full incident details"
                 aria-label="Expand details"
-                className="p-1 rounded text-[#61758A] hover:text-[#183247] hover:bg-[#EDF2F5] transition-colors"
+                className="p-1 rounded-sm text-[#666257] hover:text-[#1C1F24] hover:bg-[#ECE8DE] transition-colors"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
               </button>
@@ -262,27 +262,27 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 onClick={() => setPanelState('closed')}
                 title="Close panel"
                 aria-label="Close panel"
-                className="p-1 rounded text-[#61758A] hover:text-[#183247] hover:bg-[#EDF2F5] transition-colors"
+                className="p-1 rounded-sm text-[#666257] hover:text-[#1C1F24] hover:bg-[#ECE8DE] transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          <h3 className="text-xs md:text-sm font-bold text-[#183247] leading-snug line-clamp-1">
+          <h3 className="text-xs md:text-sm font-bold text-[#1C1F24] leading-snug line-clamp-1">
             {selectedIncident.title}
           </h3>
 
-          <p className="text-[11px] text-[#61758A] leading-relaxed line-clamp-2">
+          <p className="text-[11px] text-[#666257] leading-relaxed line-clamp-2">
             {selectedIncident.aiInterpretation.extractedComplaint}
           </p>
 
-          <div className="p-2 bg-[#F5F7F8] rounded-lg flex items-center justify-between text-[11px] text-[#61758A]">
+          <div className="p-2 bg-[#F6F3EC] rounded-sm flex items-center justify-between text-[11px] text-[#666257]">
             <div>
               <span>Severity: </span>
               <strong
                 className={
-                  selectedIncident.severity === 'CRITICAL' ? 'text-[#C94F52]' : 'text-[#D99535]'
+                  selectedIncident.severity === 'CRITICAL' ? 'text-[#B3261E]' : 'text-[#BF7A0A]'
                 }
               >
                 {selectedIncident.severity}
@@ -290,11 +290,11 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             </div>
             <div>
               <span>Reports: </span>
-              <strong className="text-[#183247]">{selectedIncident.relatedReportCount}</strong>
+              <strong className="text-[#1C1F24]">{selectedIncident.relatedReportCount}</strong>
             </div>
             <div>
               <span>Status: </span>
-              <strong className="text-[#183247]">{VERIFICATION_LABEL[selectedIncident.verificationStatus]}</strong>
+              <strong className="text-[#1C1F24]">{VERIFICATION_LABEL[selectedIncident.verificationStatus]}</strong>
             </div>
           </div>
 
@@ -302,7 +302,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             <DataLabelBadge label={selectedIncident.dataOrigin} size="sm" />
             <button
               onClick={() => setPanelState('expanded')}
-              className="text-xs font-semibold text-[#21627F] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#1C1F24] hover:underline flex items-center gap-1"
             >
               <span>View full details</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -313,19 +313,19 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
       {/* STATE 3: EXPANDED INCIDENT PANEL (Detailed investigation workspace) */}
       {selectedIncident && panelState === 'expanded' && (
-        <div className="absolute inset-y-0 right-0 z-[500] w-full max-w-xl bg-[#FFFFFF] border-l border-[#DFE6EA] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
+        <div className="absolute inset-y-0 right-0 z-[500] w-full max-w-xl bg-[#FFFFFF] border-l border-[#D8D3C7] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
           {/* Header */}
-          <div className="p-3.5 bg-[#FFFFFF] border-b border-[#DFE6EA] flex items-center justify-between shrink-0">
+          <div className="p-3.5 bg-[#FFFFFF] border-b border-[#D8D3C7] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-bold text-[#21627F] bg-[#EDF2F5] px-2 py-0.5 rounded">
+              <span className="font-mono text-xs font-bold text-[#1C1F24] bg-[#ECE8DE] px-2 py-0.5 rounded-sm">
                 {selectedIncident.id}
               </span>
               <DataLabelBadge label={selectedIncident.dataOrigin} size="sm" />
               <span
-                className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                className={`text-xs font-semibold px-2 py-0.5 rounded-sm ${
                   selectedIncident.severity === 'CRITICAL'
-                    ? 'text-[#C94F52] bg-[#C94F52]/10'
-                    : 'text-[#D99535] bg-[#D99535]/10'
+                    ? 'text-[#B3261E] bg-[#B3261E]/10'
+                    : 'text-[#BF7A0A] bg-[#BF7A0A]/10'
                 }`}
               >
                 {selectedIncident.severity}
@@ -338,7 +338,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 onClick={() => setPanelState('compact')}
                 title="Collapse to compact view"
                 aria-label="Collapse to compact"
-                className="p-1.5 rounded-md text-[#61758A] hover:text-[#183247] hover:bg-[#EDF2F5] transition-colors"
+                className="p-1.5 rounded-sm text-[#666257] hover:text-[#1C1F24] hover:bg-[#ECE8DE] transition-colors"
               >
                 <Minimize2 className="w-4 h-4" />
               </button>
@@ -347,7 +347,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 onClick={() => setPanelState('closed')}
                 title="Close panel"
                 aria-label="Close panel"
-                className="p-1.5 rounded-md text-[#61758A] hover:text-[#183247] hover:bg-[#EDF2F5] transition-colors"
+                className="p-1.5 rounded-sm text-[#666257] hover:text-[#1C1F24] hover:bg-[#ECE8DE] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -355,23 +355,23 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           {/* Title Area */}
-          <div className="p-4 border-b border-[#DFE6EA] bg-[#FFFFFF] shrink-0">
-            <span className="text-xs font-semibold text-[#21627F] block mb-1">
+          <div className="p-4 border-b border-[#D8D3C7] bg-[#FFFFFF] shrink-0">
+            <span className="text-xs font-semibold text-[#1C1F24] block mb-1">
               {selectedIncident.category}
             </span>
-            <h2 className="text-base font-bold text-[#183247] leading-snug">
+            <h2 className="text-base font-bold text-[#1C1F24] leading-snug">
               {selectedIncident.title}
             </h2>
-            <div className="flex items-center gap-2 mt-1.5 text-xs text-[#61758A]">
-              <MapPin className="w-3.5 h-3.5 text-[#21627F]" />
-              <span className="font-medium text-[#183247]">{selectedIncident.location}</span>
+            <div className="flex items-center gap-2 mt-1.5 text-xs text-[#666257]">
+              <MapPin className="w-3.5 h-3.5 text-[#1C1F24]" />
+              <span className="font-medium text-[#1C1F24]">{selectedIncident.location}</span>
               <span>·</span>
               <span>{selectedIncident.locality}</span>
             </div>
           </div>
 
           {/* Tabs */}
-          <div className="flex items-center px-4 bg-[#F5F7F8] border-b border-[#DFE6EA] gap-2 overflow-x-auto shrink-0 select-none">
+          <div className="flex items-center px-4 bg-[#F6F3EC] border-b border-[#D8D3C7] gap-2 overflow-x-auto shrink-0 select-none">
             {[
               { id: 'overview', label: 'Overview' },
               { id: 'ai', label: 'Automated reading' },
@@ -383,8 +383,8 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 onClick={() => setExpandedTab(tab.id as any)}
                 className={`py-2 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${
                   expandedTab === tab.id
-                    ? 'text-[#21627F] border-[#21627F]'
-                    : 'text-[#61758A] border-transparent hover:text-[#183247]'
+                    ? 'text-[#1C1F24] border-[#1C1F24]'
+                    : 'text-[#666257] border-transparent hover:text-[#1C1F24]'
                 }`}
               >
                 {tab.label}
@@ -397,53 +397,53 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             {expandedTab === 'overview' && (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2.5">
-                  <div className="p-2.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg">
-                    <span className="text-[10px] text-[#61758A] block">Priority score</span>
-                    <span className="text-base font-bold text-[#183247] mt-0.5 block">
+                  <div className="p-2.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm">
+                    <span className="text-[10px] text-[#666257] block">Priority score</span>
+                    <span className="text-base font-bold text-[#1C1F24] mt-0.5 block">
                       {selectedIncident.priorityScore}/100
                     </span>
                   </div>
-                  <div className="p-2.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg">
-                    <span className="text-[10px] text-[#61758A] block">Confidence</span>
-                    <span className="text-base font-bold text-[#278B7A] mt-0.5 block">
+                  <div className="p-2.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm">
+                    <span className="text-[10px] text-[#666257] block">Confidence</span>
+                    <span className="text-base font-bold text-[#2E7D4F] mt-0.5 block">
                       {selectedIncident.confidenceScore}%
                     </span>
                   </div>
-                  <div className="p-2.5 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg">
-                    <span className="text-[10px] text-[#61758A] block">Unique reports</span>
-                    <span className="text-base font-bold text-[#21627F] mt-0.5 block">
+                  <div className="p-2.5 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm">
+                    <span className="text-[10px] text-[#666257] block">Unique reports</span>
+                    <span className="text-base font-bold text-[#1C1F24] mt-0.5 block">
                       {selectedIncident.relatedReportCount}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-3 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg">
-                  <span className="font-bold text-xs text-[#183247] block mb-1">
+                <div className="p-3 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm">
+                  <span className="font-bold text-xs text-[#1C1F24] block mb-1">
                     Summary
                   </span>
-                  <p className="text-xs text-[#61758A] leading-relaxed">
+                  <p className="text-xs text-[#666257] leading-relaxed">
                     {selectedIncident.aiInterpretation.extractedComplaint}
                   </p>
                 </div>
 
                 {selectedIncident.impactMetrics && (
-                  <div className="p-3 bg-[#F5F7F8] border border-[#DFE6EA] rounded-lg space-y-1">
-                    <span className="font-bold text-xs text-[#183247] flex items-center gap-1.5">
-                      <TrendingDown className="w-3.5 h-3.5 text-[#D99535]" />
+                  <div className="p-3 bg-[#F6F3EC] border border-[#D8D3C7] rounded-sm space-y-1">
+                    <span className="font-bold text-xs text-[#1C1F24] flex items-center gap-1.5">
+                      <TrendingDown className="w-3.5 h-3.5 text-[#BF7A0A]" />
                       Corridor impact metrics
                     </span>
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-[#61758A]">
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-[#666257]">
                       <div>
                         <span className="text-[10px] block">Delay</span>
-                        <strong className="text-xs text-[#183247]">+{selectedIncident.impactMetrics.avgDelayMinutes} mins</strong>
+                        <strong className="text-xs text-[#1C1F24]">+{selectedIncident.impactMetrics.avgDelayMinutes} mins</strong>
                       </div>
                       <div>
                         <span className="text-[10px] block">Commuters affected</span>
-                        <strong className="text-xs text-[#183247]">~{selectedIncident.impactMetrics.affectedCommutersEstimate?.toLocaleString()}</strong>
+                        <strong className="text-xs text-[#1C1F24]">~{selectedIncident.impactMetrics.affectedCommutersEstimate?.toLocaleString()}</strong>
                       </div>
                       <div>
                         <span className="text-[10px] block">Road restriction</span>
-                        <strong className="text-xs text-[#C94F52]">{selectedIncident.impactMetrics.roadWidthRestrictedPercent}%</strong>
+                        <strong className="text-xs text-[#B3261E]">{selectedIncident.impactMetrics.roadWidthRestrictedPercent}%</strong>
                       </div>
                     </div>
                   </div>
@@ -453,19 +453,19 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
             {expandedTab === 'ai' && (
               <div className="space-y-3">
-                <div className="p-3.5 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg space-y-2">
-                  <span className="font-bold text-xs text-[#183247] block">Natural language synthesis</span>
-                  <p className="text-xs text-[#61758A] leading-relaxed bg-[#F5F7F8] p-2.5 rounded-md">
+                <div className="p-3.5 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm space-y-2">
+                  <span className="font-bold text-xs text-[#1C1F24] block">Natural language synthesis</span>
+                  <p className="text-xs text-[#666257] leading-relaxed bg-[#F6F3EC] p-2.5 rounded-sm">
                     "{selectedIncident.aiInterpretation.extractedComplaint}"
                   </p>
-                  <div className="grid grid-cols-2 gap-2 pt-1 text-[#61758A]">
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[#666257]">
                     <div>
                       <span className="text-[10px] block">Detected language</span>
-                      <strong className="text-[#183247]">{selectedIncident.aiInterpretation.detectedLanguage}</strong>
+                      <strong className="text-[#1C1F24]">{selectedIncident.aiInterpretation.detectedLanguage}</strong>
                     </div>
                     <div>
                       <span className="text-[10px] block">Deduplicated posts</span>
-                      <strong className="text-[#21627F]">{selectedIncident.aiInterpretation.duplicateDetectionCount} duplicate posts merged</strong>
+                      <strong className="text-[#1C1F24]">{selectedIncident.aiInterpretation.duplicateDetectionCount} duplicate posts merged</strong>
                     </div>
                   </div>
                 </div>
@@ -475,16 +475,16 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             {expandedTab === 'evidence' && (
               <div className="space-y-2.5">
                 {selectedIncident.evidence.map((ev) => (
-                  <div key={ev.id} className="p-3 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg space-y-1.5">
+                  <div key={ev.id} className="p-3 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <strong className="text-xs text-[#183247]">{ev.sourcePlatform || ev.sourceName}</strong>
-                      <span className="text-[10px] text-[#61758A]">{ev.publishedAt}</span>
+                      <strong className="text-xs text-[#1C1F24]">{ev.sourcePlatform || ev.sourceName}</strong>
+                      <span className="text-[10px] text-[#666257]">{ev.publishedAt}</span>
                     </div>
-                    <p className="text-xs text-[#61758A] italic bg-[#F5F7F8] p-2 rounded">
+                    <p className="text-xs text-[#666257] italic bg-[#F6F3EC] p-2 rounded-sm">
                       "{ev.sourceText}"
                     </p>
                     <div className="flex items-center justify-between text-[11px] pt-0.5">
-                      <span className="text-[#278B7A] font-semibold flex items-center gap-1">
+                      <span className="text-[#2E7D4F] font-semibold flex items-center gap-1">
                         <ShieldCheck className="w-3 h-3" />
                         {ev.verificationStatus}
                       </span>
@@ -492,7 +492,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                         href={ev.sourceUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[#21627F] hover:underline flex items-center gap-1 font-medium"
+                        className="text-[#1C1F24] hover:underline flex items-center gap-1 font-medium"
                       >
                         Open source <ExternalLink className="w-3 h-3" />
                       </a>
@@ -504,15 +504,15 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
             {expandedTab === 'timeline' && (
               <div className="space-y-3">
-                <div className="relative pl-5 space-y-3 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#DFE6EA]">
+                <div className="relative pl-5 space-y-3 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#D8D3C7]">
                   {selectedIncident.timeline.map((item, idx) => (
                     <div key={idx} className="relative">
-                      <div className="absolute -left-5 top-1 w-2.5 h-2.5 rounded-full bg-[#21627F] ring-4 ring-[#FFFFFF]" />
+                      <div className="absolute -left-5 top-1 w-2.5 h-2.5 rounded-full bg-[#1C1F24] ring-4 ring-[#FFFFFF]" />
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[#183247]">{item.timestamp}</span>
-                        <span className="text-[#61758A]">· {item.actor}</span>
+                        <span className="font-semibold text-[#1C1F24]">{item.timestamp}</span>
+                        <span className="text-[#666257]">· {item.actor}</span>
                       </div>
-                      <p className="text-xs text-[#61758A] mt-0.5">{item.event}</p>
+                      <p className="text-xs text-[#666257] mt-0.5">{item.event}</p>
                     </div>
                   ))}
                 </div>
@@ -521,20 +521,20 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           {/* Footer Actions */}
-          <div className="p-3.5 bg-[#FFFFFF] border-t border-[#DFE6EA] flex items-center justify-between shrink-0">
-            <span className="text-xs text-[#61758A]">
-              <strong className="text-[#183247]">{selectedIncident.zone}</strong>
+          <div className="p-3.5 bg-[#FFFFFF] border-t border-[#D8D3C7] flex items-center justify-between shrink-0">
+            <span className="text-xs text-[#666257]">
+              <strong className="text-[#1C1F24]">{selectedIncident.zone}</strong>
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setPanelState('compact')}
-                className="px-3 py-1.5 rounded-lg border border-[#DFE6EA] text-xs font-semibold text-[#183247] hover:bg-[#F5F7F8]"
+                className="px-3 py-1.5 rounded-sm border border-[#D8D3C7] text-xs font-semibold text-[#1C1F24] hover:bg-[#F6F3EC]"
               >
                 Collapse
               </button>
               <button
                 onClick={() => onOpenFullDetail?.(selectedIncident)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#21627F] hover:bg-[#1a4f66] text-xs font-semibold text-white"
+                className="px-3.5 py-1.5 rounded-sm bg-[#1C1F24] hover:bg-[#000000] text-xs font-semibold text-white"
               >
                 Full details and review
               </button>

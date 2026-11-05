@@ -31,9 +31,9 @@ const PAGE_TITLES: Record<NavigationPage, { title: string; subtitle: string }> =
 };
 
 const CONNECTION_STYLE: Record<Connection, string> = {
-  live: 'text-[#278B7A]',
-  connecting: 'text-[#D99535]',
-  reconnecting: 'text-[#C94F52]',
+  live: 'text-[#2E7D4F]',
+  connecting: 'text-[#BF7A0A]',
+  reconnecting: 'text-[#B3261E]',
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -76,20 +76,20 @@ export const Header: React.FC<HeaderProps> = ({
   const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 
   const chip = (on: boolean) =>
-    `flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${
-      on ? 'bg-[#21627F] text-white border-[#21627F]' : 'bg-[#FFFFFF] text-[#61758A] border-[#DFE6EA] hover:bg-[#F5F7F8]'
+    `flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border text-xs font-medium transition-colors ${
+      on ? 'bg-[#1C1F24] text-white border-[#1C1F24]' : 'bg-[#FFFFFF] text-[#666257] border-[#D8D3C7] hover:bg-[#F6F3EC]'
     }`;
 
   return (
-    <header className="h-16 bg-[#FFFFFF] border-b border-[#DFE6EA] px-6 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
+    <header className="h-16 bg-[#FFFFFF] border-b border-[#D8D3C7] px-6 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
       <div className="flex items-center gap-4 min-w-0">
         <div className="flex flex-col min-w-0">
-          <h1 className="text-base font-bold text-[#183247] tracking-tight">{meta.title}</h1>
-          <span className="text-xs text-[#61758A] truncate">{meta.subtitle}</span>
+          <h1 className="text-base font-bold text-[#1C1F24] tracking-tight">{meta.title}</h1>
+          <span className="text-xs text-[#666257] truncate">{meta.subtitle}</span>
         </div>
-        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#EDF2F5] text-xs font-medium text-[#61758A] shrink-0 border border-[#DFE6EA]">
-          <MapPin className="w-3.5 h-3.5 text-[#21627F] shrink-0" />
-          <span className="text-[#183247]">Greater Chennai</span>
+        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-sm bg-[#ECE8DE] text-xs font-medium text-[#666257] shrink-0 border border-[#D8D3C7]">
+          <MapPin className="w-3.5 h-3.5 text-[#1C1F24] shrink-0" />
+          <span className="text-[#1C1F24]">Greater Chennai</span>
         </div>
       </div>
 
@@ -109,7 +109,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="hidden md:flex flex-col items-end text-right mx-1">
-          <span className="text-xs font-semibold text-[#183247]">
+          <span className="text-xs font-semibold text-[#1C1F24]">
             {dateStr}, {timeStr} IST
           </span>
           <span className={`text-xs font-medium ${CONNECTION_STYLE[connection]}`}>
@@ -122,9 +122,9 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={handleManualRefresh}
           title="Reload from the server"
           aria-label="Reload data"
-          className="p-2 rounded-md border border-[#DFE6EA] bg-[#FFFFFF] text-[#61758A] hover:text-[#183247] hover:bg-[#F5F7F8] transition-colors"
+          className="p-2 rounded-sm border border-[#D8D3C7] bg-[#FFFFFF] text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
         >
-          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#21627F]' : ''}`} />
+          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#1C1F24]' : ''}`} />
         </button>
 
         <div className="relative">
@@ -134,20 +134,20 @@ export const Header: React.FC<HeaderProps> = ({
               setShowUserMenu(false);
             }}
             aria-label="Priority alerts"
-            className="relative p-2 rounded-md border border-[#DFE6EA] bg-[#FFFFFF] text-[#61758A] hover:text-[#183247] hover:bg-[#F5F7F8] transition-colors"
+            className="relative p-2 rounded-sm border border-[#D8D3C7] bg-[#FFFFFF] text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
           >
             <Bell className="w-4 h-4" />
-            {alerts.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#C94F52]" />}
+            {alerts.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#B3261E]" />}
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg shadow-lg py-2 z-50 text-xs">
-              <div className="px-3 py-2 border-b border-[#DFE6EA] font-semibold text-[#183247]">
+            <div className="absolute right-0 mt-2 w-80 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm shadow-lg py-2 z-50 text-xs">
+              <div className="px-3 py-2 border-b border-[#D8D3C7] font-semibold text-[#1C1F24]">
                 Priority alerts ({alerts.length})
-                <span className="block font-normal text-[#61758A]">High or critical incidents that people reported</span>
+                <span className="block font-normal text-[#666257]">High or critical incidents that people reported</span>
               </div>
-              <div className="divide-y divide-[#DFE6EA] max-h-72 overflow-y-auto">
-                {alerts.length === 0 && <p className="p-3 text-[#61758A]">Nothing high-priority right now.</p>}
+              <div className="divide-y divide-[#D8D3C7] max-h-72 overflow-y-auto">
+                {alerts.length === 0 && <p className="p-3 text-[#666257]">Nothing high-priority right now.</p>}
                 {alerts.map((a) => (
                   <div
                     key={a.id}
@@ -155,15 +155,15 @@ export const Header: React.FC<HeaderProps> = ({
                       onNavigateToIncident?.(a.id);
                       setShowNotifications(false);
                     }}
-                    className="p-3 hover:bg-[#F5F7F8] cursor-pointer transition-colors"
+                    className="p-3 hover:bg-[#F6F3EC] cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className={`font-bold ${a.severity === 'CRITICAL' ? 'text-[#C94F52]' : 'text-[#D99535]'}`}>{a.severity}</span>
-                      <span className="text-[#61758A]">
+                      <span className={`font-bold ${a.severity === 'CRITICAL' ? 'text-[#B3261E]' : 'text-[#BF7A0A]'}`}>{a.severity}</span>
+                      <span className="text-[#666257]">
                         {a.locality} · {ago(a.lastSeenAt)}
                       </span>
                     </div>
-                    <p className="text-[#183247] leading-snug">{a.title}</p>
+                    <p className="text-[#1C1F24] leading-snug">{a.title}</p>
                   </div>
                 ))}
               </div>
@@ -177,24 +177,24 @@ export const Header: React.FC<HeaderProps> = ({
               setShowUserMenu(!showUserMenu);
               setShowNotifications(false);
             }}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-[#DFE6EA] bg-[#FFFFFF] hover:bg-[#F5F7F8] text-[#183247] text-xs transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[#D8D3C7] bg-[#FFFFFF] hover:bg-[#F6F3EC] text-[#1C1F24] text-xs transition-colors"
           >
-            <UserCheck className="w-4 h-4 text-[#21627F]" />
+            <UserCheck className="w-4 h-4 text-[#1C1F24]" />
             <span className="hidden sm:inline font-semibold">{reviewer || 'Set reviewer name'}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#61758A]" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#666257]" />
           </button>
 
           {showUserMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-[#FFFFFF] border border-[#DFE6EA] rounded-lg shadow-lg p-3 z-50 text-xs space-y-2">
-              <label className="block font-semibold text-[#183247]">Reviewer name</label>
+            <div className="absolute right-0 mt-2 w-64 bg-[#FFFFFF] border border-[#D8D3C7] rounded-sm shadow-lg p-3 z-50 text-xs space-y-2">
+              <label className="block font-semibold text-[#1C1F24]">Reviewer name</label>
               <input
                 value={reviewer}
                 onChange={(e) => setReviewerState(e.target.value)}
                 onBlur={() => setReviewer(reviewer)}
                 placeholder="e.g. your name"
-                className="w-full px-2.5 py-1.5 border border-[#DFE6EA] rounded-md text-xs outline-none focus:border-[#21627F]"
+                className="w-full px-2.5 py-1.5 border border-[#D8D3C7] rounded-sm text-xs outline-none focus:border-[#1C1F24]"
               />
-              <p className="text-[#61758A] leading-snug">
+              <p className="text-[#666257] leading-snug">
                 Recorded with every confirm, reject or resolve you do in the incident panel. This is a typed name, not a login.
               </p>
             </div>

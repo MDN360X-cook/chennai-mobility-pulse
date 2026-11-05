@@ -2,32 +2,42 @@
 
 @layer base {
   :root {
-    --bg-main: #F5F7F8;
-    --bg-primary: #FFFFFF;
-    --bg-secondary: #EDF2F5;
-    --text-primary: #183247;
-    --text-secondary: #61758A;
-    --accent-primary: #21627F;
-    --accent-teal: #278B7A;
-    --status-warning: #D99535;
-    --status-critical: #C94F52;
-    --border-color: #DFE6EA;
+    --paper: #F4F1EA;
+    --surface: #FFFFFF;
+    --ink: #1C1F24;
+    --muted: #666257;
+    --line: #D8D3C7;
+    --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   }
 
   body {
-    background-color: #F5F7F8;
-    color: #183247;
-    font-family: 'Inter', 'Manrope', system-ui, -apple-system, sans-serif;
-    font-size: 15px;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 14.5px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    font-family: 'Manrope', 'Inter', system-ui, sans-serif;
-    color: #183247;
-    letter-spacing: -0.015em;
+  /* Headings and the big numbers are serif: the one typographic gesture that makes it read as designed, not generated */
+  h1, h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.01em;
   }
+  h3, h4, h5, h6 {
+    font-family: 'Inter', system-ui, sans-serif;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  span[class*="text-2xl"], span[class*="text-xl"], strong[class*="text-2xl"] {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  a { text-underline-offset: 2px; }
 }
 
 /* Subtle, clean scrollbars */
@@ -41,17 +51,17 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #CDC7B9;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #A29C8F;
 }
 
 /* Apple Maps & ArcGIS inspired Leaflet styling */
 .leaflet-container {
-  background-color: #E2E8F0 !important;
+  background-color: #E3DED2 !important;
   font-family: 'Inter', system-ui, sans-serif !important;
 }
 
@@ -61,7 +71,7 @@
 }
 
 .leaflet-bar {
-  border: 1px solid #DFE6EA !important;
+  border: 1px solid #D8D3C7 !important;
   border-radius: 8px !important;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(24, 50, 71, 0.08) !important;
@@ -69,19 +79,19 @@
 
 .leaflet-bar a {
   background-color: #FFFFFF !important;
-  color: #183247 !important;
-  border-bottom: 1px solid #DFE6EA !important;
+  color: #1C1F24 !important;
+  border-bottom: 1px solid #D8D3C7 !important;
 }
 
 .leaflet-bar a:hover {
-  background-color: #F5F7F8 !important;
-  color: #21627F !important;
+  background-color: #F6F3EC !important;
+  color: #1C1F24 !important;
 }
 
 .leaflet-popup-content-wrapper {
   background: #FFFFFF !important;
-  color: #183247 !important;
-  border: 1px solid #DFE6EA;
+  color: #1C1F24 !important;
+  border: 1px solid #D8D3C7;
   border-radius: 8px !important;
   box-shadow: 0 4px 16px rgba(24, 50, 71, 0.12) !important;
   padding: 0 !important;
@@ -98,14 +108,14 @@
 
 .leaflet-control-attribution {
   background: rgba(255, 255, 255, 0.9) !important;
-  color: #61758A !important;
+  color: #666257 !important;
   font-size: 11px !important;
   backdrop-filter: blur(4px);
   border-radius: 4px;
 }
 
 .leaflet-control-attribution a {
-  color: #21627F !important;
+  color: #1C1F24 !important;
 }
 
 /* slow pulse ring behind critical map markers */

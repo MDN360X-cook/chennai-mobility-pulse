@@ -51,7 +51,7 @@ function Dashboard() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F5F7F8] text-[#183247]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F6F3EC] text-[#1C1F24]">
       <Sidebar
         currentPage={currentPage}
         onSelectPage={setCurrentPage}
@@ -76,13 +76,13 @@ function Dashboard() {
         />
 
         {live.demoData && (
-          <div className="px-6 py-1.5 bg-[#D99535]/10 border-b border-[#D99535]/30 text-xs text-[#8a5a12]">
+          <div className="px-6 py-1.5 bg-[#BF7A0A]/10 border-b border-[#BF7A0A]/30 text-xs text-[#8a5a12]">
             <strong>Demo history is loaded.</strong> Trends and recurring-problem figures include clearly marked synthetic data
             (incidents whose summary starts with [DEMO]).
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto bg-[#F5F7F8]">
+        <main className="flex-1 overflow-y-auto bg-[#F6F3EC]">
           {currentPage === 'overview' && (
             <OverviewPage
               incidents={incidents}
@@ -105,7 +105,7 @@ function Dashboard() {
           )}
 
           {currentPage === 'heat3d' && (
-            <Suspense fallback={<div className="p-6 text-sm text-[#61758A]">Loading 3D map…</div>}>
+            <Suspense fallback={<div className="p-6 text-sm text-[#666257]">Loading 3D map…</div>}>
               <Map3DPage />
             </Suspense>
           )}

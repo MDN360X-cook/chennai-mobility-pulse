@@ -56,7 +56,7 @@ const SIZES: { m: number; label: string }[] = [
   { m: 1600, label: 'Coarse' },
 ];
 
-const RAMP = ['#9CC9D9', '#F0C05A', '#E0703A', '#B3202A'];
+const RAMP = ['#E6DCC3', '#F2C35B', '#D9692A', '#8E1B16'];
 const ORIGIN = { lat: 13.04, lon: 80.22 };
 const M_PER_DEG_LAT = 110540;
 const M_PER_DEG_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
@@ -236,10 +236,10 @@ export const Map3DPage: React.FC = () => {
       popup
         .setLngLat(e.lngLat)
         .setHTML(
-          `<div style="font:12px/1.4 Inter,system-ui,sans-serif;color:#183247">
+          `<div style="font:12px/1.4 Inter,system-ui,sans-serif;color:#1C1F24">
              <strong>${p.places || 'Area'}</strong><br/>
-             <span style="color:#61758A">${p.n} incident${Number(p.n) === 1 ? '' : 's'} · ${p.reports} report${Number(p.reports) === 1 ? '' : 's'}</span><br/>
-             <span style="color:#61758A">Mostly ${p.category}</span>
+             <span style="color:#666257">${p.n} incident${Number(p.n) === 1 ? '' : 's'} · ${p.reports} report${Number(p.reports) === 1 ? '' : 's'}</span><br/>
+             <span style="color:#666257">Mostly ${p.category}</span>
            </div>`,
         )
         .addTo(m);
@@ -275,20 +275,20 @@ export const Map3DPage: React.FC = () => {
   const reset = () => map.current?.flyTo({ ...HOME, duration: 1200 });
   const max = Math.max(0, ...cells.map((c) => c.value));
   const btn = (on: boolean) =>
-    `px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${on ? 'bg-[#21627F] text-white' : 'bg-[#EDF2F5] text-[#61758A] hover:text-[#183247]'}`;
+    `px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${on ? 'bg-[#1C1F24] text-white' : 'bg-[#ECE8DE] text-[#666257] hover:text-[#1C1F24]'}`;
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E9EEF1]">
+    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E7E2D6]">
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
 
-      <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DFE6EA] rounded-xl shadow-sm space-y-3 text-xs select-none">
+      <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#D8D3C7] rounded-sm space-y-3 text-xs select-none">
         <div>
-          <h2 className="text-sm font-bold text-[#183247]">3D density map</h2>
-          <p className="text-[#61758A] leading-snug">Taller, darker columns mean more happening in that area.</p>
+          <h2 className="text-sm font-bold text-[#1C1F24]">3D density map</h2>
+          <p className="text-[#666257] leading-snug">Taller, darker columns mean more happening in that area.</p>
         </div>
 
         <div>
-          <span className="font-semibold text-[#61758A] block mb-1">Time window</span>
+          <span className="font-semibold text-[#666257] block mb-1">Time window</span>
           <div className="flex gap-1">
             {WINDOWS.map((w) => (
               <button key={w.hours} onClick={() => setHours(w.hours)} className={btn(hours === w.hours)}>
@@ -299,7 +299,7 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         <div>
-          <span className="font-semibold text-[#61758A] block mb-1">Kind of problem</span>
+          <span className="font-semibold text-[#666257] block mb-1">Kind of problem</span>
           <div className="flex flex-wrap gap-1">
             {KINDS.map((k) => (
               <button key={k.id} onClick={() => setKind(k.id)} className={btn(kind === k.id)}>
@@ -310,7 +310,7 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         <div>
-          <span className="font-semibold text-[#61758A] block mb-1">Height shows</span>
+          <span className="font-semibold text-[#666257] block mb-1">Height shows</span>
           <div className="flex flex-wrap gap-1">
             {METRICS.map((mt) => (
               <button key={mt.id} onClick={() => setMetric(mt.id)} className={btn(metric === mt.id)} title={mt.note}>
@@ -318,11 +318,11 @@ export const Map3DPage: React.FC = () => {
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-[#61758A] mt-1 leading-snug">{METRICS.find((x) => x.id === metric)?.note}</p>
+          <p className="text-[11px] text-[#666257] mt-1 leading-snug">{METRICS.find((x) => x.id === metric)?.note}</p>
         </div>
 
         <div>
-          <span className="font-semibold text-[#61758A] block mb-1">Cell size</span>
+          <span className="font-semibold text-[#666257] block mb-1">Cell size</span>
           <div className="flex gap-1">
             {SIZES.map((s) => (
               <button key={s.m} onClick={() => setSize(s.m)} className={btn(size === s.m)}>
@@ -332,15 +332,15 @@ export const Map3DPage: React.FC = () => {
           </div>
         </div>
 
-        <label className="flex items-start gap-2 text-[#183247] cursor-pointer">
+        <label className="flex items-start gap-2 text-[#1C1F24] cursor-pointer">
           <input type="checkbox" checked={feed} onChange={(e) => setFeed(e.target.checked)} className="mt-0.5" />
           <span>
             Include TomTom traffic-feed incidents
-            <span className="block text-[11px] text-[#61758A]">Off shows only incidents that people reported.</span>
+            <span className="block text-[11px] text-[#666257]">Off shows only incidents that people reported.</span>
           </span>
         </label>
 
-        <div className="flex items-center gap-2 pt-1 border-t border-[#DFE6EA]">
+        <div className="flex items-center gap-2 pt-1 border-t border-[#D8D3C7]">
           <button onClick={() => setSpin((v) => !v)} className={`flex items-center gap-1.5 ${btn(spin)}`}>
             <Rotate3d className="w-3.5 h-3.5" />
             Rotate
@@ -350,31 +350,31 @@ export const Map3DPage: React.FC = () => {
             Reset view
           </button>
         </div>
-        <p className="text-[11px] text-[#8497A8]">Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.</p>
+        <p className="text-[11px] text-[#8C877B]">Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.</p>
       </div>
 
-      <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DFE6EA] rounded-xl shadow-sm text-xs">
-        <h3 className="text-sm font-bold text-[#183247] mb-0.5">Hottest areas</h3>
-        <p className="text-[11px] text-[#61758A] mb-2">
+      <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#D8D3C7] rounded-sm text-xs">
+        <h3 className="text-sm font-bold text-[#1C1F24] mb-0.5">Hottest areas</h3>
+        <p className="text-[11px] text-[#666257] mb-2">
           {shown.length} incident{shown.length === 1 ? '' : 's'} in {cells.length} area{cells.length === 1 ? '' : 's'}. Ranked by the measure you
           chose; the number shown is incidents.
         </p>
-        {ranked.length === 0 && !error && <p className="text-[#61758A]">Nothing in this window. Try a longer one.</p>}
-        {error && <p className="text-[#C94F52]">Could not load: {error}</p>}
+        {ranked.length === 0 && !error && <p className="text-[#666257]">Nothing in this window. Try a longer one.</p>}
+        {error && <p className="text-[#B3261E]">Could not load: {error}</p>}
         <div className="space-y-1">
           {ranked.map((c, i) => (
-            <button key={`${c.q},${c.r}`} onClick={() => fly(c)} className="w-full text-left px-2 py-1.5 rounded-md hover:bg-[#F5F7F8] flex items-center justify-between gap-2">
-              <span className="truncate text-[#183247]">
-                <span className="text-[#8497A8] mr-1.5">{i + 1}</span>
+            <button key={`${c.q},${c.r}`} onClick={() => fly(c)} className="w-full text-left px-2 py-1.5 rounded-sm hover:bg-[#F6F3EC] flex items-center justify-between gap-2">
+              <span className="truncate text-[#1C1F24]">
+                <span className="text-[#8C877B] mr-1.5">{i + 1}</span>
                 {top(c.places, 2).join(', ')}
               </span>
-              <span className="shrink-0 font-semibold text-[#183247]">{c.n}</span>
+              <span className="shrink-0 font-semibold text-[#1C1F24]">{c.n}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="absolute bottom-6 left-4 z-10 px-3.5 py-2.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DFE6EA] rounded-lg shadow-sm text-[11px] text-[#61758A]">
+      <div className="absolute bottom-6 left-4 z-10 px-3.5 py-2.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#D8D3C7] rounded-sm text-[11px] text-[#666257]">
         <div className="h-2 w-48 rounded-full" style={{ background: `linear-gradient(90deg, ${RAMP.join(',')})` }} />
         <div className="flex justify-between mt-1 w-48">
           <span>Low</span>
