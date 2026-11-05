@@ -108,7 +108,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-[#14181F]">Map</h2>
-                <span className="text-xs text-[#5A6472]">boundary is approximate</span>
+                <span className="text-xs text-[#5A6472]">city boundary from OpenStreetMap</span>
               </div>
 
               <div className="flex items-center gap-2">

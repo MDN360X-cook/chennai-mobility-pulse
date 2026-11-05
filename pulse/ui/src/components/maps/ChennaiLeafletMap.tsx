@@ -330,7 +330,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             </button>
         <div className="flex items-center gap-1.5 text-[#14181F] font-semibold">
           <span className="w-2.5 h-2.5 rounded-full bg-[#14181F] border border-[#0F8F47]" />
-          <span>GCC boundary (approximate)</span>
+          <span>Chennai boundary</span>
         </div>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
           <span className="font-semibold text-[#14181F]">Problem</span>
