@@ -2,11 +2,12 @@
 
 @layer base {
   :root {
-    --paper: #F4F1EA;
+    --paper: #F3F5F8;
     --surface: #FFFFFF;
-    --ink: #1C1F24;
-    --muted: #666257;
-    --line: #D8D3C7;
+    --accent: #FFC20E;
+    --ink: #14181F;
+    --muted: #5A6472;
+    --line: #DDE2E8;
     --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   }
 
@@ -51,17 +52,17 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CDC7B9;
+  background: #C9D0D9;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A29C8F;
+  background: #9AA4B2;
 }
 
 /* Apple Maps & ArcGIS inspired Leaflet styling */
 .leaflet-container {
-  background-color: #E3DED2 !important;
+  background-color: #E3E8EE !important;
   font-family: 'Inter', system-ui, sans-serif !important;
 }
 
@@ -71,7 +72,7 @@
 }
 
 .leaflet-bar {
-  border: 1px solid #D8D3C7 !important;
+  border: 1px solid #DDE2E8 !important;
   border-radius: 8px !important;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(24, 50, 71, 0.08) !important;
@@ -79,19 +80,19 @@
 
 .leaflet-bar a {
   background-color: #FFFFFF !important;
-  color: #1C1F24 !important;
-  border-bottom: 1px solid #D8D3C7 !important;
+  color: #14181F !important;
+  border-bottom: 1px solid #DDE2E8 !important;
 }
 
 .leaflet-bar a:hover {
-  background-color: #F6F3EC !important;
-  color: #1C1F24 !important;
+  background-color: #F3F5F8 !important;
+  color: #14181F !important;
 }
 
 .leaflet-popup-content-wrapper {
   background: #FFFFFF !important;
-  color: #1C1F24 !important;
-  border: 1px solid #D8D3C7;
+  color: #14181F !important;
+  border: 1px solid #DDE2E8;
   border-radius: 8px !important;
   box-shadow: 0 4px 16px rgba(24, 50, 71, 0.12) !important;
   padding: 0 !important;
@@ -108,14 +109,14 @@
 
 .leaflet-control-attribution {
   background: rgba(255, 255, 255, 0.9) !important;
-  color: #666257 !important;
+  color: #5A6472 !important;
   font-size: 11px !important;
   backdrop-filter: blur(4px);
   border-radius: 4px;
 }
 
 .leaflet-control-attribution a {
-  color: #1C1F24 !important;
+  color: #14181F !important;
 }
 
 /* slow pulse ring behind critical map markers */

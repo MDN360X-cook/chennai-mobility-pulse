@@ -14,18 +14,18 @@ export const MobilityAnalyticsPage: React.FC<{ incidents: Incident[] }> = ({ inc
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D8D3C7]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DDE2E8]">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#1C1F24]">Analytics</h1>
-          <p className="text-xs md:text-sm text-[#666257]">Counts from collected reports. Not measured traffic.</p>
+          <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Analytics</h1>
+          <p className="text-xs md:text-sm text-[#5A6472]">Counts from collected reports. Not measured traffic.</p>
         </div>
 
-        <div className="flex items-center p-0.5 bg-[#ECE8DE] rounded-sm text-xs font-medium text-[#666257] select-none">
+        <div className="flex items-center p-0.5 bg-[#E8ECF1] rounded-sm text-xs font-medium text-[#5A6472] select-none">
           {RANGES.map((r) => (
             <button
               key={r.id}
               onClick={() => setDays(r.id)}
-              className={`px-3 py-1.5 rounded-sm transition-colors ${days === r.id ? 'bg-[#FFFFFF] text-[#1C1F24] font-semibold' : 'hover:text-[#1C1F24]'}`}
+              className={`px-3 py-1.5 rounded-sm transition-colors ${days === r.id ? 'bg-[#FFFFFF] text-[#14181F] font-semibold' : 'hover:text-[#14181F]'}`}
             >
               {r.label}
             </button>

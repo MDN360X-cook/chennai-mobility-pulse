@@ -26,9 +26,9 @@ const MAP_TITLES: Partial<Record<NavigationPage, string>> = {
 };
 
 const CONNECTION_STYLE: Record<Connection, string> = {
-  live: 'text-[#2E7D4F]',
-  connecting: 'text-[#BF7A0A]',
-  reconnecting: 'text-[#B3261E]',
+  live: 'text-[#0F8F47]',
+  connecting: 'text-[#C77700]',
+  reconnecting: 'text-[#D12B1F]',
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -65,14 +65,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   const toggle = (on: boolean) =>
     `px-2.5 py-1.5 border text-xs font-medium transition-colors ${
-      on ? 'bg-[#1C1F24] text-white border-[#1C1F24]' : 'bg-[#FFFFFF] text-[#1C1F24] border-[#D8D3C7] hover:bg-[#F6F3EC]'
+      on ? 'bg-[#FFC20E] text-[#14181F] border-[#FFC20E]' : 'bg-[#FFFFFF] text-[#14181F] border-[#DDE2E8] hover:bg-[#F3F5F8]'
     }`;
 
   return (
-    <header className="h-12 bg-[#FFFFFF] border-b border-[#D8D3C7] px-5 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
-      <div className="flex items-baseline gap-4 min-w-0 text-xs text-[#666257]">
+    <header className="h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-5 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
+      <div className="flex items-baseline gap-4 min-w-0 text-xs text-[#5A6472]">
         {mapTitle && (
-          <span className="text-base font-semibold text-[#1C1F24]" style={{ fontFamily: 'var(--font-serif)' }}>
+          <span className="text-base font-semibold text-[#14181F]" style={{ fontFamily: 'var(--font-serif)' }}>
             {mapTitle}
           </span>
         )}
@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={handleManualRefresh}
           title="Reload from the server"
           aria-label="Reload data"
-          className="p-1.5 border border-[#D8D3C7] bg-[#FFFFFF] text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
+          className="p-1.5 border border-[#DDE2E8] bg-[#FFFFFF] text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
         </button>
@@ -111,21 +111,21 @@ export const Header: React.FC<HeaderProps> = ({
               setShowUserMenu(false);
             }}
             aria-label="Priority alerts"
-            className="relative p-1.5 border border-[#D8D3C7] bg-[#FFFFFF] text-[#666257] hover:text-[#1C1F24] hover:bg-[#F6F3EC] transition-colors"
+            className="relative p-1.5 border border-[#DDE2E8] bg-[#FFFFFF] text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
           >
             <Bell className="w-4 h-4" />
             {alerts.length > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 bg-[#B3261E] text-white text-[10px] font-semibold flex items-center justify-center">
+              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 bg-[#D12B1F] text-white text-[10px] font-semibold flex items-center justify-center">
                 {alerts.length}
               </span>
             )}
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-[#FFFFFF] border border-[#D8D3C7] shadow-lg py-2 z-50 text-xs">
-              <div className="px-3 py-2 border-b border-[#D8D3C7] font-semibold text-[#1C1F24]">High or critical, reported by people</div>
-              <div className="divide-y divide-[#D8D3C7] max-h-72 overflow-y-auto">
-                {alerts.length === 0 && <p className="p-3 text-[#666257]">Nothing high-priority right now.</p>}
+            <div className="absolute right-0 mt-2 w-80 bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg py-2 z-50 text-xs">
+              <div className="px-3 py-2 border-b border-[#DDE2E8] font-semibold text-[#14181F]">High or critical, reported by people</div>
+              <div className="divide-y divide-[#DDE2E8] max-h-72 overflow-y-auto">
+                {alerts.length === 0 && <p className="p-3 text-[#5A6472]">Nothing high-priority right now.</p>}
                 {alerts.map((a) => (
                   <div
                     key={a.id}
@@ -133,15 +133,15 @@ export const Header: React.FC<HeaderProps> = ({
                       onNavigateToIncident?.(a.id);
                       setShowNotifications(false);
                     }}
-                    className="p-3 hover:bg-[#F6F3EC] cursor-pointer transition-colors"
+                    className="p-3 hover:bg-[#F3F5F8] cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className={`font-semibold ${a.severity === 'CRITICAL' ? 'text-[#B3261E]' : 'text-[#BF7A0A]'}`}>{a.severity}</span>
-                      <span className="text-[#666257]">
+                      <span className={`font-semibold ${a.severity === 'CRITICAL' ? 'text-[#D12B1F]' : 'text-[#C77700]'}`}>{a.severity}</span>
+                      <span className="text-[#5A6472]">
                         {a.locality}, {ago(a.lastSeenAt)}
                       </span>
                     </div>
-                    <p className="text-[#1C1F24] leading-snug">{a.title}</p>
+                    <p className="text-[#14181F] leading-snug">{a.title}</p>
                   </div>
                 ))}
               </div>
@@ -155,23 +155,23 @@ export const Header: React.FC<HeaderProps> = ({
               setShowUserMenu(!showUserMenu);
               setShowNotifications(false);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 border border-[#D8D3C7] bg-[#FFFFFF] hover:bg-[#F6F3EC] text-[#1C1F24] text-xs font-medium transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-[#14181F] text-xs font-medium transition-colors"
           >
             <span>{reviewer || 'Set reviewer name'}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#666257]" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#5A6472]" />
           </button>
 
           {showUserMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-[#FFFFFF] border border-[#D8D3C7] shadow-lg p-3 z-50 text-xs space-y-2">
-              <label className="block font-semibold text-[#1C1F24]">Reviewer name</label>
+            <div className="absolute right-0 mt-2 w-64 bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg p-3 z-50 text-xs space-y-2">
+              <label className="block font-semibold text-[#14181F]">Reviewer name</label>
               <input
                 value={reviewer}
                 onChange={(e) => setReviewerState(e.target.value)}
                 onBlur={() => setReviewer(reviewer)}
                 placeholder="Your name"
-                className="w-full px-2.5 py-1.5 border border-[#D8D3C7] text-xs outline-none focus:border-[#1C1F24]"
+                className="w-full px-2.5 py-1.5 border border-[#DDE2E8] text-xs outline-none focus:border-[#FFC20E]"
               />
-              <p className="text-[#666257] leading-snug">Saved with each confirm, reject or resolve. A typed name, not a login.</p>
+              <p className="text-[#5A6472] leading-snug">Saved with each confirm, reject or resolve. A typed name, not a login.</p>
             </div>
           )}
         </div>

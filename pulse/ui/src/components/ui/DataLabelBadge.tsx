@@ -12,11 +12,11 @@ export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 's
   const getStyle = () => {
     switch (label) {
       case 'SIMULATED DATA':
-        return 'text-[#1C1F24] border-[#1C1F24]/30 bg-[#1C1F24]/10';
+        return 'text-[#1D6FE0] border-[#1D6FE0]/30 bg-[#1D6FE0]/10';
       case 'UNVERIFIED CLAIM':
-        return 'text-[#BF7A0A] border-[#BF7A0A]/35 bg-[#BF7A0A]/10';
+        return 'text-[#C77700] border-[#C77700]/35 bg-[#C77700]/10';
       default:
-        return 'text-[#666257] border-[#D8D3C7] bg-[#ECE8DE]';
+        return 'text-[#5A6472] border-[#DDE2E8] bg-[#E8ECF1]';
     }
   };
 

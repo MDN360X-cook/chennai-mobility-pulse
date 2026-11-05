@@ -137,11 +137,11 @@ export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
 
 /** Colour classes for a verification status, shared by every component that shows one. */
 export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
-  AGENCY_CONFIRMED: 'text-[#1C1F24] bg-[#1C1F24]/10',
-  CORROBORATED: 'text-[#2E7D4F] bg-[#2E7D4F]/10',
-  UNVERIFIED: 'text-[#666257] bg-[#ECE8DE]',
-  CONFLICTING: 'text-[#BF7A0A] bg-[#BF7A0A]/10',
-  REJECTED: 'text-[#B3261E] bg-[#B3261E]/10',
+  AGENCY_CONFIRMED: 'text-[#1D6FE0] bg-[#1D6FE0]/10',
+  CORROBORATED: 'text-[#0F8F47] bg-[#0F8F47]/10',
+  UNVERIFIED: 'text-[#5A6472] bg-[#E8ECF1]',
+  CONFLICTING: 'text-[#C77700] bg-[#C77700]/10',
+  REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',
 };
 
 /** Readable name for a backend source id, e.g. "tomtom" -> "TomTom". */
