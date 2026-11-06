@@ -649,6 +649,12 @@ def check_claims(con, inc, claims, reports, evidence):
         elif n >= 2 and res[c]["status"] != "supported":
             res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree", list(r_lab))
 
+    # a rain or water cause is supported when the weather model recorded rain here (a fixed rule, so it holds when the AI judge is unavailable)
+    wx = [(l, x) for l, x in e_lab.items() if x["source"] == "weather"]
+    if wx and "cause" in res and res["cause"]["status"] != "contradicted" and any(
+            re.search(r"rain|water|flood|mazhai|thanni|vellam|மழை|வெள்ளம்|தண்ணீர்", a["text"], re.I) for a in claims.get("cause", [])):
+        res["cause"] = _claim("supported", 0.7, "Weather model recorded rain at this location", [l for l, _ in wx])
+
     for c in res:                                   # which kinds of source stand behind each claim
         labels = res[c]["supporting"] + res[c]["contradicting"]
         res[c]["sources"] = sorted({(e_lab.get(l) or r_lab.get(l))["source"] for l in labels})

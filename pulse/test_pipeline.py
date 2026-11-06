@@ -393,6 +393,20 @@ def demo():
         assert src.search(None, inc) == []                                                                  # a dry model never contradicts a person
     finally:
         weather.rain = real
+    # the rain-cause rule needs no AI judge
+    saved = p.llm_json
+    p.llm_json = lambda con, prompt: None
+    try:
+        inc2 = {"category": "congestion", "place": "X", "first_seen": "2026-01-01T00:00:00+00:00"}
+        rep = [{"source": "news", "author_hash": "a", "text": "rain jam"}]
+        ev = [{"source": "weather", "text": "1.1 mm of rain", "url": "x"}]
+        cl = {"cause": [{"text": "rain", "source": "news", "author": "a"}]}
+        assert p.check_claims(None, inc2, cl, rep, ev)["cause"]["status"] == "supported"
+        cl2 = {"cause": [{"text": "a lorry breakdown", "source": "news", "author": "a"}]}
+        assert p.check_claims(None, inc2, cl2, rep, ev)["cause"]["status"] != "supported"      # a different cause is not helped by rain
+        assert p.check_claims(None, inc2, cl, rep, [])["cause"]["status"] != "supported"       # no weather evidence, no support
+    finally:
+        p.llm_json = saved
     print("ok")
 
 if __name__ == "__main__":
