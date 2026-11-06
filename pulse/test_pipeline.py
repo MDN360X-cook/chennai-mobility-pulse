@@ -377,6 +377,22 @@ def demo():
     assert p.PLACE_CUE_RE.search("Guindy la romba worst irukku") and p.GAZ.match("Guindy la romba worst irukku", fuzzy=False)
     assert not p.GAZ.match("good morning everyone, nice weather", fuzzy=False)
     assert p.GAZ.match("thousand lights la plot hole", fuzzy=False)["name"] == "Thousand Lights"
+    # rain evidence: only when rain was recorded, only for a rain/water cause, only for a recent incident
+    import weather
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    inc = {"category": "congestion", "cause": "rain", "summary": "", "last_seen": now, "lat": 13.1, "lon": 80.2}
+    src = p.WeatherRain()
+    real = weather.rain
+    try:
+        weather.rain = lambda la, lo: {"mm_3h": 0.4, "mm_6h": 1.1, "level": "rain"}
+        assert src.search(None, inc)[0]["source"] == "weather"
+        assert src.search(None, {**inc, "cause": "accident", "category": "congestion"}) == []              # not a rain or water claim
+        assert src.search(None, {**inc, "last_seen": "2020-01-01T00:00:00+00:00"}) == []                    # reading is about now, incident is old
+        weather.rain = lambda la, lo: {"mm_3h": 0, "mm_6h": 0, "level": "none"}
+        assert src.search(None, inc) == []                                                                  # a dry model never contradicts a person
+    finally:
+        weather.rain = real
     print("ok")
 
 if __name__ == "__main__":

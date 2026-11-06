@@ -507,8 +507,8 @@ def _pin_card(inc):
     try:
         d = dict(inc)
         d["flags"] = json.loads(d["flags"] or "{}")
-        sources, seen = [], set()
-        for r in con.execute("SELECT source, source_id, text, url, posted_at FROM incident_reports WHERE incident_id=? "
+        sources, seen, reports = [], set(), []
+        for r in con.execute("SELECT source, source_id, text, url, posted_at, relation FROM incident_reports WHERE incident_id=? "
                              "ORDER BY (source='tomtom'), posted_at DESC", (d["id"],)):
             title, outlet = commitments._clean(r["text"])
             if r["source_id"].startswith("yt:"):
@@ -524,6 +524,9 @@ def _pin_card(inc):
             else:
                 kind, name = {"reddit": ("Reddit", "public post"), "mastodon": ("Mastodon", "public post"),
                               "citizen": ("Demonstration report", "typed into the dashboard")}.get(r["source"], (r["source"], "report"))
+            reports.append({"kind": kind, "name": name, "title": title[:200], "time": r["posted_at"], "relation": r["relation"],
+                            "demo": r["source"] == "citizen" or (r["text"] or "").startswith("[SIMULATED"),
+                            "url": r["url"] if (r["url"] or "").startswith("http") else None})
             if (kind, name, title[:40]) in seen:
                 continue
             seen.add((kind, name, title[:40]))
@@ -533,12 +536,28 @@ def _pin_card(inc):
                 return fn()
             except Exception:
                 return None
+        claims = []
+        for r in con.execute("SELECT claim, claimed, status, confidence, note, supporting, contradicting FROM claim_checks "
+                             "WHERE incident_id=? ORDER BY rowid", (d["id"],)):
+            claims.append({"claim": r["claim"], "claimed": r["claimed"], "status": r["status"], "confidence": r["confidence"], "note": r["note"],
+                           "supporting": json.loads(r["supporting"] or "[]"), "contradicting": json.loads(r["contradicting"] or "[]")})
+        outside = json.loads(d["evidence"] or "[]")
+        ctx = safe(lambda: assess.context_for(con, d)) or {}
+        supported = sum(c["status"] == "supported" for c in claims)
+        kinds = {x["kind"] for x in reports if x["kind"] != "Demonstration report"} | {x["source"] for x in outside}
         return {"id": d["id"], "category": d["category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
                 "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
-                "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
+                "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
+                "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
+                "timeline": {"first_seen": d["first_seen"], "last_seen": d["last_seen"], "status": d["status"], "status_note": d["status_note"],
+                             "cause": d["cause"], "verified_at": d["verified_at"]},
+                # how much real, different-kind evidence stands behind it; used to star the best one
+                "strength": 10 * supported + 4 * len(kinds) + (5 if d["status"] == "ongoing" else 0)
+                            - (15 if any(x["demo"] for x in reports) else 0),                # demonstration posts do not count towards "best"
+                "flow": ctx.get("flow"),
                 "rain": safe(lambda: weather.rain(d["lat"], d["lon"])),
                 "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])),
-                "assessment": safe(lambda: assess.assess(d, assess.context_for(con, d)))}
+                "assessment": safe(lambda: assess.assess(d, ctx)) if ctx else None}
     finally:
         con.close()
 
@@ -552,8 +571,10 @@ def api_pins():
         con.close()
     with ThreadPoolExecutor(4) as ex:                          # each card makes a few cached outside calls
         cards = list(ex.map(_pin_card, rows))
+    best = max(cards, key=lambda c: c["strength"], default=None)
     for i, c in enumerate(cards, 1):
         c["n"] = i
+        c["best"] = c is best and len(cards) > 1
     return {"pins": cards}
 
 @app.get("/api/incidents/{inc_id}/assessment")

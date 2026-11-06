@@ -525,7 +525,29 @@ class NewsSearch(EvidenceSource):
         return [{"source": "news", "text": e.title, "url": e.link, "time": e.get("published")}
                 for e in feed.entries[:5]]
 
-SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch()]   # <- add future sources here
+class WeatherRain(EvidenceSource):
+    """Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause:
+    when no rain is recorded it says nothing, because a coarse model must not overrule a person (a burst pipe floods dry roads too).
+    Only for recent incidents, since the reading covers the last 6 hours from now."""
+    name = "weather"
+    def search(self, con, inc):
+        text = f"{inc.get('cause') or ''} {inc.get('summary') or ''}".lower()
+        if inc["category"] != "waterlogging" and not re.search(r"rain|water|flood|mazhai|thanni|vellam|மழை|வெள்ளம்|தண்ணீர்", text):
+            return []
+        if datetime.now(timezone.utc) - parse_time(inc["last_seen"]) > timedelta(hours=6):
+            return []
+        try:
+            import weather
+            r = weather.rain(inc["lat"], inc["lon"])
+        except Exception as e:
+            log.debug("weather verify failed: %s", e); return []
+        if r["level"] == "none":
+            return []
+        return [{"source": "weather", "text": f"Weather model (Open-Meteo): {r['mm_6h']} mm of rain in the last 6 hours at this location "
+                                              f"({r['mm_3h']} mm in the last 3).",
+                 "url": "https://open-meteo.com/", "time": now_iso()}]
+
+SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch(), WeatherRain()]   # <- add future sources here
 
 # ---------------------------------------------------------------- claim-level verification
 # A report is split into claims; each claim is checked on its own. The incident status is a deterministic

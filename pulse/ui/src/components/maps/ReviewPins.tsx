@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CloudRain, ExternalLink, MapPin, Pin, Play } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { CloudRain, ExternalLink, FileText, MapPin, Pin, Play, Star } from 'lucide-react';
 import { getJSON } from '../../api/LiveData';
+import { CaseFile } from './CaseFile';
 
 export interface PinCard {
   n: number; id: number; category: string; place: string; lat: number; lon: number; severity: number; band: string;
@@ -9,6 +11,16 @@ export interface PinCard {
   rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none' } | null;
   road: { road: string; ward: string; zone: string; locality: string; exact: boolean; distance_m: number } | null;
   assessment: { level: number | null; label: string; score: number | null; confidence: number; provisional: boolean } | null;
+  confidence: number | null;
+  best?: boolean;                // the pin with the most real, different-kind evidence behind it
+  strength: number;
+  claims: { claim: string; claimed: string; status: 'supported' | 'contradicted' | 'unverified'; confidence: number; note: string;
+            supporting: { source: string; text: string; quote?: string; url?: string | null }[];
+            contradicting: { source: string; text: string; quote?: string; url?: string | null }[] }[];
+  outside: { source: string; text: string; url?: string | null; time?: string | null }[];
+  all_reports: { kind: string; name: string; title: string; time: string; relation: string; url: string | null; demo: boolean }[];
+  timeline: { first_seen: string; last_seen: string; status: string | null; status_note: string | null; cause: string | null; verified_at: string | null };
+  flow: { current: number; free: number; frc?: string; closed: boolean } | null;
 }
 
 export const BAND_COLOUR: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
@@ -38,6 +50,7 @@ export const usePins = () => {
 /** Always-visible label cards for the pinned incidents: what, where, which source, rain, road, and how severe. Nothing to click. */
 export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => void }> = ({ pins, onOpen }) => {
   const [open, setOpen] = useState(true);
+  const [file, setFile] = useState<PinCard | null>(null);
   if (!pins.length) return null;
   return (
     <div className="absolute top-16 left-3.5 z-[390] w-[310px] max-h-[calc(100%-11rem)] flex flex-col bg-[#FFFFFF]/97 border border-[#DDE2E8] rounded-sm shadow-lg">
@@ -66,7 +79,10 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                 <button onClick={() => onOpen(p)} className="w-full flex items-center gap-2 text-left">
                   <span className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-white font-bold" style={{ background: col }}>{p.n}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold text-[#14181F] capitalize truncate">{p.category.replace(/_/g, ' ')} · {p.place}</span>
+                    <span className="block font-bold text-[#14181F] capitalize truncate">
+                      {p.category.replace(/_/g, ' ')} · {p.place}
+                      {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#FFC20E] text-[10px] font-bold normal-case"><Star className="w-3 h-3" />Best evidence</span>}
+                    </span>
                     <span className="block text-[#5A6472] truncate">{VERIF[p.verification] ?? p.verification} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>
                   </span>
                   <span className="shrink-0 font-bold" style={{ color: col }}>{p.band} {p.severity}</span>
@@ -104,12 +120,16 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                     <MapPin className="w-3.5 h-3.5" />
                     {p.road ? `Ward ${p.road.ward}${p.road.exact ? ` · ${p.road.road}` : ''}` : 'Outside GCC map'}
                   </span>
+                  <button onClick={() => setFile(p)} className="ml-auto inline-flex items-center gap-1 font-semibold text-[#14181F] underline">
+                    <FileText className="w-3.5 h-3.5" />Case file
+                  </button>
                 </div>
               </article>
             );
           })}
         </div>
       )}
+      {file && createPortal(<CaseFile pin={file} onClose={() => setFile(null)} onOpenIncident={() => { onOpen(file); setFile(null); }} />, document.body)}
     </div>
   );
 };
