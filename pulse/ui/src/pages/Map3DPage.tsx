@@ -236,7 +236,7 @@ export const Map3DPage: React.FC = () => {
   }, [target]);
 
   useEffect(() => {
-    spinRef.current = spin && !REDUCED_MOTION;
+    spinRef.current = spin;                                  // a click on Rotate always works; only the automatic start respects reduced motion
   }, [spin]);
 
   // map, created once
@@ -326,7 +326,7 @@ export const Map3DPage: React.FC = () => {
       const dt = Math.min(64, now - last);
       last = now;
       if (!ready.current) return;
-      if (spinRef.current) m.setBearing(m.getBearing() + dt * 0.004);          // 4 degrees a second
+      if (spinRef.current) m.setBearing(m.getBearing() + dt * 0.006);          // 6 degrees a second
 
       const k = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt / 230);
       let moving = false;
@@ -495,7 +495,7 @@ export const Map3DPage: React.FC = () => {
           </button>
           <button onClick={() => { touched.current = true; setSpin((v) => !v); }} className={`flex items-center gap-1.5 ${btn(spin)}`}>
             <Rotate3d className="w-3.5 h-3.5" />
-            Rotate
+            {spin ? 'Stop rotating' : 'Rotate'}
           </button>
           <button onClick={reset} className={`flex items-center gap-1.5 ${btn(false)}`}>
             <RotateCcw className="w-3.5 h-3.5" />
