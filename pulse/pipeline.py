@@ -23,13 +23,13 @@ DB = os.path.join(HERE, "pulse.db")
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
 
 CATEGORIES = ["congestion", "accident", "road_blocked", "bus_delay", "bus_breakdown",
-              "metro_disruption", "overcrowding", "waterlogging", "road_damage", "pedestrian"]
+              "metro_disruption", "overcrowding", "waterlogging", "road_damage", "pedestrian", "train_disruption"]
 AUTHORITY = {"congestion": "GCTP", "accident": "GCTP", "road_blocked": "GCTP",
              "bus_delay": "MTC", "bus_breakdown": "MTC", "overcrowding": "MTC",
-             "metro_disruption": "CMRL", "waterlogging": "GCC", "road_damage": "GCC",
+             "metro_disruption": "CMRL", "train_disruption": "Southern Railway", "waterlogging": "GCC", "road_damage": "GCC",
              "pedestrian": "GCC"}
 BASE_SEVERITY = {"accident": 40, "road_blocked": 40, "waterlogging": 30, "congestion": 25,
-                 "metro_disruption": 30, "bus_breakdown": 20, "bus_delay": 15,
+                 "metro_disruption": 30, "train_disruption": 30, "bus_breakdown": 20, "bus_delay": 15,
                  "overcrowding": 15, "road_damage": 15, "pedestrian": 10}
 COMPATIBLE = {"accident": {"accident", "congestion", "road_blocked"},
               "congestion": {"congestion", "accident", "road_blocked", "waterlogging", "bus_delay", "bus_breakdown"},
@@ -296,7 +296,7 @@ about other cities, petitions and advocacy, weather forecasts, classifieds, pric
 Category guide: congestion = slow or stuck traffic, signal failure; accident = collision or crash;
 road_blocked = road closed, fallen tree, stalled lorry or diversion blocking the road; waterlogging = water standing
 or flooding on a road; road_damage = potholes or broken road; bus_delay = bus late or not arriving;
-bus_breakdown = a bus itself stalled; overcrowding = crowded bus, train or station; metro_disruption = metro delay or
+bus_breakdown = a bus itself stalled; overcrowding = crowded bus, train or station; train_disruption = a train (not the Chennai Metro) late, cancelled or diverted; metro_disruption = metro delay or
 stoppage; pedestrian = footpath, crossing or pavement problems. When a post names a root problem and its effects
 (flooding AND buses not coming), choose the root problem.
 status: "ongoing" when the post describes the problem happening now (stuck, not moving, blocked, still rising),
@@ -367,6 +367,7 @@ RULES = [("accident", r"accident|crash|collision|விபத்து|accident 
          ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்"),
          ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree"),
          ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
+         ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|suburban.*(cancel|delay)|ரயில்.*தாமதம்"),
          ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
          ("bus_delay", r"bus.*(varala|not (come|arriv)|late|delay|waiting)|no bus"),
          ("overcrowding", r"overcrowd|crowded|packed|romba crowd"),
@@ -727,10 +728,10 @@ def verify(con, inc):
 
 def mark_feed_only(con, inc_id):
     """TomTom-only incident: a sensor feed detected it, nobody independent has reported it yet."""
-    if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'tomtom'", (inc_id,)).fetchone():
+    if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)).fetchone():
         return                                      # a person reported it too: verify() decides
     con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.5, "
-                "verify_reason='Detected by the TomTom traffic feed only; no independent report yet.' WHERE id=?",
+                "verify_reason='Detected by a data feed only (TomTom or Indian Railways); no independent report yet.' WHERE id=?",
                 (inc_id,))
     rescore(con, inc_id)
     log_evidence(con, inc_id)
@@ -792,12 +793,12 @@ def refresh_statuses(con):
     """Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them."""
     since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
     for row in con.execute("SELECT id FROM incidents WHERE last_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
-                           "WHERE r.incident_id=incidents.id AND r.source != 'tomtom')", (since,)).fetchall():
+                           "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway'))", (since,)).fetchall():
         refresh_status(con, row["id"])
 
 def _report_times(con, inc_id):
     return [parse_time(x["posted_at"]) for x in con.execute(
-        "SELECT posted_at FROM incident_reports WHERE incident_id=? AND source != 'tomtom' "
+        "SELECT posted_at FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway') "
         "AND COALESCE(relation, 'original') != 'copy'", (inc_id,))]
 
 def trend(con, inc_id, now=None):
@@ -813,7 +814,7 @@ def emerging(con, now=None):
     """Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate."""
     now = now or datetime.now(timezone.utc)
     rows = con.execute("SELECT i.place, r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                       "WHERE r.source != 'tomtom' AND COALESCE(r.relation, 'original') != 'copy' "
+                       "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.relation, 'original') != 'copy' "
                        "AND i.last_seen > ?", ((now - timedelta(hours=48)).isoformat(),)).fetchall()
     now_n, base_n = collections.Counter(), collections.Counter()
     for row in rows:
@@ -843,7 +844,7 @@ def recirculated(con, post, lat, lon):
     now = datetime.now(timezone.utc)
     lo, hi = (now - timedelta(hours=72)).isoformat(), (now - timedelta(hours=ACTIVE_HOURS)).isoformat()
     for row in con.execute("SELECT r.text, i.lat, i.lon FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                           "WHERE i.last_seen BETWEEN ? AND ? AND r.source != 'tomtom'", (lo, hi)):
+                           "WHERE i.last_seen BETWEEN ? AND ? AND r.source NOT IN ('tomtom','railway')", (lo, hi)):
         if haversine_m(lat, lon, row["lat"], row["lon"]) <= 1500 and similarity(post["text"], row["text"]) >= COPY_SIM:
             return True
     return False
@@ -856,6 +857,7 @@ def impact_of(flags, category, claims=()):
     if flags.get("vehicles_stuck"): factors.append("vehicles stuck")
     if category in ("bus_delay", "bus_breakdown", "overcrowding"): factors.append("bus service affected")
     if category == "metro_disruption": factors.append("metro service affected")
+    if category == "train_disruption": factors.append("train service affected")
     for c in claims:
         if c.get("claim") == "service_impact" and c.get("claimed"):
             factors.append("service impact reported")
@@ -867,7 +869,7 @@ def impact_of(flags, category, claims=()):
 # ---------------------------------------------------------------- spatial and historical intelligence
 # Everything here counts REPORTS and incidents, not traffic: a rise in posts is not a measured rise in congestion.
 PEOPLE = ("AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
-          "AND r.source != 'tomtom')")                   # incidents at least one person reported
+          "AND r.source NOT IN ('tomtom','railway'))")                   # incidents at least one person reported
 
 def _since(days=0, hours=0):
     return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
@@ -943,7 +945,7 @@ def trends_over_time(con, days=14, include_feed=False):
             per[d]["incidents"] += 1
         (recent if d >= cut else prev)[r["category"]] += 1
     for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                         "WHERE r.source != 'tomtom' AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
+                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
                          (_since(days),)):
         d = parse_time(r["posted_at"]).astimezone(timezone.utc).date().isoformat()
         if d in per:
@@ -1070,6 +1072,18 @@ def process_batch(con, limit=10):
             inc_id, _ = fuse(con, p, ext, near["name"], p["lat"], p["lon"], 600)
             if inc_id:
                 mark_feed_only(con, inc_id)
+        elif p["source"] == "railway":
+            # structured train data (cancelled, diverted, rescheduled or badly delayed): no AI model needed, the station gives the place
+            place = GAZ.match(p["text"] or "", fuzzy=False)
+            if place:
+                ext = {"category": "train_disruption", "summary": (p["text"] or "")[:80], "evidence": {}}
+                inc_id, _ = fuse(con, p, ext, place["name"], place["lat"], place["lon"], place["radius_m"])
+                if inc_id:
+                    mark_feed_only(con, inc_id)
+                else:
+                    reject(p, "Railway record too old")
+            else:
+                reject(p, "No Chennai station found in the railway record")
         elif MOBILITY_RE.search(p["text"] or "") or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
             llm_posts.append(p)
         else:
@@ -1131,7 +1145,7 @@ def reverify_pending(con):
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? AND verification IN ('pending','unverified','conflicting') "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
-                           "AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source != 'tomtom') "
+                           "AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
                            "AND (verified_at IS NULL OR verified_at < ?)", (since, cutoff)).fetchall():
         verify(con, dict(inc)); con.commit()
 

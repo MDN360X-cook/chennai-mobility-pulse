@@ -50,7 +50,7 @@ def incident_rows(con, since_updated=None, ids=None):
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
             "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity FROM incident_reports WHERE incident_id=? "
             "ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
-        d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'tomtom'",
+        d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
                                          (inc["id"],)).fetchone()
         d["claims"] = [{**dict(r), "supporting": json.loads(r["supporting"] or "[]"),
                         "contradicting": json.loads(r["contradicting"] or "[]")} for r in con.execute(
@@ -122,7 +122,7 @@ def api_rejected(limit: int = 500):
         rows = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM + " AS platform, text, url, posted_at, fetched_at, "
             "COALESCE(reject_reason, 'Reason not recorded (processed before this feature)') AS reason "
-            "FROM raw_posts WHERE processed=1 AND source != 'tomtom' AND NOT EXISTS ("
+            "FROM raw_posts WHERE processed=1 AND source NOT IN ('tomtom','railway') AND NOT EXISTS ("
             "SELECT 1 FROM incident_reports ir WHERE ir.source=raw_posts.source AND ir.source_id=raw_posts.source_id) "
             "ORDER BY fetched_at DESC LIMIT ?", (limit,))]
         return {"rejected": rows}
@@ -138,6 +138,7 @@ SOURCE_INFO = {
     "telegram": ("Telegram", "Social Stream", "Public channel pages", 5),
     "mastodon": ("Mastodon", "Social Discussion", "Public hashtag timelines", 10),
     "bluesky": ("Bluesky", "Social Discussion", "AT Protocol search", 10),
+    "railway": ("Indian Railways (via RailRadar)", "Rail Data Feed", "RailRadar API: cancelled, diverted, rescheduled and badly delayed trains (needs a key)", 480),
     "official": ("Official advisories", "Government Portal", "Agency websites (none connected; demo advisories only)", 30),
     "citizen": ("Test reports", "Citizen App", "Typed into the dashboard's report box", 0),
     "demo": ("Demo history", "Citizen App", "Synthetic history for the demo (clearly marked)", 0),
@@ -409,7 +410,7 @@ def api_trends():
         recurring = [dict(r) for r in con.execute(
             "SELECT place, category, count(DISTINCT substr(first_seen, 1, 10)) AS days, count(*) AS incidents "
             "FROM incidents WHERE first_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
-            "WHERE r.incident_id=incidents.id AND r.source != 'tomtom') "
+            "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
             "GROUP BY place, category HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since,))]
         changes = [dict(r) for r in con.execute(
             "SELECT l.at, l.incident_id, i.place, i.category, l.old_status, l.new_status, l.note "
@@ -425,7 +426,7 @@ def api_evidence():
     try:
         tot = dict(con.execute(
             "SELECT count(*) AS reports, sum(relation='original') AS independent, sum(relation='copy') AS copies, "
-            "sum(relation='update') AS updates FROM incident_reports WHERE source != 'tomtom'").fetchone())
+            "sum(relation='update') AS updates FROM incident_reports WHERE source NOT IN ('tomtom','railway')").fetchone())
         tot["independent"] = tot["independent"] or 0
         tot["evidence_to_report_ratio"] = round(tot["independent"] / tot["reports"], 2) if tot["reports"] else None
         cl = con.execute("SELECT count(*) AS n, sum(status='supported') AS ok, sum(status='contradicted') AS bad "
@@ -519,6 +520,8 @@ def _pin_card(inc):
                 kind, name, title = "YouTube comment", "viewer comment", (m.group(2) if m else title)
             elif r["source"] == "tomtom":
                 kind, name = "TomTom", "live traffic feed"
+            elif r["source"] == "railway":
+                kind, name = "Indian Railways", "via RailRadar"
             elif r["source"] == "news":
                 kind, name = "News", outlet or "news"
             else:

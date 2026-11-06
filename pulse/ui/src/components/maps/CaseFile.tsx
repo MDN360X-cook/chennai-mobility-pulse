@@ -5,7 +5,7 @@ import type { PinCard } from './ReviewPins';
 
 const CLAIM_NAME: Record<string, string> = { issue: 'Problem', location: 'Place', time: 'Time', cause: 'Cause', service_impact: 'Impact' };
 const SOURCE_NAME: Record<string, string> = {
-  tomtom: 'TomTom live traffic', weather: 'Weather model (Open-Meteo)', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
+  tomtom: 'TomTom live traffic', railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
   mastodon: 'Mastodon', official: 'Official notice', citizen: 'Dashboard report', collected_posts: 'Other platforms',
 };
 const VERIF: Record<string, string> = {

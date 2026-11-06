@@ -12,7 +12,7 @@ import pipeline, weather
 GROUP = {"congestion": "Traffic congestion", "waterlogging": "Waterlogging & drainage", "road_damage": "Road damage",
          "road_blocked": "Road closures", "accident": "Accidents & hazards", "pedestrian": "Accidents & hazards",
          "bus_delay": "Public transport", "bus_breakdown": "Public transport", "overcrowding": "Public transport",
-         "metro_disruption": "Public transport"}
+         "metro_disruption": "Public transport", "train_disruption": "Public transport"}
 LEVELS = ["Low", "Moderate", "High", "Severe", "Critical"]
 FRC_SCORE = {"FRC0": 100, "FRC1": 100, "FRC2": 80, "FRC3": 60, "FRC4": 40, "FRC5": 20, "FRC6": 20}   # TomTom functional road class
 
@@ -106,8 +106,8 @@ def factors_for(group, inc, ctx):
         "Service affected and officially confirmed": _f("Service affected and officially confirmed", 100 if official else None,
                                                         "An official source confirms" if official else "No operator confirmation yet", "Official sources"),
         "Delay length": unknown("Delay length", "No operator delay data connected"),
-        "Overcrowding or service impact": _f("Overcrowding or service impact", 70 if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption") else None,
-                                             "Service impact reported" if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption") else "Not reported", "Reports"),
+        "Overcrowding or service impact": _f("Overcrowding or service impact", 70 if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption", "train_disruption") else None,
+                                             "Service impact reported" if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption", "train_disruption") else "Not reported", "Reports"),
     }
     return [{**table[name], "weight": w} for name, w in WEIGHTS[group]]
 
@@ -142,6 +142,6 @@ def context_for(con, inc):
         m = re.search(r"delay (\d+)s", r["text"])
         if m:
             delay = max(delay or 0, int(m.group(1)))
-    n = con.execute("SELECT count(*) c FROM incident_reports WHERE incident_id=? AND source!='tomtom'", (inc["id"],)).fetchone()["c"]
+    n = con.execute("SELECT count(*) c FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc["id"],)).fetchone()["c"]
     mins = (pipeline.parse_time(inc["last_seen"]) - pipeline.parse_time(inc["first_seen"])).total_seconds() / 60
     return {"flow": flow, "rain": rain, "delay_s": delay, "independent": inc["n_independent"] or 0, "reports": n, "minutes": max(0, mins)}

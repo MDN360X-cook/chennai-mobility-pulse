@@ -40,7 +40,7 @@ The short version for a jury: *a post is not a fact.* The system **reads** posts
 
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
-- **Ten problem categories** (`congestion, accident, road_blocked, bus_delay, bus_breakdown, metro_disruption, overcrowding, waterlogging, road_damage, pedestrian`), grouped into **six dashboard categories** (Traffic congestion, Waterlogging & drainage, Road damage, Road closures, Accidents & hazards, Public transport).
+- **Eleven problem categories** (`congestion, accident, road_blocked, bus_delay, bus_breakdown, metro_disruption, overcrowding, waterlogging, road_damage, pedestrian`), grouped into **six dashboard categories** (Traffic congestion, Waterlogging & drainage, Road damage, Road closures, Accidents & hazards, Public transport).
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
 ## 2. The big picture
@@ -162,6 +162,7 @@ All collectors live in `collectors.py` and write rows into the `raw_posts` table
 | **Bluesky** (`bluesky`) | `poll_bluesky` | Search for Chennai places | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | 10 min | Off without a login |
 | **Telegram** (`telegram`) | `poll_tg_web`, `parse_tg` | Public channel web preview `t.me/s/<channel>`; no login, no private chats | none | 5 min | Last 3 days and mobility keywords only. No active public Chennai traffic channel was found, so it yields little |
 | **Official notices** (`official`) | `poll_official`, `parse_cmrl_press`, `parse_mtc` | CMRL press-release page and MTC news and notices pages | none | 30 min | Last 45 days and service-related words. MTC needs an extra certificate (`certs/`) |
+| **Indian Railways** (`railway`) | `poll_railways`, `parse_rail_exceptions`, `parse_rail_board` | RailRadar API (third party, not affiliated with Indian Railways): cancelled, diverted and rescheduled trains touching Chennai, and optionally late or cancelled trains on station boards | `RAILRADAR_API_KEY` | 8 h by default (`RAILWAY_POLL_MIN`); free plan is 100 requests a month, non-commercial | Chennai stations only. Becomes a `train_disruption` incident, shown as a data-feed incident. Off without a key |
 | **Typed reports** (`citizen`, `official`) | `POST /report` (app.py) | Reports typed into the dashboard. `[SIMULATED agency advisory]` text is the simulated agency source | none | on demand | Goes through the same pipeline |
 
 Other collector helpers: `db()` (opens SQLite with WAL and a 60 s timeout), `get_cursor`/`set_cursor` (remember where each source stopped), `iso()`, `allowed(url)` (robots.txt check), `article_text(url)`, `reddit_image(entry)`, `_verify_for(url)` (certificate bundle for MTC), `_add_jobs`, `start_background`.

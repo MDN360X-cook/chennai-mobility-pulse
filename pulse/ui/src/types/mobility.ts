@@ -31,6 +31,7 @@ export type SourcePlatform =
   | 'MTC Fleet'
   | 'GCC Council Portal'
   | 'TomTom'
+  | 'Indian Railways'
   | 'Google News'
   | 'Mastodon'
   | 'Bluesky'

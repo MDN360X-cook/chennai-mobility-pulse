@@ -86,6 +86,7 @@ const CATEGORY: Record<string, IncidentCategory> = {
   bus_breakdown: 'Public Transport Disruptions',
   overcrowding: 'Public Transport Disruptions',
   metro_disruption: 'Public Transport Disruptions',
+  train_disruption: 'Public Transport Disruptions',
   pedestrian: 'Accidents & Hazards',
 };
 
@@ -101,6 +102,7 @@ const ISSUE_NAME: Record<string, string> = {
   bus_breakdown: 'Bus breakdown',
   overcrowding: 'Overcrowding',
   metro_disruption: 'Metro disruption',
+  train_disruption: 'Train disruption',
   pedestrian: 'Footpath / pedestrian problem',
 };
 
@@ -109,6 +111,7 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
   news: { label: 'News', platform: 'Google News', type: 'News Wire' },
   tomtom: { label: 'TomTom live traffic feed', platform: 'TomTom', type: 'Traffic Feed' },
+  railway: { label: 'Indian Railways data (via RailRadar)', platform: 'Indian Railways', type: 'Traffic Feed' },
   mastodon: { label: 'Mastodon post', platform: 'Mastodon', type: 'Social Discussion' },
   bluesky: { label: 'Bluesky post', platform: 'Bluesky', type: 'Social Discussion' },
   telegram: { label: 'Telegram post', platform: 'Telegram', type: 'Social Discussion' },
@@ -206,6 +209,8 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
     verificationStatus:
       r.source === 'tomtom'
         ? 'Traffic sensor feed'
+        : r.source === 'railway'
+        ? 'Rail data feed'
         : copy
           ? `Copy of an earlier post (${Math.round(r.similarity ?? 0)}% similar)`
           : 'Original report',

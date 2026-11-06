@@ -20,6 +20,7 @@ import {
   HelpCircle,
   Link2,
   Pin,
+  Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, sourceName } from '../../api/adapter';
@@ -186,6 +187,8 @@ const platformIcon = (platform?: string) => {
       return <Newspaper className="w-4 h-4 text-[#14181F]" />;
     case 'TomTom':
       return <Radio className="w-4 h-4 text-[#0F8F47]" />;
+    case 'Indian Railways':
+      return <Train className="w-4 h-4 text-[#0F8F47]" />;
     default:
       return <Globe className="w-4 h-4 text-[#5A6472]" />;
   }

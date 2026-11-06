@@ -17,7 +17,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
   const people = incidents.filter((i) => !i.feedOnly);
   const top = people.slice(0, 4);
   // TomTom "detected by the feed" status lines are noise here; keep changes that came from reports or reviewers
-  const changes = (insights?.status_changes ?? []).filter((c) => !/detected by the TomTom/i.test(c.note)).slice(0, 8);
+  const changes = (insights?.status_changes ?? []).filter((c) => !/detected by (the TomTom|a data feed)/i.test(c.note)).slice(0, 8);
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">

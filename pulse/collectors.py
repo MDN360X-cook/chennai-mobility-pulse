@@ -415,6 +415,75 @@ def poll_official():
             new += save(con, "official", sid, text[:1500], name, when.isoformat(), link)
     con.commit(); logging.info("official: +%d", new)
 
+# ---------- 4b. Indian Railways: trains cancelled, diverted, rescheduled or badly delayed ----------
+# There is no official public Indian Railways (NTES) API. This uses RailRadar (https://railradar.in), an independent third-party service
+# that is NOT affiliated with Indian Railways; its live data comes from public railway feeds and passengers' GPS. It needs a key
+# (RAILRADAR_API_KEY, from railradar.in/developers). The free plan is 100 requests a month and non-commercial, so the defaults are frugal:
+# one "exceptions" request every 8 hours (about 90 a month). Station boards (delays) cost one request per station per poll, so they are
+# off unless you list stations, e.g. RAILWAY_STATIONS=MAS,MS (Chennai Central, Egmore) and have a paid plan.
+RAIL_BASE = "https://api.railradar.in/v1"
+RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram", re.I)
+RAIL_STATIONS = [c.strip().upper() for c in os.getenv("RAILWAY_STATIONS", "").split(",") if c.strip()]
+RAIL_MIN_DELAY = int(os.getenv("RAILWAY_MIN_DELAY", "60"))          # minutes late before a train counts as a disruption
+RAIL_EVERY_MIN = int(os.getenv("RAILWAY_POLL_MIN", "480"))
+
+def parse_rail_exceptions(data):
+    """-> [(source id, text)] for cancelled / diverted / rescheduled trains that start or end in Chennai."""
+    d = data.get("data", data) if isinstance(data, dict) else {}
+    out = []
+    for t in d.get("trains") or []:
+        src, dst = t.get("sourceStationName") or "", t.get("destinationStationName") or ""
+        if not RAIL_CHENNAI.search(f"{src} {dst}"):
+            continue
+        ex = t.get("exceptions") or []
+        kinds = sorted({(e.get("type") or "").replace("_", " ").lower() for e in ex if e.get("type")}) or [str(t.get("status") or "disrupted").lower()]
+        msg = " ".join(dict.fromkeys(e.get("message", "") for e in ex if e.get("message"))) or t.get("message") or ""
+        text = (f"[Indian Railways exception, via RailRadar] Train {t.get('trainNumber')} {t.get('trainName') or ''} "
+                f"({src} to {dst}): {', '.join(kinds)}. {msg}").strip()
+        out.append((f"exc:{t.get('trainNumber')}:{t.get('startDate')}:{'+'.join(kinds)}", text))
+    return out
+
+def parse_rail_board(data, min_delay=RAIL_MIN_DELAY):
+    """-> [(source id, text)] for trains on a station board that are cancelled or at least `min_delay` minutes late."""
+    d = data.get("data", data) if isinstance(data, dict) else {}
+    st = d.get("station") or {}
+    out = []
+    for x in d.get("trains") or []:
+        tr, live = x.get("train") or {}, x.get("live") or {}
+        delay = int(live.get("delayMinutes") or 0)
+        if live.get("type") == "cancelled":
+            what, bucket = "cancelled", "x"
+        elif delay >= min_delay:
+            what, bucket = f"running {delay} minutes late", str(delay // 30)
+        else:
+            continue
+        text = f"[Indian Railways, via RailRadar] Train {tr.get('number')} {tr.get('name') or ''} at {st.get('name') or st.get('code')}: {what}."
+        out.append((f"board:{tr.get('number')}:{live.get('startDate')}:{st.get('code')}:{bucket}", text))
+    return out
+
+def poll_railways():
+    key = os.getenv("RAILRADAR_API_KEY")
+    if not key:
+        return
+    con, new = db(), 0
+    calls = [("/trains/exceptions", {"type": "all"}, parse_rail_exceptions)] + [
+        (f"/stations/{c}/live", {"hours": 4}, parse_rail_board) for c in RAIL_STATIONS]
+    for path, params, parse in calls:
+        try:
+            r = requests.get(RAIL_BASE + path, params=params, timeout=30, headers={"Authorization": f"Bearer {key}", **UA})
+        except Exception as ex:
+            logging.warning("railradar %s failed: %s", path, ex); continue
+        left = r.headers.get("X-RateLimit-Remaining-Month")
+        if r.status_code in (401, 403, 429):
+            logging.warning("railradar %s: HTTP %s (key missing/inactive or monthly quota used up); stopping", path, r.status_code); break
+        if r.status_code != 200:
+            logging.warning("railradar %s: HTTP %s", path, r.status_code); continue
+        for sid, text in parse(r.json()):
+            new += save(con, "railway", sid, text, "railradar", iso(datetime.now(timezone.utc)), "https://railradar.in/")
+        if left is not None and left.isdigit() and int(left) < 5:
+            logging.warning("railradar: only %s requests left this month", left); break
+    con.commit(); logging.info("railways: +%d (%d request(s))", new, len(calls))
+
 # ---------- 5. Bluesky search (free account + app password) ----------
 BSKY = "https://bsky.social/xrpc"
 PLACES = ["Chennai", "Guindy", "Velachery", "Tambaram", "Kathipara", "OMR", "Adyar",
@@ -553,7 +622,7 @@ def poll_yt_comments():
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
-JOBS = [(poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1), (poll_arctic, 5),
+JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
 # ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
 # Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).
