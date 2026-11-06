@@ -2,7 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
-import { RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
+import { PinButton, RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
+import { ReviewPins, usePins } from '../components/maps/ReviewPins';
 import { MapReportModal } from '../components/maps/MapReportModal';
 import {
   Search,
@@ -37,6 +38,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
   onSelectIncident,
   onOpenFullDetail,
 }) => {
+  const pins = usePins();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
@@ -99,9 +101,12 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           selectedIncident={selectedIncident}
           onSelectIncident={handleMarkerSelect}
           activeLayers={activeLayers}
+          pins={pins}
           height="100%"
         />
       </div>
+
+      <ReviewPins pins={pins} onOpen={(p) => { const inc = incidents.find((i) => i.rawId === p.id); if (inc) handleMarkerSelect(inc); }} />
 
       {/* 2. TOP FLOATING CONTROLS: Compact and Accessible */}
       <div className="absolute top-3.5 left-3.5 z-[400] flex flex-wrap items-center gap-2">
@@ -533,6 +538,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
               >
                 Collapse
               </button>
+              <PinButton incident={selectedIncident} className="border border-[#DDE2E8] rounded-sm" />
               <button
                 onClick={() => onOpenFullDetail?.(selectedIncident)}
                 className="px-3.5 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F]"

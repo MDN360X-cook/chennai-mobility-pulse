@@ -58,6 +58,7 @@ export interface BackendIncident {
   reviewed_by?: string | null;
   reports: BackendReport[];
   feed_only: boolean;
+  pinned?: number;
   claims?: {
     claim: ClaimCheck['claim'];
     claimed: string;
@@ -317,6 +318,7 @@ export function toIncident(inc: BackendIncident): Incident {
     escalation: inc.escalation,
     reviewStatus: inc.review_status ?? 'pending',
     reviewedBy: inc.reviewed_by,
+    pinned: !!inc.pinned,
     feedOnly: !!inc.feed_only,
     fromYouTube: reports.some(isYouTube),
     aiInterpretation: {

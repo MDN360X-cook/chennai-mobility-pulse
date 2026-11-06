@@ -26,13 +26,13 @@ def nearest(features, lat, lon):
                     best = (d, f["attributes"])
     return best
 
-def locate(lat, lon):
-    key = (round(lat, 4), round(lon, 4))
+def locate(lat, lon, reach=REACH_M):
+    key = (round(lat, 4), round(lon, 4), reach)
     if key in _cache:
         return _cache[key]
     r = requests.get(URL, timeout=15, params={
         "geometry": f"{lon},{lat}", "geometryType": "esriGeometryPoint", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
-        "distance": REACH_M, "units": "esriSRUnit_Meter", "outFields": "road_name,locality,area_name,zone,ward",
+        "distance": reach, "units": "esriSRUnit_Meter", "outFields": "road_name,locality,area_name,zone,ward",
         "returnGeometry": "true", "outSR": 4326, "f": "json"})
     r.raise_for_status()
     hit = nearest(r.json().get("features", []), lat, lon)
@@ -45,9 +45,9 @@ def locate(lat, lon):
 
 def for_incident(lat, lon, place):
     """Adds `exact`: False when the point is a locality centre, in which case the caller must not present the road as the site."""
-    out = locate(lat, lon)
-    if out is None:
-        return None
     centre = pipeline.GAZ.match(place or "", fuzzy=False)
     exact = not (centre and pipeline.haversine_m(lat, lon, centre["lat"], centre["lon"]) < 50)
-    return {**out, "exact": exact}
+    out = locate(lat, lon)
+    if out is None and not exact:
+        out = locate(lat, lon, 800)                      # a locality centre may sit away from any mapped road; the ward is still right
+    return None if out is None else {**out, "exact": exact}

@@ -16,6 +16,8 @@ interface ChennaiLeafletMapProps {
     roadClosures: boolean;
     waterlogging: boolean;
   };
+  /** pinned incidents: a numbered badge on the map that stays, matched to the label cards */
+  pins?: { n: number; id: number; lat: number; lon: number; band: string }[];
   height?: string;
   className?: string;
   /** small maps start with the legend collapsed */
@@ -72,6 +74,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   selectedIncident,
   onSelectIncident,
   activeLayers,
+  pins = [],
   height = '100%',
   className = '',
   compactLegend = false,
@@ -82,6 +85,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const hotspotsLayerRef = useRef<L.LayerGroup | null>(null);
   const boundaryLayerRef = useRef<L.LayerGroup | null>(null);
+  const pinsLayerRef = useRef<L.LayerGroup | null>(null);
 
   // Initialize Map
   useEffect(() => {
@@ -143,6 +147,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       // 2. Hotspots & Incident Markers Layers
       const hotspotsLayer = L.layerGroup().addTo(map);
       const markersLayer = L.layerGroup().addTo(map);
+      pinsLayerRef.current = L.layerGroup().addTo(map);
 
       boundaryLayerRef.current = boundaryLayer;
       hotspotsLayerRef.current = hotspotsLayer;
@@ -259,6 +264,29 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       map.panTo(selectedIncident.coordinates, { animate: true, duration: 0.5 });
     }
   }, [incidents, hotspots, selectedIncident, activeLayers, onSelectIncident]);
+
+  const fittedRef = useRef(false);
+
+  // Pinned incidents: a numbered badge beside the marker. Drawn on its own layer so filters and layer toggles never hide it.
+  useEffect(() => {
+    const layer = pinsLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    pins.forEach((p) => {
+      const col = SEVERITY_COLORS[p.band.toUpperCase()] ?? '#14181F';
+      const html = `<div style="width:22px;height:22px;border-radius:50%;background:#FFFFFF;border:3px solid ${col};color:#14181F;font:700 12px/16px Inter,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4)">${p.n}</div>`;
+      layer.addLayer(L.marker([p.lat, p.lon], {
+        icon: L.divIcon({ html, className: 'civic-marker-pin', iconSize: [22, 22], iconAnchor: [-6, 34] }),
+        interactive: false, keyboard: false, zIndexOffset: 1000,
+      }));
+    });
+    // the first time pins arrive, frame them, leaving room for the label panel on the left
+    const map = mapInstanceRef.current;
+    if (map && pins.length && !fittedRef.current) {
+      fittedRef.current = true;
+      map.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lon] as [number, number])), { paddingTopLeft: [380, 90], paddingBottomRight: [40, 120], maxZoom: 13 });
+    }
+  }, [pins]);
 
   const handleZoomIn = () => {
     if (mapInstanceRef.current) mapInstanceRef.current.zoomIn();

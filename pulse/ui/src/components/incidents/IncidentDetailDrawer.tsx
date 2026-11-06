@@ -19,10 +19,30 @@ import {
   XCircle,
   HelpCircle,
   Link2,
+  Pin,
 } from 'lucide-react';
-import { getJSON, getReviewer, reviewAction, setReviewer } from '../../api/LiveData';
+import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, sourceName } from '../../api/adapter';
 
+
+/** Keeps an incident on the map permanently, with an always-visible label, for the jury and reviewers. */
+export const PinButton: React.FC<{ incident: Incident; className?: string }> = ({ incident, className = '' }) => {
+  const live = useLive();
+  const toast = useToast();
+  return (
+    <button
+      onClick={async () => {
+        const ok = await pinIncident(incident.rawId, !incident.pinned);
+        if (ok) { live.refresh(); toast(incident.pinned ? 'Unpinned.' : 'Pinned. It stays on the map with a label until you unpin it.'); }
+      }}
+      aria-pressed={incident.pinned}
+      className={`flex items-center gap-1.5 px-2 py-1.5 text-xs font-semibold transition-colors ${incident.pinned ? 'text-[#14181F] bg-[#FFC20E]' : 'text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8]'} ${className}`}
+    >
+      <Pin className="w-4 h-4" />
+      {incident.pinned ? 'Pinned' : 'Pin on map'}
+    </button>
+  );
+};
 
 interface Rain { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; source: string }
 const RAIN_TEXT = {
@@ -226,6 +246,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             {VERIFICATION_LABEL[incident.verificationStatus]}
           </span>
         </div>
+        <PinButton incident={incident} className="ml-auto" />
         <button
           onClick={() => {
             navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}#/incident/${incident.id}`);
@@ -233,7 +254,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           }}
           aria-label="Copy link to this incident"
           title="Copy link to this incident"
-          className="ml-auto mr-1 flex items-center gap-1.5 px-2 py-1.5 text-xs text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="mr-1 flex items-center gap-1.5 px-2 py-1.5 text-xs text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
         >
           <Link2 className="w-4 h-4" />
           Copy link

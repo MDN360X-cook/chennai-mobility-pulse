@@ -110,6 +110,7 @@ def db():
                      ("incidents", "merged_into INTEGER"), ("incidents", "status_note TEXT"), ("incidents", "resolved_at TEXT"),
                      ("incidents", "escalation TEXT"), ("incidents", "escalated_at TEXT"),
                      ("incidents", "recirculated INTEGER DEFAULT 0"),
+                     ("incidents", "pinned INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
         except sqlite3.OperationalError: pass

@@ -101,10 +101,12 @@ function Dashboard() {
     return () => window.removeEventListener('keydown', on);
   }, []);
 
-  const incidents = useMemo(
-    () => live.incidents.filter((i) => (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube)).slice(0, MAX_SHOWN),
-    [live.incidents, showFeed, onlyYouTube],
-  );
+  const incidents = useMemo(() => {
+    // pinned incidents are always shown; the cap applies to the rest
+    const pinned = live.incidents.filter((i) => i.pinned);
+    const rest = live.incidents.filter((i) => !i.pinned && (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube));
+    return [...pinned, ...rest.slice(0, Math.max(0, MAX_SHOWN - pinned.length))];
+  }, [live.incidents, showFeed, onlyYouTube]);
   const openId = route.incident ?? selectedId;
   const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
 

@@ -39,7 +39,7 @@ def incident_rows(con, since_updated=None, ids=None):
         q, args = "SELECT * FROM incidents WHERE id IN (%s)" % ",".join("?" * len(ids)), list(ids)
     else:
         active_since = (datetime.now(timezone.utc) - timedelta(hours=pipeline.ACTIVE_HOURS)).isoformat()
-        q, args = "SELECT * FROM incidents WHERE last_seen > ?", [active_since]
+        q, args = "SELECT * FROM incidents WHERE (last_seen > ? OR pinned=1)", [active_since]      # a pinned incident never ages off the map
         if since_updated:
             q += " AND updated_at > ?"; args.append(since_updated)
     out = []
@@ -482,6 +482,79 @@ def api_rain(inc_id: int):
         return weather.rain(r["lat"], r["lon"])
     except Exception:
         raise HTTPException(503, "Weather service unavailable")
+
+class PinReq(BaseModel):
+    pinned: bool = True
+    key: str = ""
+
+@app.post("/api/incidents/{inc_id}/pin")
+def api_pin(inc_id: int, b: PinReq):
+    """Pin an incident so it stays on the map with a permanent label (for the jury and reviewers)."""
+    _check_key(b.key)
+    con = pipeline.db()
+    try:
+        if not con.execute("SELECT 1 FROM incidents WHERE id=?", (inc_id,)).fetchone():
+            raise HTTPException(404, "No such incident")
+        con.execute("UPDATE incidents SET pinned=?, updated_at=? WHERE id=?", (int(b.pinned), pipeline.now_iso(), inc_id))
+        con.commit()
+        return {"ok": True}
+    finally:
+        con.close()
+
+def _pin_card(inc):
+    """Everything a reviewer needs to read one pinned incident without clicking: sources, rain, road, assessment."""
+    con = pipeline.db()
+    try:
+        d = dict(inc)
+        d["flags"] = json.loads(d["flags"] or "{}")
+        sources, seen = [], set()
+        for r in con.execute("SELECT source, source_id, text, url, posted_at FROM incident_reports WHERE incident_id=? "
+                             "ORDER BY (source='tomtom'), posted_at DESC", (d["id"],)):
+            title, outlet = commitments._clean(r["text"])
+            if r["source_id"].startswith("yt:"):
+                m = re.match(r"(.*) \((.*)\)$", r["text"], re.S)
+                kind, name, title = "YouTube", (m.group(2) if m else "News channel"), (m.group(1) if m else title)
+            elif r["source"] == "youtube":
+                m = re.match(r'\[Comment on video "(.*?)"\] (.*)', r["text"], re.S)
+                kind, name, title = "YouTube comment", "viewer comment", (m.group(2) if m else title)
+            elif r["source"] == "tomtom":
+                kind, name = "TomTom", "live traffic feed"
+            elif r["source"] == "news":
+                kind, name = "News", outlet or "news"
+            else:
+                kind, name = {"reddit": ("Reddit", "public post"), "mastodon": ("Mastodon", "public post"),
+                              "citizen": ("Demonstration report", "typed into the dashboard")}.get(r["source"], (r["source"], "report"))
+            if (kind, name, title[:40]) in seen:
+                continue
+            seen.add((kind, name, title[:40]))
+            sources.append({"kind": kind, "name": name, "title": title[:160], "url": r["url"] if (r["url"] or "").startswith("http") else None})
+        def safe(fn):
+            try:
+                return fn()
+            except Exception:
+                return None
+        return {"id": d["id"], "category": d["category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
+                "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
+                "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
+                "rain": safe(lambda: weather.rain(d["lat"], d["lon"])),
+                "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])),
+                "assessment": safe(lambda: assess.assess(d, assess.context_for(con, d)))}
+    finally:
+        con.close()
+
+@app.get("/api/pins")
+def api_pins():
+    from concurrent.futures import ThreadPoolExecutor
+    con = pipeline.db()
+    try:
+        rows = con.execute("SELECT * FROM incidents WHERE pinned=1 AND COALESCE(review_status,'pending') != 'merged' ORDER BY id").fetchall()
+    finally:
+        con.close()
+    with ThreadPoolExecutor(4) as ex:                          # each card makes a few cached outside calls
+        cards = list(ex.map(_pin_card, rows))
+    for i, c in enumerate(cards, 1):
+        c["n"] = i
+    return {"pins": cards}
 
 @app.get("/api/incidents/{inc_id}/assessment")
 def api_assessment(inc_id: int):

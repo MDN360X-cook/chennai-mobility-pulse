@@ -139,6 +139,7 @@ export interface Incident {
   escalation?: string | null;
   reviewStatus: string;             // pending / confirmed / rejected / resolved / merged
   reviewedBy?: string | null;
+  pinned: boolean;                  // kept on the map permanently with a label, for review
   feedOnly: boolean;                // detected only by the TomTom traffic feed; nobody has reported it
   fromYouTube: boolean;
   impactMetrics?: {

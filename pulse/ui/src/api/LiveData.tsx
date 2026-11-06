@@ -217,3 +217,12 @@ export async function sendTestReport(text: string, simulatedAgency: boolean): Pr
   const r = await fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return r.ok;
 }
+
+/** Pin or unpin an incident: pinned ones stay on the map with a permanent label. */
+export async function pinIncident(rawId: number, pinned: boolean): Promise<boolean> {
+  const r = await fetch(`/api/incidents/${rawId}/pin`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }),
+  });
+  if (r.ok) window.dispatchEvent(new Event('pins-changed'));
+  return r.ok;
+}
