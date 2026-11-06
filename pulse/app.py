@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
-import pipeline, review, interact, commitments
+import pipeline, review, interact, commitments, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -431,6 +431,21 @@ def api_commitment_add(b: CommitmentIn):
         raise HTTPException(400, str(e))
     finally:
         con.close()
+
+@app.get("/api/incidents/{inc_id}/rain")
+def api_rain(inc_id: int):
+    """Recent modelled rainfall at an incident's location. Context only; it does not change the verification status."""
+    con = pipeline.db()
+    try:
+        r = con.execute("SELECT lat, lon FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    finally:
+        con.close()
+    if not r:
+        raise HTTPException(404, "No such incident")
+    try:
+        return weather.rain(r["lat"], r["lon"])
+    except Exception:
+        raise HTTPException(503, "Weather service unavailable")
 
 @app.get("/incidents")
 def incidents():

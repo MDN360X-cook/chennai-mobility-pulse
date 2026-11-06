@@ -20,8 +20,37 @@ import {
   HelpCircle,
   Link2,
 } from 'lucide-react';
-import { getReviewer, reviewAction, setReviewer } from '../../api/LiveData';
+import { getJSON, getReviewer, reviewAction, setReviewer } from '../../api/LiveData';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, sourceName } from '../../api/adapter';
+
+
+interface Rain { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; source: string }
+const RAIN_TEXT = {
+  rain: 'Rain was recorded nearby, which fits a waterlogging report.',
+  light: 'Only light rain nearby. Waterlogging may have another cause, such as a blocked drain.',
+  none: 'No rain recorded nearby in the last 6 hours. Treat this report with care.',
+};
+
+/** Weather context for waterlogging. Modelled rainfall, not a rain gauge, and it does not change the verification status. */
+const RainCheck: React.FC<{ id: string }> = ({ id }) => {
+  const [rain, setRain] = useState<Rain | null | 'failed'>(null);
+  useEffect(() => {
+    setRain(null);
+    getJSON<Rain>(`/api/incidents/${id}/rain`).then(setRain).catch(() => setRain('failed'));
+  }, [id]);
+  if (rain === 'failed') return null;
+  return (
+    <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+      <span className="font-bold text-[#14181F]">Rain check</span>
+      {!rain ? <p className="text-[#5A6472]">Checking rainfall…</p> : (
+        <>
+          <p className="text-[#14181F]">{rain.mm_3h} mm in the last 3 hours, {rain.mm_6h} mm in the last 6. {RAIN_TEXT[rain.level]}</p>
+          <p className="text-xs text-[#5A6472]">Source: {rain.source}. A model estimate for this area, not a rain gauge. It does not change the status.</p>
+        </>
+      )}
+    </div>
+  );
+};
 
 interface IncidentDetailDrawerProps {
   incident: Incident | null;
@@ -195,6 +224,8 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <span className="text-sm font-bold text-[#14181F]">Summary</span>
               <p className="text-sm md:text-base text-[#14181F] leading-relaxed">{incident.aiInterpretation.extractedComplaint}</p>
             </div>
+
+            {incident.categoryRaw === 'waterlogging' && <RainCheck id={incident.id} />}
 
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
