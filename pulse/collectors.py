@@ -316,27 +316,86 @@ def poll_arctic():
     con.commit(); logging.info("arctic shift: %d read, +%d new mobility-related", seen, new)
 
 # ---------- 4. Official websites (advisories / service notices) ----------
-# Fill with the exact notice/advisory page URLs after checking them in a browser.
+# Real notices from the agencies themselves. Each page has its own layout, so each gets a small parser that returns
+# (title, body, date, link). Only the last 45 days are kept, and only items about running a service. The pipeline then decides
+# whether a notice describes an incident. Checked 6 Nov 2026: both sites allow automated reading (CMRL: no restrictions, MTC: no robots.txt).
+SERVICE_RE = re.compile(r"service|passenger|timing|schedule|train|bus|route|diversion|disruption|clos|suspend|restor|revis|"
+                        r"terminus|station|operat|traffic|metro|breakdown|delay|shift", re.I)
+OFFICIAL_MAX_DAYS = 45
+
+def _clean_title(t):
+    t = re.sub(r"^View\s*-\s*", "", t.strip())
+    return re.sub(r",?\s*PDF,? opens in new tab\s*$", "", t).strip()
+
+def parse_cmrl_press(html, base):
+    """Press-release list: each row links to a PDF whose name carries the date (Press-Release-02.11.2026-English.pdf)."""
+    out = []
+    for a in BeautifulSoup(html, "html.parser").find_all("a", href=True):
+        m = re.search(r"Press-Release-(\d{2})\.(\d{2})\.(\d{4})", a["href"])
+        title = _clean_title(a.get_text(" ", strip=True))
+        if m and len(title) > 15:
+            d, mo, y = map(int, m.groups())
+            out.append((title, "", datetime(y, mo, d, tzinfo=timezone.utc), urljoin(base, a["href"])))
+    return out
+
+def parse_mtc(html, base):
+    """MTC news and notices: blocks of <h3>title</h3><li>text <h6>Date: dd/mm/yyyy</h6></li>."""
+    out = []
+    for blk in BeautifulSoup(html, "html.parser").select("div.col-sm-12"):
+        h3, h6 = blk.find("h3"), blk.find("h6")
+        m = re.search(r"(\d{2})/(\d{2})/(\d{4})", h6.get_text() if h6 else "")
+        if not (h3 and m):
+            continue
+        li = blk.find("li")
+        body = li.get_text(" ", strip=True) if li else ""
+        body = re.sub(r"Date:\s*\d{2}/\d{2}/\d{4}", "", body).strip()
+        d, mo, y = map(int, m.groups())
+        out.append((h3.get_text(" ", strip=True), body, datetime(y, mo, d, tzinfo=timezone.utc), base))
+    return out
+
+# name -> (page, parser, who). The URL is a real page; the date window below keeps old items out.
 OFFICIAL_PAGES = {
-    # "gctp":  "https://<chennai traffic police advisories page>",
-    # "cmrl":  "https://<chennai metro news / service updates page>",
-    # "gcc":   "https://<greater chennai corporation press releases page>",
+    "cmrl": ("https://chennaimetrorail.org/press-release/", parse_cmrl_press, "CMRL press release"),
+    "mtc_news": ("https://mtcbus.tn.gov.in/Home/news", parse_mtc, "MTC news"),
+    "mtc_notice": ("https://mtcbus.tn.gov.in/Home/noticeannouncement", parse_mtc, "MTC notice"),
+    # "gctp": add the Chennai Traffic Police advisories page here once a readable page is found
 }
+
+# mtcbus.tn.gov.in does not send its intermediate certificate, so Python cannot build the chain (browsers fetch it themselves).
+# certs/sectigo_dv_r36.pem is that public intermediate; it chains to a Sectigo root that certifi already trusts. Used for that host only.
+_EXTRA_CA = {"mtcbus.tn.gov.in": os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs", "sectigo_dv_r36.pem")}
+_bundles = {}
+
+def _verify_for(url):
+    host = url.split("/")[2]
+    if host not in _EXTRA_CA:
+        return True
+    if host not in _bundles:
+        import certifi, tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False)
+        f.write(open(certifi.where()).read() + "\n" + open(_EXTRA_CA[host]).read()); f.close()
+        _bundles[host] = f.name
+    return _bundles[host]
 
 def poll_official():
     con, new = db(), 0
-    for name, url in OFFICIAL_PAGES.items():
-        if not allowed(url):
-            logging.info("robots.txt blocks %s", url); continue
-        r = requests.get(url, headers=UA, timeout=30)
-        if r.status_code != 200:
-            continue
-        soup = BeautifulSoup(r.text, "html.parser")
-        for a in soup.find_all("a", href=True):
-            title = a.get_text(" ", strip=True)
-            if len(title) > 15 and MOBILITY.search(title):
-                link = urljoin(url, a["href"])
-                new += save(con, "official", f"{name}:{link}", title, name, None, link)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=OFFICIAL_MAX_DAYS)
+    for name, (url, parser, who) in OFFICIAL_PAGES.items():
+        try:
+            if not allowed(url):
+                logging.info("robots.txt blocks %s", url); continue
+            r = requests.get(url, headers=UA, timeout=30, verify=_verify_for(url))
+            if r.status_code != 200:
+                logging.warning("official %s: HTTP %s", name, r.status_code); continue
+            items = parser(r.text, url)
+        except Exception as ex:                          # one site being down or changing layout must not stop the others
+            logging.warning("official %s failed: %s", name, ex); continue
+        for title, body, when, link in items:
+            if when < cutoff or not SERVICE_RE.search(f"{title} {body}"):
+                continue
+            text = f"[Official notice: {who}, {when:%d %b %Y}] {title}." + (f" {body}" if body else "")
+            sid = f"{name}:{hashlib.sha1((title + link).encode()).hexdigest()[:12]}"
+            new += save(con, "official", sid, text[:1500], name, when.isoformat(), link)
     con.commit(); logging.info("official: +%d", new)
 
 # ---------- 5. Bluesky search (free account + app password) ----------
