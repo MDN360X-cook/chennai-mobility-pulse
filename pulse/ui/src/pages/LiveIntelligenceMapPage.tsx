@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
-import { RainCheck } from '../components/incidents/IncidentDetailDrawer';
+import { RainCheck, WardInfo } from '../components/incidents/IncidentDetailDrawer';
 import { MapReportModal } from '../components/maps/MapReportModal';
 import {
   Search,
@@ -427,6 +427,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                   </p>
                 </div>
 
+                <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
                 {selectedIncident.categoryRaw === 'waterlogging' && <RainCheck id={selectedIncident.id} />}
 
                 {selectedIncident.impactMetrics && (

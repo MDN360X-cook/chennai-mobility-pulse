@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
-import pipeline, review, interact, commitments, weather
+import pipeline, review, interact, commitments, weather, roads
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -446,6 +446,21 @@ def api_rain(inc_id: int):
         return weather.rain(r["lat"], r["lon"])
     except Exception:
         raise HTTPException(503, "Weather service unavailable")
+
+@app.get("/api/incidents/{inc_id}/location")
+def api_location(inc_id: int):
+    """Ward, zone and (when the coordinates are exact) nearest road, from the GCC road GIS layer."""
+    con = pipeline.db()
+    try:
+        r = con.execute("SELECT lat, lon, place FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    finally:
+        con.close()
+    if not r:
+        raise HTTPException(404, "No such incident")
+    try:
+        return roads.for_incident(r["lat"], r["lon"], r["place"]) or {}
+    except Exception:
+        raise HTTPException(503, "Road service unavailable")
 
 @app.get("/incidents")
 def incidents():

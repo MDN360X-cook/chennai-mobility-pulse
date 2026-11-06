@@ -52,6 +52,35 @@ export const RainCheck: React.FC<{ id: string }> = ({ id }) => {
   );
 };
 
+interface Where { road: string; locality: string; ward: string; zone: string; distance_m: number; exact: boolean }
+
+/** Ward and zone from the Greater Chennai Corporation road layer. The road is named only when the position is exact. */
+export const WardInfo: React.FC<{ id: string; place: string }> = ({ id, place }) => {
+  const [w, setW] = useState<Where | null | 'failed'>(null);
+  useEffect(() => {
+    setW(null);
+    getJSON<Where>(`/api/incidents/${id}/location`).then((r) => setW(r.ward ? r : 'failed')).catch(() => setW('failed'));
+  }, [id]);
+  if (w === 'failed') return null;
+  return (
+    <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+      <span className="font-bold text-[#14181F]">Ward and zone</span>
+      {!w ? <p className="text-[#5A6472]">Looking up…</p> : (
+        <>
+          <p className="text-[#14181F]">
+            Ward {w.ward}, Zone {w.zone} · {w.locality.replace(/\(.*\)/, '').trim()}
+            {w.exact && <> · Nearest road: <strong>{w.road}</strong> ({w.distance_m} m)</>}
+          </p>
+          <p className="text-xs text-[#5A6472]">
+            {w.exact ? 'Position taken from the report.' : `This incident is placed at the centre of ${place}, so no single road is named and the ward is approximate.`}{' '}
+            Source: Greater Chennai Corporation road map.
+          </p>
+        </>
+      )}
+    </div>
+  );
+};
+
 interface IncidentDetailDrawerProps {
   incident: Incident | null;
   onClose: () => void;
@@ -225,6 +254,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <p className="text-sm md:text-base text-[#14181F] leading-relaxed">{incident.aiInterpretation.extractedComplaint}</p>
             </div>
 
+            <WardInfo id={incident.id} place={incident.locality} />
             {incident.categoryRaw === 'waterlogging' && <RainCheck id={incident.id} />}
 
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
