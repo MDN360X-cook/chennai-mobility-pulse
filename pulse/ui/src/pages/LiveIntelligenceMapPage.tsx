@@ -494,14 +494,18 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                       "{ev.sourceText}"
                     </p>
                     <div className="flex items-center justify-end text-[11px] pt-0.5">
-                      <a
-                        href={ev.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[#14181F] hover:underline flex items-center gap-1 font-medium"
-                      >
-                        Open source <ExternalLink className="w-3 h-3" />
-                      </a>
+                      {ev.sourceUrl?.startsWith('http') ? (
+                        <a
+                          href={ev.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#14181F] hover:underline flex items-center gap-1 font-medium"
+                        >
+                          Open source <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[#5A6472]">No public link. Typed into the dashboard.</span>
+                      )}
                     </div>
                   </div>
                 ))}

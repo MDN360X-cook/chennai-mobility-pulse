@@ -466,7 +466,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 <p className="text-sm text-[#14181F] bg-[#F3F5F8] p-3.5 rounded-sm leading-relaxed italic border border-[#DDE2E8] break-words">“{ev.sourceText}”</p>
                 {ev.imageUrl && <img src={ev.imageUrl} alt="Attached to the post" className="max-h-64 rounded-sm border border-[#DDE2E8] object-contain" loading="lazy" />}
                 <div className="flex items-center justify-end text-xs pt-1 border-t border-[#DDE2E8] gap-2">
-                  {ev.sourceUrl && (
+                  {ev.sourceUrl?.startsWith('http') && (
                     <a href={ev.sourceUrl} target="_blank" rel="noreferrer" className="text-[#14181F] hover:underline font-semibold flex items-center gap-1 shrink-0">
                       <span>Open original</span>
                       <ExternalLink className="w-3.5 h-3.5" />
