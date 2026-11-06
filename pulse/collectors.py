@@ -108,29 +108,44 @@ def poll_tomtom():
                     "https://www.tomtom.com/traffic-index/", lat=coords[1], lon=coords[0])
     con.commit(); logging.info("tomtom: +%d", new)
 
-# ---------- 2. Telegram public channels via t.me/s web preview (no account) ----------
-TG_CHANNELS = []   # public Chennai traffic / news channel usernames, e.g. "channelname"
+# ---------- 2. Telegram public channels via t.me/s web preview (no account, no key) ----------
+# Reads the public web preview of CHANNELS that allow it (not groups, not private chats), so no phone login is needed and no
+# personal messages are touched. Set the channels in .env:  TG_CHANNELS=chennai,anotherchannel   (leave empty to turn it off).
+# Checked 6 Nov 2026: "chennai" is live but posts culture, not traffic. No public Chennai traffic channel was found; add one when you know it.
+TG_CHANNELS = [c.strip().lstrip("@") for c in os.getenv("TG_CHANNELS", "chennai").split(",") if c.strip()]
+TG_MAX_DAYS = 3
+
+def parse_tg(html):
+    """-> [(message id, text, ISO time or None)] from a t.me/s/<channel> page."""
+    out = []
+    for m in BeautifulSoup(html, "html.parser").select("div.tgme_widget_message[data-post]"):
+        body = m.select_one("div.tgme_widget_message_text")
+        t = m.select_one("time[datetime]")
+        out.append((int(m["data-post"].split("/")[-1]), body.get_text(" ", strip=True) if body else "", t["datetime"] if t else None))
+    return out
 
 def poll_tg_web():
     con, new = db(), 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=TG_MAX_DAYS)
     for ch in TG_CHANNELS:
-        r = requests.get(f"https://t.me/s/{ch}", headers=UA, timeout=20)
-        if r.status_code != 200:
-            continue
-        last = int(get_cursor(con, f"tgw:{ch}") or 0)
-        soup = BeautifulSoup(r.text, "html.parser")
-        for m in soup.select("div.tgme_widget_message[data-post]"):
-            mid = int(m["data-post"].split("/")[-1])
-            body = m.select_one("div.tgme_widget_message_text")
-            t = m.select_one("time[datetime]")
-            if mid <= last or not body:
+        try:
+            r = requests.get(f"https://t.me/s/{ch}", headers=UA, timeout=20)
+            if r.status_code != 200:
                 continue
-            new += save(con, "telegram", f"{ch}:{mid}", body.get_text(" ", strip=True), ch,
-                        t["datetime"] if t else None, f"https://t.me/{ch}/{mid}")
-            last = max(last, mid)
+            msgs = parse_tg(r.text)
+        except Exception as ex:                          # one channel failing must not stop the others
+            logging.warning("telegram %s failed: %s", ch, ex); continue
+        last = int(get_cursor(con, f"tgw:{ch}") or 0)
+        for mid, text, when in msgs:
+            if mid <= last:
+                continue
+            last = max(last, mid)                        # advance past everything seen, kept or not
+            recent = when is None or datetime.fromisoformat(when.replace("Z", "+00:00")) >= cutoff
+            if text and recent and MOBILITY.search(text):
+                new += save(con, "telegram", f"{ch}:{mid}", text, ch, when, f"https://t.me/{ch}/{mid}")
         set_cursor(con, f"tgw:{ch}", last)
-        time.sleep(1.5)                                # be polite
-    con.commit(); logging.info("telegram web: +%d", new)
+        time.sleep(1.5)                                  # be polite
+    con.commit(); logging.info("telegram web: +%d from %d channel(s)", new, len(TG_CHANNELS))
 
 # ---------- 3. News RSS + full article text ----------
 FEEDS = [
