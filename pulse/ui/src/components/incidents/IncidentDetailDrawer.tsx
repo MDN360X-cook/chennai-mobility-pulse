@@ -32,7 +32,7 @@ const RAIN_TEXT = {
 };
 
 /** Weather context for waterlogging. Modelled rainfall, not a rain gauge, and it does not change the verification status. */
-const RainCheck: React.FC<{ id: string }> = ({ id }) => {
+export const RainCheck: React.FC<{ id: string }> = ({ id }) => {
   const [rain, setRain] = useState<Rain | null | 'failed'>(null);
   useEffect(() => {
     setRain(null);

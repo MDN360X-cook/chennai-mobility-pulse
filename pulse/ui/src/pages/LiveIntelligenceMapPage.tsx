@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
+import { RainCheck } from '../components/incidents/IncidentDetailDrawer';
 import { MapReportModal } from '../components/maps/MapReportModal';
 import {
   Search,
@@ -425,6 +426,8 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                     {selectedIncident.aiInterpretation.extractedComplaint}
                   </p>
                 </div>
+
+                {selectedIncident.categoryRaw === 'waterlogging' && <RainCheck id={selectedIncident.id} />}
 
                 {selectedIncident.impactMetrics && (
                   <div className="p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-1">
