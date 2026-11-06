@@ -111,41 +111,42 @@ const LEVEL_COLOUR = ['', 'text-[#0F8F47]', 'text-[#5A7D00]', 'text-[#C77700]', 
 /** Category-specific severity from the evidence we can measure. A factor with no data is shown as Unknown and left out, never counted as zero. */
 export const SeverityAssessment: React.FC<{ id: string }> = ({ id }) => {
   const [a, setA] = useState<Assessment | null | 'failed'>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     setA(null);
+    setOpen(false);
     getJSON<Assessment>(`/api/incidents/${id}/assessment`).then(setA).catch(() => setA('failed'));
   }, [id]);
   if (a === 'failed') return null;
   return (
-    <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3 text-sm">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-bold text-[#14181F]">Severity assessment</span>
-        {a && <span className="text-xs text-[#5A6472]">{a.group}</span>}
-      </div>
-      {!a ? <p className="text-[#5A6472]">Checking live traffic and weather…</p> : (
+    <div className="px-4 py-3 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-sm">
+      {!a ? <p className="text-[#5A6472]">Severity assessment: checking live traffic and weather…</p> : (
         <>
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className={`text-lg font-bold ${a.level ? LEVEL_COLOUR[a.level] : 'text-[#5A6472]'}`}>
-              {a.level ? `Level ${a.level} · ${a.label}` : a.label}
-            </span>
-            <span className="text-[#14181F]">Score <strong>{a.score ?? '–'}</strong>/100</span>
-            <span className="text-[#14181F]">Confidence <strong>{a.confidence}</strong>/100</span>
-            <span className="text-[#5A6472]">Evidence available {a.coverage}%</span>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+            <span className="font-bold text-[#14181F]">Severity assessment</span>
+            <span className={`font-bold ${a.level ? LEVEL_COLOUR[a.level] : 'text-[#5A6472]'}`}>{a.level ? `Level ${a.level} · ${a.label}` : a.label}</span>
+            <span className="text-xs text-[#5A6472]">score {a.score ?? '–'} · confidence {a.confidence} · evidence {a.coverage}%{a.provisional && ' · provisional'}</span>
           </div>
-          {a.needs_review && <p className="text-xs font-semibold text-[#D12B1F]">Possibly severe but not yet verified. A person should review it.</p>}
-          {a.provisional && <p className="text-xs text-[#C77700]">Provisional: less than half of the evidence for this type of incident is available.</p>}
-          <ul className="divide-y divide-[#EEF1F4]">
-            {a.factors.map((f) => (
-              <li key={f.name} className="py-1.5 grid grid-cols-[1fr_auto] gap-x-3">
-                <span className="text-[#14181F]">{f.name} <span className="text-[11px] text-[#5A6472]">({f.weight}%)</span></span>
-                <span className={f.score === null ? 'text-[#5A6472] italic' : 'font-semibold text-[#14181F]'}>{f.score === null ? 'Unknown' : f.score}</span>
-                <span className="col-span-2 text-xs text-[#5A6472]">{f.note} · {f.source}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-[#5A6472]">
-            Proposed method: the weights and cut-offs have not yet been checked against real Chennai incidents. The map shows {a.stored_band} ({a.stored_severity}); this assessment is shown beside it and does not change it.
-          </p>
+          {a.needs_review && <p className="mt-1 text-xs font-semibold text-[#D12B1F]">Possibly severe but not yet verified. A person should review it.</p>}
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 text-xs underline text-[#5A6472] hover:text-[#14181F]">
+            {open ? 'Hide the factors' : `Show the ${a.factors.length} factors`}
+          </button>
+          {open && (
+            <>
+              <ul className="mt-1 divide-y divide-[#EEF1F4]">
+                {a.factors.map((f) => (
+                  <li key={f.name} className="py-1 grid grid-cols-[1fr_auto] gap-x-3 text-xs">
+                    <span className="text-[#14181F]">{f.name} <span className="text-[#5A6472]">({f.weight}%)</span></span>
+                    <span className={f.score === null ? 'text-[#5A6472] italic' : 'font-semibold text-[#14181F]'}>{f.score === null ? 'Unknown' : f.score}</span>
+                    <span className="col-span-2 text-[#5A6472]">{f.note}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-[11px] text-[#5A6472]">
+                {a.group}. Proposed method, not yet checked against real incidents. The map shows {a.stored_band} ({a.stored_severity}) and is unchanged.
+              </p>
+            </>
+          )}
         </>
       )}
     </div>
