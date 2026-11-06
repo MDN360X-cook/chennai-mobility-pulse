@@ -128,6 +128,8 @@ def poll_tg_web():
     con, new = db(), 0
     cutoff = datetime.now(timezone.utc) - timedelta(days=TG_MAX_DAYS)
     for ch in TG_CHANNELS:
+        if not re.fullmatch(r"[A-Za-z0-9_]{4,}", ch):
+            logging.warning("telegram: '%s' is not a channel username (usernames have no spaces; use the part after t.me/)", ch); continue
         try:
             r = requests.get(f"https://t.me/s/{ch}", headers=UA, timeout=20)
             if r.status_code != 200:
