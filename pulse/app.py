@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
-import pipeline, review, interact
+import pipeline, review, interact, commitments
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -404,6 +404,31 @@ def api_evidence():
             "round(1.0 * n_independent / n_reports, 2) AS ratio FROM incidents WHERE n_reports >= 2 "
             "ORDER BY n_reports DESC LIMIT 100")]
         return {"social_totals": tot, "incidents": per}
+    finally:
+        con.close()
+
+class CommitmentIn(BaseModel):
+    title: str
+    place: str
+    deadline: str | None = None
+    department: str | None = None
+    actor: str = ""
+    key: str = ""
+
+@app.get("/api/commitments")
+def api_commitments():
+    return _with_db(lambda c: {"commitments": commitments.listing(c)})
+
+@app.post("/api/commitments")
+def api_commitment_add(b: CommitmentIn):
+    _check_key(b.key)
+    con = pipeline.db()
+    try:
+        commitments.init(con)
+        commitments.add(con, b.title, b.place, b.deadline, b.department, b.actor)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     finally:
         con.close()
 
