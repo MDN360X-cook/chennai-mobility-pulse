@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 runs its tile processing in a separate worker file; tell it where the bundled copy is
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { RotateCcw, Rotate3d } from 'lucide-react';
+import { RotateCcw, Rotate3d, Play, Square } from 'lucide-react';
 import { getJSON } from '../api/LiveData';
 import { uiCategory } from '../api/adapter';
 
@@ -56,7 +56,10 @@ const SIZES: { m: number; label: string }[] = [
   { m: 1600, label: 'Coarse' },
 ];
 
-const RAMP = ['#FFF0B3', '#FFC20E', '#F26B1D', '#B3201A'];
+const RAMP_STOPS: [number, string][] = [[0, '#FFF4C2'], [0.2, '#FFD23F'], [0.45, '#FF9F1C'], [0.7, '#F2542D'], [0.9, '#B3201A'], [1, '#6B0F1A']];
+const RAMP = RAMP_STOPS.map((x) => x[1]);
+const COLOUR_EXPR = ['interpolate', ['linear'], ['get', 't'], ...RAMP_STOPS.flat()] as unknown as maplibregl.ExpressionSpecification;
+const REDUCED_MOTION = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const ORIGIN = { lat: 13.04, lon: 80.22 };
 const M_PER_DEG_LAT = 110540;
 const M_PER_DEG_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
@@ -127,28 +130,43 @@ function bin(points: Point[], size: number, metric: Metric): Cell[] {
 
 const top = (m: Map<string, number>, k = 3) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([n]) => n);
 
-function toGeoJSON(cells: Cell[], size: number): GeoJSON.FeatureCollection<GeoJSON.Polygon> {
-  const max = Math.max(1e-9, ...cells.map((c) => c.value));
-  return {
-    type: 'FeatureCollection',
-    features: cells.map((c) => {
-      const t = c.value / max;
-      return {
-        type: 'Feature',
-        properties: {
-          t,
-          h: Math.max(60, t * size * 5.5),
-          value: Math.round(c.value * 100) / 100,
-          n: c.n,
-          reports: c.reports,
-          places: top(c.places).join(', '),
-          category: uiCategory(top(c.cats, 1)[0] ?? 'congestion'),
-        },
-        geometry: { type: 'Polygon', coordinates: [hexPolygon(c.q, c.r, size * 0.96)] },   // a little smaller than the cell, so columns stay distinct
-      };
-    }),
-  };
+interface Feat {
+  key: string;
+  t: number;
+  target: number;            // the height this column is growing towards, in metres
+  hot: boolean;              // one of the hottest areas: pulses and gets a ring and a ping
+  phase: number;
+  delay: number;             // staggered start so the columns rise outwards from the hottest area
+  props: { value: number; n: number; reports: number; places: string; category: string };
+  ring: [number, number][];
+  center: [number, number];
 }
+
+function toFeats(cells: Cell[], size: number, max: number, hotKeys: Set<string>, stagger: boolean): Feat[] {
+  const hottest = cells.reduce((a, c) => (c.value > a.value ? c : a), cells[0]);
+  const [hx, hy] = hottest ? toXY(hottest.center[1], hottest.center[0]) : [0, 0];
+  return cells.map((c) => {
+    const t = Math.min(1, c.value / Math.max(1e-9, max));
+    const [x, y] = toXY(c.center[1], c.center[0]);
+    return {
+      key: `${c.q},${c.r}`,
+      t,
+      target: Math.max(60, t * size * 5.5),
+      hot: hotKeys.has(`${c.q},${c.r}`),
+      phase: (c.q * 7 + c.r * 13) % 6.28,
+      delay: stagger ? Math.min(1100, (Math.hypot(x - hx, y - hy) / 25000) * 1100) : 0,
+      props: { value: Math.round(c.value * 100) / 100, n: c.n, reports: c.reports, places: top(c.places).join(', '), category: uiCategory(top(c.cats, 1)[0] ?? 'congestion') },
+      ring: hexPolygon(c.q, c.r, size * 0.96),        // a little smaller than the cell, so columns stay distinct
+      center: c.center,
+    };
+  });
+}
+
+const asFeature = (f: Feat, h: number): GeoJSON.Feature<GeoJSON.Polygon> => ({
+  type: 'Feature',
+  properties: { t: f.t, h, ...f.props },
+  geometry: { type: 'Polygon', coordinates: [f.ring] },
+});
 
 // light, plain basemap so the columns carry the colour; falls back to standard OpenStreetMap tiles if that style cannot load
 const BASE_STYLE = 'https://tiles.openfreemap.org/styles/positron';
@@ -159,12 +177,19 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
 };
 
 const HOME = { center: [80.235, 13.04] as [number, number], zoom: 10.7, pitch: 58, bearing: -22 };
+const WIDE = { center: [80.235, 13.04] as [number, number], zoom: 9.2, pitch: 0, bearing: 0 };
 
 export const Map3DPage: React.FC = () => {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
-  const geo = useRef<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
+  const feats = useRef<Feat[]>([]);                       // what the columns are growing towards
+  const grown = useRef(new Map<string, { h: number; born: number }>());   // how tall each column is right now
+  const dirty = useRef(true);
+  const spinRef = useRef(false);
+  const touched = useRef(false);
+  const introDone = useRef(false);
+  const markers = useRef<maplibregl.Marker[]>([]);
   const [points, setPoints] = useState<Point[]>([]);
   const [hours, setHours] = useState(168);
   const [feed, setFeed] = useState(true);
@@ -173,12 +198,18 @@ export const Map3DPage: React.FC = () => {
   const [kind, setKind] = useState('ALL');
   const [spin, setSpin] = useState(false);
   const [error, setError] = useState('');
+  const [replay, setReplay] = useState<{ from: number; to: number } | null>(null);
+  const [cut, setCut] = useState(0);
 
-  const shown = useMemo(() => (kind === 'ALL' ? points : points.filter((p) => uiCategory(p.category) === kind)), [points, kind]);
-  const cells = useMemo(() => bin(shown, size, metric), [shown, size, metric]);
-  const geojson = useMemo(() => toGeoJSON(cells, size), [cells, size]);
+  const ofKind = useMemo(() => (kind === 'ALL' ? points : points.filter((p) => uiCategory(p.category) === kind)), [points, kind]);
+  const full = useMemo(() => bin(ofKind, size, metric), [ofKind, size, metric]);
+  const fullMax = useMemo(() => Math.max(1e-9, ...full.map((c) => c.value)), [full]);
+  // while replaying, only incidents first seen up to the playhead are counted, but heights stay scaled to the final picture
+  const shown = useMemo(() => (replay ? ofKind.filter((p) => Date.parse(p.first_seen) <= cut) : ofKind), [ofKind, replay, cut]);
+  const cells = useMemo(() => (replay ? bin(shown, size, metric) : full), [replay, shown, size, metric, full]);
   const ranked = useMemo(() => [...cells].sort((a, b) => b.value - a.value).slice(0, 6), [cells]);
-  geo.current = geojson;
+  const hotKeys = useMemo(() => new Set(ranked.filter((c) => c.value > 0).map((c) => `${c.q},${c.r}`)), [ranked]);
+  const target = useMemo(() => toFeats(cells, size, fullMax, hotKeys, !replay), [cells, size, fullMax, hotKeys, replay]);
 
   // data
   useEffect(() => {
@@ -192,29 +223,56 @@ export const Map3DPage: React.FC = () => {
     };
   }, [hours, feed]);
 
+  // new targets: columns that are new start at zero (staggered outwards from the hottest area) and grow; others ease to their new height
+  useEffect(() => {
+    feats.current = target;
+    const now = performance.now();
+    const keep = new Set(target.map((f) => f.key));
+    for (const k of [...grown.current.keys()]) if (!keep.has(k)) grown.current.delete(k);
+    for (const f of target) {
+      if (!grown.current.has(f.key)) grown.current.set(f.key, { h: REDUCED_MOTION ? f.target : 0, born: now + (REDUCED_MOTION ? 0 : f.delay) });
+    }
+    dirty.current = true;
+  }, [target]);
+
+  useEffect(() => {
+    spinRef.current = spin && !REDUCED_MOTION;
+  }, [spin]);
+
   // map, created once
   useEffect(() => {
     if (!box.current) return;
-    const m = new maplibregl.Map({ container: box.current, style: BASE_STYLE, ...HOME, maxPitch: 75, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: box.current, style: BASE_STYLE, ...WIDE, maxPitch: 78, attributionControl: { compact: true } });
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     const addLayers = () => {
       if (m.getSource('cells')) return;
-      m.addSource('cells', { type: 'geojson', data: geo.current });
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+      m.addSource('cells', { type: 'geojson', data: empty });
+      m.addSource('hot', { type: 'geojson', data: empty });
+      m.addLayer({ id: 'cells-line', type: 'line', source: 'cells', paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.55, 'line-width': 0.8 } });
       m.addLayer({
         id: 'cells-3d',
         type: 'fill-extrusion',
         source: 'cells',
-        paint: {
-          'fill-extrusion-color': ['interpolate', ['linear'], ['get', 't'], 0, RAMP[0], 0.35, RAMP[1], 0.7, RAMP[2], 1, RAMP[3]],
-          'fill-extrusion-height': ['get', 'h'],
-          'fill-extrusion-base': 0,
-          'fill-extrusion-opacity': 0.9,
-          'fill-extrusion-vertical-gradient': true,
-        },
+        paint: { 'fill-extrusion-color': COLOUR_EXPR, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true },
       });
+      m.addLayer({ id: 'hot-ring', type: 'line', source: 'hot', paint: { 'line-color': '#FF3B30', 'line-width': 3, 'line-blur': 2, 'line-opacity': 0.9 } });
+      m.addLayer({
+        id: 'hot-3d',
+        type: 'fill-extrusion',
+        source: 'hot',
+        paint: { 'fill-extrusion-color': COLOUR_EXPR, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.97, 'fill-extrusion-vertical-gradient': true },
+      });
+      try {
+        m.setLight({ anchor: 'viewport', color: '#FFFFFF', intensity: 0.5, position: [1.4, 210, 45] });
+        m.setSky({ 'sky-color': '#BCD8F2', 'horizon-color': '#FFF1D0', 'fog-color': '#EEF4FA', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.7 });
+      } catch {
+        /* an older style or renderer without sky or light: the map still works */
+      }
       ready.current = true;
+      dirty.current = true;
     };
     let fellBack = false;
     m.on('style.load', addLayers);
@@ -226,56 +284,147 @@ export const Map3DPage: React.FC = () => {
         m.setStyle(OSM_STYLE);
       }
     });
+    // touching the map hands control back to the user: the slow rotation stops
+    const stop = () => {
+      touched.current = true;
+      setSpin(false);
+    };
+    m.on('mousedown', stop);
+    m.on('touchstart', stop);
+    m.on('wheel', stop);
 
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14 });
-    m.on('mousemove', 'cells-3d', (e) => {
-      const f = e.features?.[0];
-      if (!f) return;
-      m.getCanvas().style.cursor = 'pointer';
-      const p = f.properties as Record<string, string | number>;
-      popup
-        .setLngLat(e.lngLat)
-        .setHTML(
-          `<div style="font:12px/1.4 Inter,system-ui,sans-serif;color:#14181F">
-             <strong>${p.places || 'Area'}</strong><br/>
-             <span style="color:#5A6472">${p.n} incident${Number(p.n) === 1 ? '' : 's'} · ${p.reports} report${Number(p.reports) === 1 ? '' : 's'}</span><br/>
-             <span style="color:#5A6472">Mostly ${p.category}</span>
-           </div>`,
-        )
-        .addTo(m);
-    });
-    m.on('mouseleave', 'cells-3d', () => {
-      m.getCanvas().style.cursor = '';
-      popup.remove();
-    });
+    for (const layer of ['cells-3d', 'hot-3d']) {
+      m.on('mousemove', layer, (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        m.getCanvas().style.cursor = 'pointer';
+        const p = f.properties as Record<string, string | number>;
+        popup
+          .setLngLat(e.lngLat)
+          .setHTML(
+            `<div style="font:12px/1.4 Inter,system-ui,sans-serif;color:#14181F">
+               <strong>${p.places || 'Area'}</strong><br/>
+               <span style="color:#5A6472">${p.n} incident${Number(p.n) === 1 ? '' : 's'} · ${p.reports} report${Number(p.reports) === 1 ? '' : 's'}</span><br/>
+               <span style="color:#5A6472">Mostly ${p.category}</span>
+             </div>`,
+          )
+          .addTo(m);
+      });
+      m.on('mouseleave', layer, () => {
+        m.getCanvas().style.cursor = '';
+        popup.remove();
+      });
+    }
+
+    // one animation loop: columns growing, the hottest ones breathing, the camera turning
+    let raf = 0;
+    let last = performance.now();
+    let lastHot = 0;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(64, now - last);
+      last = now;
+      if (!ready.current) return;
+      if (spinRef.current) m.setBearing(m.getBearing() + dt * 0.004);          // 4 degrees a second
+
+      const k = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt / 230);
+      let moving = false;
+      const flat: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
+      const hot: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
+      for (const f of feats.current) {
+        const g = grown.current.get(f.key);
+        if (!g) continue;
+        if (now >= g.born) g.h += (f.target - g.h) * k;
+        if (Math.abs(f.target - g.h) > 1) moving = true;
+        if (f.hot) hot.push(asFeature(f, g.h * (REDUCED_MOTION ? 1 : 1 + 0.07 * Math.sin(now / 380 + f.phase))));
+        else flat.push(asFeature(f, g.h));
+      }
+      if (moving || dirty.current) {
+        (m.getSource('cells') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: flat });
+        dirty.current = false;
+      }
+      if (hot.length && now - lastHot > 33) {                                     // the few hot columns breathe about 30 times a second
+        lastHot = now;
+        (m.getSource('hot') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: hot });
+        if (!REDUCED_MOTION && m.getLayer('hot-ring')) m.setPaintProperty('hot-ring', 'line-width', 2.5 + 2 * Math.sin(now / 420));
+      } else if (!hot.length && lastHot) {
+        lastHot = 0;
+        (m.getSource('hot') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
+      }
+    };
+    raf = requestAnimationFrame(loop);
+
     return () => {
+      cancelAnimationFrame(raf);
+      markers.current.forEach((x) => x.remove());
+      markers.current = [];
       ready.current = false;
       m.remove();
       map.current = null;
     };
   }, []);
 
-  // push new data into the map whenever it changes
+  // a pinging badge on each of the hottest areas
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const push = () => (m.getSource('cells') as maplibregl.GeoJSONSource | undefined)?.setData(geojson);
-    if (ready.current) push();
-    else m.once('idle', push);
-  }, [geojson]);
+    markers.current.forEach((x) => x.remove());
+    markers.current = ranked
+      .filter((c) => c.value > 0)
+      .map((c, i) => {
+        const el = document.createElement('div');
+        el.className = 'hot-ping';
+        el.innerHTML = `<span></span><b>${i + 1}</b>`;
+        return new maplibregl.Marker({ element: el }).setLngLat(c.center).addTo(m);
+      });
+  }, [ranked]);
 
-  // slow auto-rotation
+  // opening shot: fly in from the wide view once the first data arrives, then turn slowly until the user touches the map
   useEffect(() => {
-    if (!spin) return;
-    const t = setInterval(() => map.current?.setBearing((map.current.getBearing() + 0.25) % 360), 40);
-    return () => clearInterval(t);
-  }, [spin]);
+    const m = map.current;
+    if (!m || introDone.current || points.length === 0) return;
+    introDone.current = true;
+    const go = () => {
+      if (REDUCED_MOTION) {
+        m.jumpTo(HOME);
+        return;
+      }
+      m.flyTo({ ...HOME, duration: 3600, essential: true });
+      m.once('moveend', () => !touched.current && setSpin(true));
+    };
+    go();                                                    // not waiting for 'idle': it never fires while the columns keep moving
+  }, [points]);
+
+  // replay: the playhead moves from the oldest incident to now over nine seconds
+  useEffect(() => {
+    if (!replay) return;
+    const t0 = performance.now();
+    const id = setInterval(() => {
+      const p = Math.min(1, (performance.now() - t0) / 9000);
+      setCut(replay.from + (replay.to - replay.from) * p);
+      if (p >= 1) {
+        clearInterval(id);
+        setReplay(null);
+      }
+    }, 140);
+    return () => clearInterval(id);
+  }, [replay]);
+
+  const startReplay = () => {
+    const times = ofKind.map((p) => Date.parse(p.first_seen)).filter((x) => !Number.isNaN(x));
+    if (times.length < 2) return;
+    const from = Math.min(...times);
+    setCut(from);
+    setReplay({ from, to: Math.max(...times) });
+  };
 
   const fly = (c: Cell) => map.current?.flyTo({ center: c.center, zoom: 12.6, pitch: 62, duration: 1400 });
   const reset = () => map.current?.flyTo({ ...HOME, duration: 1200 });
   const max = Math.max(0, ...cells.map((c) => c.value));
   const btn = (on: boolean) =>
     `px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
+  const progress = replay ? Math.round(((cut - replay.from) / Math.max(1, replay.to - replay.from)) * 100) : 0;
 
   return (
     <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E6EBF1]">
@@ -283,7 +432,7 @@ export const Map3DPage: React.FC = () => {
 
       <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">
         <div>
-          <p className="text-[#14181F] leading-snug">Taller, darker columns mean more is happening in that area.</p>
+          <p className="text-[#14181F] leading-snug">Taller, darker columns mean more is happening in that area. The pulsing red ones are the hottest.</p>
         </div>
 
         <div>
@@ -339,8 +488,12 @@ export const Map3DPage: React.FC = () => {
           </span>
         </label>
 
-        <div className="flex items-center gap-2 pt-1 border-t border-[#DDE2E8]">
-          <button onClick={() => setSpin((v) => !v)} className={`flex items-center gap-1.5 ${btn(spin)}`}>
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#DDE2E8]">
+          <button onClick={replay ? () => setReplay(null) : startReplay} className={`flex items-center gap-1.5 ${btn(!!replay)}`}>
+            {replay ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {replay ? 'Stop' : 'Replay'}
+          </button>
+          <button onClick={() => { touched.current = true; setSpin((v) => !v); }} className={`flex items-center gap-1.5 ${btn(spin)}`}>
             <Rotate3d className="w-3.5 h-3.5" />
             Rotate
           </button>
@@ -349,7 +502,7 @@ export const Map3DPage: React.FC = () => {
             Reset view
           </button>
         </div>
-        <p className="text-[11px] text-[#8693A3]">Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.</p>
+        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.</p>
       </div>
 
       <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-xs">
@@ -364,7 +517,7 @@ export const Map3DPage: React.FC = () => {
           {ranked.map((c, i) => (
             <button key={`${c.q},${c.r}`} onClick={() => fly(c)} className="w-full text-left px-2 py-1.5 rounded-sm hover:bg-[#F3F5F8] flex items-center justify-between gap-2">
               <span className="truncate text-[#14181F]">
-                <span className="text-[#8693A3] mr-1.5">{i + 1}</span>
+                <span className="inline-flex w-4 h-4 mr-1.5 rounded-full bg-[#D12B1F] text-white text-[10px] font-bold items-center justify-center">{i + 1}</span>
                 {top(c.places, 2).join(', ')}
               </span>
               <span className="shrink-0 font-semibold text-[#14181F]">{c.n}</span>
@@ -372,6 +525,19 @@ export const Map3DPage: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {replay && (
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 w-[min(520px,70vw)] px-4 py-3 bg-[#14181F]/92 text-white rounded-sm text-xs">
+          <div className="flex items-baseline justify-between mb-1.5">
+            <span className="font-semibold">Replaying the last {WINDOWS.find((w) => w.hours === hours)?.label ?? ''}</span>
+            <span className="tabular-nums">{new Date(cut).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/20 overflow-hidden">
+            <div className="h-full bg-[#FFC20E]" style={{ width: `${progress}%` }} />
+          </div>
+          <div className="mt-1.5 text-white/70">{shown.length} of {ofKind.length} incidents so far</div>
+        </div>
+      )}
 
       <div className="absolute bottom-6 left-4 z-10 px-3.5 py-2.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-[11px] text-[#5A6472]">
         <div className="h-2 w-48 rounded-full" style={{ background: `linear-gradient(90deg, ${RAMP.join(',')})` }} />
