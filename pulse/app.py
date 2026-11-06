@@ -215,6 +215,42 @@ def api_youtube(limit: int = 500):
         return {"items": rows, "videos": videos}
     return _with_db(run)
 
+@app.get("/news-channels")
+def news_channels_page():
+    return FileResponse(os.path.join(HERE, "news_channels.html"))
+
+@app.get("/api/news-channels")
+def api_news_channels(limit: int = 500):
+    """Headlines collected through the YouTube API from the TV news channels, per channel, and what became of each."""
+    import collectors                                         # the channel list lives with the collector
+    names = list(collectors.NEWS_CHANNELS)
+    def run(c):
+        items = []
+        for r in c.execute(
+                "SELECT r.text, r.url, r.posted_at, r.fetched_at, r.processed, r.reject_reason, ir.incident_id, "
+                "i.category, i.place, i.verification, i.review_status "
+                "FROM raw_posts r LEFT JOIN incident_reports ir ON ir.source=r.source AND ir.source_id=r.source_id "
+                "LEFT JOIN incidents i ON i.id=ir.incident_id WHERE r.source_id LIKE 'yt:%' ORDER BY r.fetched_at DESC LIMIT ?", (limit,)):
+            d = dict(r)
+            m = re.match(r"(.*) \((.*)\)$", d["text"], re.S)           # stored as "title (Channel)"
+            d["title"], d["channel"] = (m.group(1), m.group(2)) if m else (d["text"], "Other")
+            if d["incident_id"] and d["verification"] != "rejected" and d["review_status"] != "merged":
+                d["state"] = "on_map"
+            elif d["processed"]:
+                d["state"], d["reason"] = "rejected", d["reject_reason"] or "Reason not recorded"
+            else:
+                d["state"] = "waiting"
+            del d["text"]
+            items.append(d)
+        channels = []
+        for n in names + sorted({i["channel"] for i in items} - set(names)):
+            mine = [i for i in items if i["channel"] == n]
+            channels.append({"name": n, "videos": len(mine), "on_map": sum(i["state"] == "on_map" for i in mine),
+                             "rejected": sum(i["state"] == "rejected" for i in mine),
+                             "last": max((i["fetched_at"] for i in mine), default=None)})
+        return {"key_set": bool(os.getenv("YT_API_KEY")), "channels": channels, "items": items}
+    return _with_db(run)
+
 @app.get("/review")
 def review_page():
     return FileResponse(os.path.join(HERE, "review.html"))
