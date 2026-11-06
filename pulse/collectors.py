@@ -136,8 +136,18 @@ def poll_tg_web():
 FEEDS = [
     "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
     "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
-    # add city-section RSS feeds of The Hindu, DT Next, TOI Chennai, News Minute, Hindu Tamil, Dinamani here
+    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
+    # DT Next's own RSS returns no articles, so read it through a site-limited search
+    "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
 ]
+# Publisher feeds that are already Chennai-only (checked 6 Nov 2026). They carry everything the paper prints, so a headline is kept
+# only if it looks mobility-related. Add more city-section feeds here.
+DIRECT_FEEDS = {
+    "https://www.thehindu.com/news/cities/chennai/feeder/default.rss": "The Hindu (Chennai)",
+    "https://www.dinamani.com/api/v1/collections/chennai-edition-chennai-all-editions.rss": "Dinamani (Chennai)",
+}
 
 def article_text(url):
     """Full article body (embedded X/IG/FB posts inside articles come through as text)."""
@@ -152,17 +162,22 @@ def article_text(url):
 
 def poll_rss():
     con, new = db(), 0
-    for f in FEEDS:
-        for e in feedparser.parse(f).entries:
-            if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?",
-                           (e.get("id", e.link),)).fetchone():
+    for f in FEEDS + list(DIRECT_FEEDS):
+        try:
+            entries = feedparser.parse(f, agent=UA["User-Agent"]).entries
+        except Exception as ex:                      # one broken feed must not stop the others
+            logging.warning("news feed failed %s: %s", f[:60], ex); continue
+        for e in entries:
+            sid = e.get("id", e.link)
+            if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?", (sid,)).fetchone():
+                continue
+            text = f"{e.title}. {e.get('summary', '')}"
+            if f in DIRECT_FEEDS and not MOBILITY.search(text):
                 continue
             posted = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat() if e.get("published_parsed") else None
-            text = f"{e.title}. {e.get('summary', '')}"
             if MOBILITY.search(e.title):
                 text += "\n" + article_text(e.link)    # only fetch bodies for relevant headlines
-            new += save(con, "news", e.get("id", e.link), text,
-                        e.get("source", {}).get("title", "news"), posted, e.link)
+            new += save(con, "news", sid, text, DIRECT_FEEDS.get(f) or e.get("source", {}).get("title", "news"), posted, e.link)
     con.commit(); logging.info("news: +%d", new)
 
 # ---------- 3b. Reddit via RSS (works only until Reddit ends RSS on 13 Nov 2026) ----------
