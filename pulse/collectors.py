@@ -93,9 +93,12 @@ def poll_tomtom():
     if not key:
         return
     con, new = db(), 0
-    r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=30, params={
-        "key": key, "bbox": ",".join(map(str, CHENNAI_BBOX)), "fields": TT_FIELDS,
-        "language": "en-GB", "timeValidityFilter": "present"})
+    try:
+        r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=30, params={
+            "key": key, "bbox": ",".join(map(str, CHENNAI_BBOX)), "fields": TT_FIELDS,
+            "language": "en-GB", "timeValidityFilter": "present"})
+    except requests.RequestException as ex:                           # the error text would contain the URL, and the URL the key
+        logging.warning("tomtom request failed: %s", type(ex).__name__); return
     if r.status_code != 200:
         logging.warning("tomtom %s: %s", r.status_code, r.text[:200]); return
     for inc in r.json().get("incidents", []):
@@ -544,6 +547,12 @@ def poll_mastodon():
 # ---------- 7. YouTube comments (free quota: search rarely, read comments often) ----------
 YT = "https://www.googleapis.com/youtube/v3"
 
+
+def _yt_get(path, **params):
+    """One YouTube Data API call. The key goes in a header, never in the URL: requests copies the full URL into its error
+    messages, and from there into the log."""
+    return requests.get(f"{YT}/{path}", timeout=20, headers={"x-goog-api-key": os.getenv("YT_API_KEY", "")}, params=params)
+
 # Chennai / Tamil Nadu news channels (channel ids checked against the API). Their uploads playlist is "UU" + id[2:],
 # which costs 1 quota unit to read instead of 100 for a search. Live streams show up there too.
 NEWS_CHANNELS = {"Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "Polimer News": "UC8Z-VjXBtDJTvq6aqkIskPg",
@@ -563,8 +572,10 @@ def find_yt_news_videos():
     con, vids, new = db(), {}, 0
     since = iso(datetime.now(timezone.utc) - timedelta(days=2))
     for name, cid in NEWS_CHANNELS.items():
-        r = requests.get(f"{YT}/playlistItems", timeout=20, params={
-            "key": key, "part": "snippet", "playlistId": "UU" + cid[2:], "maxResults": 15})
+        try:
+            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=15)
+        except requests.RequestException as ex:
+            logging.warning("youtube %s failed: %s", name, type(ex).__name__); continue
         if r.status_code != 200:
             logging.info("youtube %s: HTTP %s", name, r.status_code)
             continue
@@ -590,10 +601,12 @@ def find_yt_videos():
     if not key:
         return
     con = db()
-    r = requests.get(f"{YT}/search", timeout=20, params={
-        "key": key, "part": "snippet", "type": "video", "order": "date", "maxResults": 5, "regionCode": "IN",
-        "q": "Chennai traffic OR Chennai rain OR Chennai accident",
-        "publishedAfter": iso(datetime.now(timezone.utc) - timedelta(days=1))})
+    try:
+        r = _yt_get("search", part="snippet", type="video", order="date", maxResults=5, regionCode="IN",
+                    q="Chennai traffic OR Chennai rain OR Chennai accident",
+                    publishedAfter=iso(datetime.now(timezone.utc) - timedelta(days=1)))
+    except requests.RequestException as ex:
+        logging.warning("youtube search failed: %s", type(ex).__name__); return
     if r.status_code == 200:
         set_cursor(con, "yt_search", json.dumps({i["id"]["videoId"]: i["snippet"]["title"] for i in r.json().get("items", [])}))
         con.commit()
@@ -606,9 +619,10 @@ def poll_yt_comments():
         return
     con, new, seen = db(), 0, 0
     for v, title in _yt_videos(con).items():
-        r = requests.get(f"{YT}/commentThreads", timeout=20, params={
-            "key": key, "part": "snippet", "videoId": v, "order": "time", "maxResults": 100,
-            "textFormat": "plainText"})
+        try:
+            r = _yt_get("commentThreads", part="snippet", videoId=v, order="time", maxResults=100, textFormat="plainText")
+        except requests.RequestException as ex:                       # a network blip: skip this video, keep the job alive
+            logging.warning("youtube comments for %s failed: %s", v, type(ex).__name__); continue
         if r.status_code != 200:                                      # comments off, or quota
             continue
         for it in r.json().get("items", []):
