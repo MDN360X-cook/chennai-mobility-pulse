@@ -65,7 +65,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1100px] mx-auto w-full">
-      <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
+      <div className="pb-3 border-b border-[#DDE2E8] flex flex-wrap sm:flex-nowrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Official Commitments</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">

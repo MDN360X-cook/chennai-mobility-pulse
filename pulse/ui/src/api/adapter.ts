@@ -117,8 +117,8 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   bluesky: { label: 'Bluesky post', platform: 'Bluesky', type: 'Social Discussion' },
   telegram: { label: 'Telegram post', platform: 'Telegram', type: 'Social Discussion' },
   official: { label: 'Official notice', platform: 'Official advisory', type: 'Government Portal' },
-  citizen: { label: 'Test report typed into the dashboard', platform: 'Test report', type: 'Citizen App' },
-  demo: { label: 'Demo history (synthetic)', platform: 'Demo history', type: 'Citizen App' },
+  citizen: { label: 'Report typed into the dashboard', platform: 'Typed report', type: 'Citizen App' },
+  demo: { label: 'Simulated report', platform: 'Demo history', type: 'Citizen App' },
 };
 
 const SEVERITY: Record<string, SeverityLevel> = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH', critical: 'CRITICAL' };
@@ -179,8 +179,15 @@ export const ago = (iso?: string | null) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
+/** "29 Dec, 4:26 pm", always Chennai time */
+export const clock = (iso: string) =>
+  new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+
+/** Status words as shown on screen */
+export const statusText = (s: string) => (s === 'needs_check' ? 'Needs a check' : s.replace(/_/g, ' '));
+
 const isSimulatedReport = (r: BackendReport) =>
-  r.source === 'citizen' || r.source === 'demo' || /\[SIMULATED|\[DEMO/i.test(r.text || '');
+  r.source === 'demo' || /\[SIMULATED|\[DEMO/i.test(r.text || '');
 
 const isYouTube = (r: BackendReport) => r.source === 'youtube' || /youtube\.com|youtu\.be/.test(r.url || '');
 
@@ -205,7 +212,7 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
     sourceName:
       isYouTube(r) && r.source === 'news'
         ? 'YouTube news-video headline'
-        : r.source === 'official' && isSimulatedReport(r)
+        : r.source === 'demo' && /\[SIMULATED/.test(r.text || '')
           ? 'Agency advisory (simulated)'
           : p.label,
     sourcePlatform: platform,
@@ -282,7 +289,7 @@ export function toIncident(inc: BackendIncident): Incident {
   let lifecycle: LifecycleStatus = 'Active';
   if (inc.review_status === 'resolved' || inc.status === 'resolved') lifecycle = 'Closed';
   else if (inc.escalation) lifecycle = 'Escalated';
-  else if (inc.status === 'potentially_resolved') lifecycle = 'Investigating';
+  else if (inc.status === 'potentially_resolved' || inc.status === 'needs_check') lifecycle = 'Investigating';
 
   const claims: ClaimCheck[] = (inc.claims ?? []).map((c) => ({
     claim: c.claim,

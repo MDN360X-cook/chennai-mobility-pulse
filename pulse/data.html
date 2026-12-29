@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chennai Mobility Pulse - Data</title>
+<link rel="icon" href="data:,"><title>Chennai Mobility Pulse - Data</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet">
 <style>
 h1,h2{font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-weight:800;letter-spacing:normal}
@@ -81,7 +81,7 @@ a{color:#6ab0ff}
 let ALL=[], BY=[], platform='', sortK='posted_at', sortDir=-1;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const label=s=>({tomtom:'TomTom',reddit:'Reddit',telegram:'Telegram',news:'Google News',mastodon:'Mastodon',bluesky:'Bluesky',youtube:'YouTube',official:'Official site',citizen:'Test / citizen'}[s]||s);
+const label=s=>({tomtom:'TomTom',reddit:'Reddit',telegram:'Telegram',news:'Google News',mastodon:'Mastodon',bluesky:'Bluesky',youtube:'YouTube',official:'Official site',citizen:'Typed report',demo:'Simulated'}[s]||s);
 function ago(iso){if(!iso)return'';const m=Math.round((Date.now()-new Date(iso))/60000);
   return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'}
 function fmt(iso){return iso?new Date(iso).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):''}
@@ -109,7 +109,7 @@ function draw(){
     `<span class="sub" style="align-self:center">chip numbers = used in incidents / collected</span>`;
   $('rows').innerHTML=filtered().map(x=>`<tr>
     <td>${fmt(x.posted_at)}<div class="mut">${ago(x.posted_at)}</div></td>
-    <td><span class="pf">${esc(label(x.platform))}</span></td>
+    <td><span class="pf">${esc(label(x.platform)+(x.is_test?' (test)':''))}</span></td>
     <td>${esc(x.category)}</td>
     <td><b>${esc(x.place)}</b><div class="mut">${x.lat!=null?x.lat.toFixed(4)+', '+x.lon.toFixed(4):''}</div></td>
     <td class="sev ${esc(x.severity_band)}">${esc(x.severity_band)} ${x.severity??''}<div class="mut">${x.n_reports} reports · ${x.n_sources} sources</div></td>

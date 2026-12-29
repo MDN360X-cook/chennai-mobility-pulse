@@ -45,7 +45,7 @@ def demo():
         return dict(con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone())
     verdict = lambda i: con.execute("SELECT verification FROM incidents WHERE id=?", (i,)).fetchone()[0]
     two = [("reddit", "a", "Velachery waterlogging", {"summary": "waterlogging", "claims": {"cause": "rain"}}),
-           ("citizen", "b", "Velachery thanni nikkudhu", {"summary": "water standing", "claims": {}})]
+           ("mastodon", "b", "Velachery thanni nikkudhu", {"summary": "water standing", "claims": {}})]
 
     p.SOURCES = []
     p.llm_json = lambda c, pr: None
@@ -104,6 +104,8 @@ def demo():
                         (i, src, f"c{i}-{k}", "t", au, mins(ago), "original", _j.dumps({"status": st})))
         return i
     status = lambda reps: p.incident_status(con, inc_with(reps))[0]
+    assert status([("reddit", "a", 90, "ongoing")]) == "ongoing"                 # silence proves nothing while no fetch has run since
+    con.execute("INSERT OR REPLACE INTO cursors VALUES('last_ok', ?)", (mins(0),))
     assert status([("reddit", "a", 10, "ongoing")]) == "ongoing"
     assert status([("reddit", "a", 90, "ongoing")]) == "potentially_resolved"                      # went quiet
     assert status([("reddit", "a", 40, "ongoing"), ("reddit", "b", 5, "resolved")]) == "potentially_resolved"   # one 'cleared'

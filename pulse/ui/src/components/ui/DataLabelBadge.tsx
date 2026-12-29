@@ -7,8 +7,8 @@ interface DataLabelBadgeProps {
 }
 
 export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 'sm' }) => {
-  // The REAL and SIMULATED badges are not drawn: the data is kept, only the tag is hidden. Unverified claims still show a badge.
-  if (label === 'REAL DATA' || label === 'SIMULATED DATA') return null;
+  // Real data needs no badge. Simulated data always carries one.
+  if (label === 'REAL DATA') return null;
   const getStyle = () => {
     switch (label) {
       case 'UNVERIFIED CLAIM':
@@ -25,7 +25,7 @@ export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 's
       className={`inline-flex items-center font-medium tracking-normal border rounded-sm shrink-0 select-none ${sizeClasses} ${getStyle()}`}
       title={`Data Provenance: ${label}`}
     >
-      {label}
+      {label === 'SIMULATED DATA' ? 'Simulated' : label}
     </span>
   );
 };

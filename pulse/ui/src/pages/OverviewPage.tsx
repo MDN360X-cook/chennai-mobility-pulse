@@ -74,7 +74,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
-          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours.</p>
+          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours, and closures still in force.</p>
         </div>
         <button onClick={() => window.print()} className="no-print px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
           Print summary
@@ -126,7 +126,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* 3. Main Section: Chennai Map (~65%) + Needs Attention (~35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* Left Column: Chennai Map (~65%) */}
-        <div className="lg:col-span-8 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm p-3.5 lg:p-4 flex flex-col justify-between">
+        <div className="lg:col-span-8 min-w-0 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm p-3.5 lg:p-4 flex flex-col">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
@@ -134,9 +134,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <span className="text-xs text-[#5A6472]">city boundary from OpenStreetMap</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Category Filter Pills */}
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {[
                     { id: 'ALL', label: 'All' },
                     { id: 'Traffic Congestion', label: 'Traffic' },
@@ -169,7 +169,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           {/* Leaflet Map Box with GCC Boundary Mask - Prominent & Large */}
-          <div className="h-[430px] lg:h-[460px] w-full rounded-sm overflow-hidden border border-[#DDE2E8]">
+          <div className="relative flex-1 min-h-[430px] lg:min-h-[460px] w-full rounded-sm overflow-hidden border border-[#DDE2E8]">
+            <div className="absolute inset-0">
             <ChennaiLeafletMap
               incidents={mapIncidents}
               hotspots={hotspots}
@@ -179,6 +180,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               height="100%"
               compactLegend
             />
+            </div>
           </div>
 
           <div className="mt-2 flex items-center justify-between text-xs text-[#5A6472]">

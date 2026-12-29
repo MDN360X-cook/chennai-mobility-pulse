@@ -7,9 +7,9 @@ Starts three things in one process:
   - pipeline worker (extract -> fuse -> verify)
   - API + live map with Server-Sent Events
 """
-import os, re, json, time, asyncio, hashlib, threading, logging, sqlite3
+import os, re, json, time, asyncio, hashlib, hmac, collections, threading, logging, sqlite3
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import mimetypes
@@ -33,9 +33,11 @@ async def read_only_demo(request, call_next):
         return JSONResponse({"detail": "This is a read-only demo snapshot. Run the project locally to add or change anything."}, status_code=403)
     return await call_next(request)
 
+ALLOW_SIMULATED = os.getenv("ALLOW_SIMULATED") == "1"      # demo only: lets the report form send a made-up agency advisory
+
 @app.get("/api/mode")
 def api_mode():
-    return {"demo": pipeline.DEMO, "snapshot_at": demo_ctx.SNAPSHOT_AT}
+    return {"demo": pipeline.DEMO, "snapshot_at": demo_ctx.SNAPSHOT_AT, "allow_simulated": ALLOW_SIMULATED}
 
 @app.on_event("startup")
 def startup():
@@ -56,7 +58,10 @@ def incident_rows(con, since_updated=None, ids=None):
         q, args = "SELECT * FROM incidents WHERE id IN (%s)" % ",".join("?" * len(ids)), list(ids)
     else:
         active_since = (datetime.now(timezone.utc) - timedelta(hours=pipeline.ACTIVE_HOURS)).isoformat()
-        q, args = "SELECT * FROM incidents WHERE (last_seen > ? OR pinned=1)", [active_since]      # a pinned incident never ages off the map
+        # a pinned incident, or a closure nobody has reported reopened, never ages off the map. Incidents made only of test reports are left out
+        q, args = ("SELECT * FROM incidents WHERE (" + pipeline.OPEN_SQL + " OR pinned=1) AND (NOT EXISTS (SELECT 1 FROM incident_reports t "
+                   "WHERE t.incident_id=incidents.id AND t.is_test=1) OR EXISTS (SELECT 1 FROM incident_reports t WHERE t.incident_id=incidents.id "
+                   "AND COALESCE(t.is_test, 0)=0))"), [active_since]
         if since_updated:
             q += " AND updated_at > ?"; args.append(since_updated)
     out = []
@@ -65,7 +70,7 @@ def incident_rows(con, since_updated=None, ids=None):
         d["evidence"] = json.loads(d["evidence"] or "[]")
         d["flags"] = json.loads(d["flags"] or "{}")
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
-            "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity FROM incident_reports WHERE incident_id=? "
+            "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
             "ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
                                          (inc["id"],)).fetchone()
@@ -119,7 +124,7 @@ def api_reports(limit: int = 1000):
     con = pipeline.db()
     try:
         rows = [dict(r) for r in con.execute(
-            "SELECT " + PLATFORM_R + " AS platform, r.posted_at, r.text, r.url, r.image_url, r.analysis, r.relation, r.similarity, "
+            "SELECT " + PLATFORM_R + " AS platform, r.posted_at, r.text, r.url, r.image_url, r.analysis, r.relation, r.similarity, r.is_test, "
             "i.id AS incident_id, i.category, i.place, i.lat, i.lon, i.severity, i.severity_band, "
             "i.verification, i.verify_reason, i.authority, i.n_reports, i.n_sources, i.status, i.direction, i.cause, i.language "
             "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id "
@@ -157,8 +162,8 @@ SOURCE_INFO = {
     "bluesky": ("Bluesky", "Social Discussion", "AT Protocol search", 10),
     "railway": ("Indian Railways (via RailRadar)", "Rail Data Feed", "RailRadar API: cancelled, diverted, rescheduled and badly delayed trains (needs a key)", 480),
     "official": ("Official advisories", "Government Portal", "Notice pages of CMRL, MTC and Southern Railway (Chennai Division)", 30),
-    "citizen": ("Test reports", "Citizen App", "Typed into the dashboard's report box", 0),
-    "demo": ("Demo history", "Citizen App", "Synthetic history for the demo (clearly marked)", 0),
+    "citizen": ("Typed reports", "Citizen App", "Typed into the dashboard's report box. They never confirm each other", 0),
+    "demo": ("Simulated reports", "Citizen App", "Made-up reports and history for a demo (clearly marked)", 0),
 }
 
 
@@ -195,7 +200,7 @@ def api_sources():
             out.append({"id": key, "name": name, "kind": kind, "how": how, "every_min": every, "status": status,
                         "collected": r["collected"] if r else 0, "last24h": r["last24h"] or 0 if r else 0,
                         "in_incidents": used.get(key, 0), "last_new": last,
-                        "simulated": key in ("citizen", "demo")})
+                        "simulated": key == "demo"})
         tot = c.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
         return {"sources": out, "posts_total": tot["n"], "posts_pending": tot["pending"] or 0}
     return _with_db(run)
@@ -546,9 +551,9 @@ def _pin_card(inc):
                 kind, name = "News", outlet or "news"
             else:
                 kind, name = {"reddit": ("Reddit", "public post"), "mastodon": ("Mastodon", "public post"),
-                              "citizen": ("Demonstration report", "typed into the dashboard")}.get(r["source"], (r["source"], "report"))
+                              "citizen": ("Typed report", "typed into the dashboard"), "demo": ("Simulated report", "made up for a demo")}.get(r["source"], (r["source"], "report"))
             reports.append({"kind": kind, "name": name, "title": title[:200], "time": r["posted_at"], "relation": r["relation"],
-                            "demo": r["source"] == "citizen" or (r["text"] or "").startswith("[SIMULATED"),
+                            "demo": r["source"] == "demo" or (r["text"] or "").startswith("[SIMULATED"),
                             "url": r["url"] if (r["url"] or "").startswith("http") else None})
             if (kind, name, title[:40]) in seen:
                 continue
@@ -635,7 +640,9 @@ def incidents():
     try:
         rows = incident_rows(con)
         stats = con.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
-        return {"incidents": rows, "posts_total": stats["n"], "posts_pending": stats["pending"] or 0}
+        done = pipeline.last_success(con)
+        return {"incidents": rows, "posts_total": stats["n"], "posts_pending": stats["pending"] or 0,
+                "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None}
     finally:
         con.close()
 
@@ -661,14 +668,46 @@ async def events():
 
 class Report(BaseModel):
     text: str
-    source: str = "citizen"
+    simulated: bool = False                             # a "source" sent by the caller is ignored: nobody can post as an agency
+
+REPORT_MAX, REPORT_LIMIT, REPORT_WINDOW = 1000, 5, 600
+_salt, _recent, _recent_lock = os.urandom(32), collections.defaultdict(collections.deque), threading.Lock()
+
+def _sender(request):
+    """A code for the sender that cannot be turned back into an address: the key exists only in memory and changes at every start."""
+    return hmac.new(_salt, (request.client.host if request.client else "").encode(), hashlib.sha256).hexdigest()[:16]
+
+def _allow_report(who, now=None):
+    now = now or time.time()
+    with _recent_lock:
+        for k in [k for k, q in _recent.items() if not q or now - q[-1] > REPORT_WINDOW]:
+            del _recent[k]
+        q = _recent[who]
+        while q and now - q[0] > REPORT_WINDOW:
+            q.popleft()
+        if len(q) >= REPORT_LIMIT:
+            return False
+        q.append(now)
+        return True
 
 @app.post("/report")
-def report(r: Report):
-    """Manual / citizen report - goes through exactly the same pipeline."""
+def report(r: Report, request: Request):
+    """A typed report. It goes through the same pipeline as every other post, always as a citizen's word."""
+    text = r.text.strip()
+    if not text:
+        raise HTTPException(400, "Write what happened first.")
+    if len(text) > REPORT_MAX:
+        raise HTTPException(400, f"Keep the report under {REPORT_MAX} characters.")
+    if r.simulated and not ALLOW_SIMULATED:
+        raise HTTPException(403, "Simulated agency reports are switched off.")
+    who = _sender(request)
+    if not _allow_report(who):
+        raise HTTPException(429, "You have sent 5 reports in 10 minutes. Please wait a little.")
+    if r.simulated:
+        text = "[SIMULATED agency advisory] " + text
     con = pipeline.db()
-    sid = hashlib.sha256(f"{r.text}{time.time()}".encode()).hexdigest()[:16]
+    sid = hashlib.sha256(f"{text}{time.time_ns()}{who}".encode()).hexdigest()[:16]
     con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at) "
-                "VALUES(?,?,?,?,?,?,?)", (r.source, sid, r.text, sid, pipeline.now_iso(), "", pipeline.now_iso()))
+                "VALUES(?,?,?,?,?,?,?)", ("demo" if r.simulated else "citizen", sid, text, who, pipeline.now_iso(), "", pipeline.now_iso()))
     con.commit(); con.close()
     return {"queued": sid}

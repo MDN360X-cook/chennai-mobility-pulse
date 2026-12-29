@@ -101,12 +101,9 @@ def _merge(con, src, dst_id):
         flags[k] = flags.get(k) or bool(v)
     con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, "
                 "direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), verification='pending', verified_n=NULL, "
-                "n_reports=(SELECT count(*) FROM incident_reports WHERE incident_id=?), "
-                "n_sources=(SELECT count(DISTINCT author_hash) FROM incident_reports WHERE incident_id=?), "
-                "n_independent=(SELECT count(*) FROM incident_reports WHERE incident_id=? AND relation='original'), "
                 "updated_at=? WHERE id=?",
-                (src["first_seen"], src["last_seen"], json.dumps(flags), src["direction"], src["cause"],
-                 dst_id, dst_id, dst_id, p.now_iso(), dst_id))
+                (src["first_seen"], src["last_seen"], json.dumps(flags), src["direction"], src["cause"], p.now_iso(), dst_id))
+    p.recount(con, dst_id)
     for i in (src["id"], dst_id):
         con.execute("DELETE FROM claim_checks WHERE incident_id=?", (i,))
     p.refresh_status(con, dst_id)
@@ -124,6 +121,8 @@ def why(d):
         out.append("High severity but not verified")
     if "disagree" in (d.get("status_note") or ""):
         out.append("Reports disagree about the status")
+    if d.get("status") == "needs_check":
+        out.append("Closure with no report for a week: is it still closed?")
     if d.get("escalation"):
         out.append("Escalated: " + d["escalation"])
     if d.get("recirculated"):
@@ -135,7 +134,7 @@ def queue_ids(con, hours=24):
     """Incidents a person should look at: reported by people, recent, and not yet decided."""
     since = p._since(hours=hours)
     return [r["id"] for r in con.execute(
-        "SELECT id FROM incidents WHERE last_seen > ? AND COALESCE(review_status, 'pending') = 'pending' "
+        "SELECT id FROM incidents WHERE " + p.OPEN_SQL + " AND COALESCE(review_status, 'pending') = 'pending' "
         "AND verification != 'rejected' " + p.PEOPLE, (since,))]
 
 

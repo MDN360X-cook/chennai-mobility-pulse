@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chennai Mobility Pulse</title>
+<link rel="icon" href="data:,"><title>Chennai Mobility Pulse</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
@@ -65,7 +65,7 @@ body{letter-spacing:-.018em}label,label ~ a{letter-spacing:-.04em}
          style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer">
     <input type="checkbox" id="onlyYT" style="flex:none;width:auto"> YouTube-sourced only <b id="nYT" style="margin-left:auto">0</b></label>
   <div id="feed"><div class="empty">Waiting for incidents…</div></div>
-  <form id="f"><input id="t" placeholder='Test a report, e.g. "Guindy la semma traffic, accident near Kathipara"'><label title="Demo only: sends the text as an agency advisory, tagged [SIMULATED]. Real agency feeds need authorised access." style="display:flex;align-items:center;gap:4px;font-size:10.5px;letter-spacing:-.06em;color:var(--muted);white-space:nowrap"><input type="checkbox" id="sim" style="flex:none;width:auto"> agency (simulated)</label><button>Send</button></form>
+  <form id="f"><input id="t" placeholder='Test a report, e.g. "Guindy la semma traffic, accident near Kathipara"'><label id="simBox" title="Demo only: stored and shown as simulated. It never confirms anything." style="display:none;align-items:center;gap:4px;font-size:10.5px;letter-spacing:-.06em;color:var(--muted);white-space:nowrap"><input type="checkbox" id="sim" style="flex:none;width:auto"> agency (simulated)</label><button>Send</button></form>
 </aside>
 <div style="position:relative">
   <div id="map"></div>
@@ -187,11 +187,13 @@ document.getElementById('onlyYT').onchange = e => {
   onlyYT = e.target.checked;
   incidents.forEach(applyVisibility); render();
 };
+fetch('/api/mode').then(r => r.json()).then(m => { if (m.allow_simulated) document.getElementById('simBox').style.display = 'flex'; }).catch(() => {});
 document.getElementById('f').onsubmit = async e => {
   e.preventDefault(); const t = document.getElementById('t');
   if (!t.value.trim()) return;
-  await fetch('/report', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(document.getElementById('sim').checked
-      ? {text: '[SIMULATED agency advisory] ' + t.value, source: 'official'} : {text: t.value})});
+  const r = await fetch('/report', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({text: t.value, simulated: document.getElementById('sim').checked})});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); alert(typeof j.detail === 'string' ? j.detail : 'Could not send the report.'); return; }
   t.value = '';
 };
 setInterval(() => { incidents.forEach(i => { const m = markers.get(i.id); if (m && i.status !== 'resolved') m.setStyle({fillOpacity: fadeOpacity(i)}); }); render(); }, 60000);   // "x min ago" + fading

@@ -33,3 +33,12 @@ assert not p.reverify_due(con, now - 3600, done + 300) and p.reverify_due(con, d
 con.execute("UPDATE raw_posts SET reject_reason='x', posted_at=? WHERE source_id='o'", (ago(5),)); con.commit()
 assert c.requeue(con, ago(24)) == 1                                  # only the post that never became an incident
 print("daily ok")
+
+# a fetch in which no source answers (no internet) does not count as done, so the dashboard keeps showing the real last one
+before = p.last_success(con)
+def no_net(): raise c.requests.ConnectionError("offline")
+def quiet(): pass
+c.JOBS = [(no_net, 1), (quiet, 1)]; c.fetch_all()
+assert p.last_success(con) == before and c.run_job(no_net) == "failed" and c.run_job(quiet) == "skipped"
+c.live_job(lambda: add("live", "x", 1))(); assert p.last_success(con) > before          # live mode: any poll that got an answer counts
+print("daily success ok")

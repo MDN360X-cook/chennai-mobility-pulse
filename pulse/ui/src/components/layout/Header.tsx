@@ -3,13 +3,13 @@ import { Bell, RefreshCw, ChevronDown } from 'lucide-react';
 import { NavigationPage } from './Sidebar';
 import { Incident } from '../../types/mobility';
 import { Connection, getReviewer, setReviewer, useLive } from '../../api/LiveData';
-import { ago } from '../../api/adapter';
+import { ago, clock } from '../../api/adapter';
 
 interface HeaderProps {
   currentPage: NavigationPage;
   incidents: Incident[];
   connection: Connection;
-  lastUpdate: Date | null;
+  lastFetch: string | null;
   showFeed: boolean;
   onToggleFeed: () => void;
   onlyYouTube: boolean;
@@ -36,7 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentPage,
   incidents,
   connection,
-  lastUpdate,
+  lastFetch,
   showFeed,
   onToggleFeed,
   onlyYouTube,
@@ -62,9 +62,9 @@ export const Header: React.FC<HeaderProps> = ({
     .slice(0, 5);
 
   const mapTitle = MAP_TITLES[currentPage];
-  const { snapshotAt } = useLive();
+  const { snapshotAt, loaded } = useLive();
   const status =
-    connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : connection === 'snapshot' ? 'Demo snapshot, read-only' : 'Reconnecting';
+    connection === 'live' ? 'Connected' : connection === 'connecting' ? 'Connecting' : connection === 'snapshot' ? 'Demo snapshot, read-only' : 'Reconnecting';
   const snapshotWhen = snapshotAt ? new Date(snapshotAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 
   const toggle = (on: boolean) =>
@@ -73,8 +73,8 @@ export const Header: React.FC<HeaderProps> = ({
     }`;
 
   return (
-    <header className="h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-5 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
-      <div className="flex items-baseline gap-4 min-w-0 text-xs text-[#5A6472]">
+    <header className="min-h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-3 sm:px-5 py-1.5 lg:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 shrink-0 z-20 select-none">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 min-w-0 text-xs text-[#5A6472]">
         {mapTitle && (
           <span className="text-base font-semibold text-[#14181F]" style={{ fontFamily: 'var(--font-display)' }}>
             {mapTitle}
@@ -83,11 +83,16 @@ export const Header: React.FC<HeaderProps> = ({
         <span>Greater Chennai</span>
         <span className={`font-medium ${CONNECTION_STYLE[connection]}`}>
           {status}
-          {connection === 'snapshot' ? (snapshotWhen ? `, taken ${snapshotWhen}` : '') : lastUpdate ? `, updated ${ago(lastUpdate.toISOString())}` : ''}
+          {connection === 'snapshot' && snapshotWhen ? `, taken ${snapshotWhen}` : ''}
         </span>
+        {connection !== 'snapshot' && loaded && (
+          <span title="When a source last answered. The connection state beside it only says whether this page can reach the server.">
+            {lastFetch ? `Last fetched ${clock(lastFetch)}` : 'Not fetched yet'}
+          </span>
+        )}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={onToggleFeed}
           aria-pressed={showFeed}
@@ -127,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg py-2 z-50 text-xs">
+            <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg py-2 z-50 text-xs">
               <div className="px-3 py-2 border-b border-[#DDE2E8] font-semibold text-[#14181F]">High or critical, reported by people</div>
               <div className="divide-y divide-[#DDE2E8] max-h-72 overflow-y-auto">
                 {alerts.length === 0 && <p className="p-3 text-[#5A6472]">Nothing high-priority right now.</p>}

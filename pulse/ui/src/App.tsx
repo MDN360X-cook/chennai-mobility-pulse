@@ -113,7 +113,7 @@ function Dashboard() {
   // a link to an incident that is no longer active: say so instead of showing nothing
   useEffect(() => {
     if (route.incident && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
-      toast(`Incident #${route.incident} is not active any more (incidents leave the map 24 hours after the last report).`, 'error');
+      toast(`Incident #${route.incident} is not active any more (incidents leave the map 24 hours after the last report, closures when they reopen).`, 'error');
       go(under.current ?? 'incidents');
     }
   }, [route.incident, live.loaded, live.incidents, toast]);
@@ -147,7 +147,7 @@ function Dashboard() {
           currentPage={currentPage}
           incidents={live.incidents}
           connection={live.connection}
-          lastUpdate={live.lastUpdate}
+          lastFetch={live.lastFetch}
           showFeed={showFeed}
           onToggleFeed={() => setShowFeed((v) => !v)}
           onlyYouTube={onlyYouTube}

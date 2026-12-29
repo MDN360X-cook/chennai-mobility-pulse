@@ -23,7 +23,7 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
-import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, fmtTime, sourceName } from '../../api/adapter';
+import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, fmtTime, sourceName, statusText } from '../../api/adapter';
 
 
 /** Keeps an incident on the map permanently, with an always-visible label, for the jury and reviewers. */
@@ -359,7 +359,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
                 <span className="text-xs text-[#5A6472] block">Current status</span>
-                <strong className="text-[#14181F] capitalize">{incident.statusLabel.replace('_', ' ')}</strong>
+                <strong className="text-[#14181F] first-letter:uppercase inline-block">{statusText(incident.statusLabel)}</strong>
                 {incident.freshness && <span className="text-xs text-[#5A6472] block">{incident.freshness.label}, last report {ago(incident.lastSeenAt)}</span>}
               </div>
               <div className="p-3.5 border border-[#DDE2E8] rounded-sm">

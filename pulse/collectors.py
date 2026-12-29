@@ -66,7 +66,44 @@ def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, ima
                       " VALUES(?,?,?,?,?,?,?,?,?,?)",
                       (source, str(sid), text, author_hash, posted_at, url,
                        datetime.now(timezone.utc).isoformat(), lat, lon, image))
+    if hasattr(_tally, "ok"): _tally.ok += 1
     return cur.rowcount
+
+# Collectors swallow their own errors so that one site cannot stop the rest. Counting the answers per job tells us which sources really
+# worked: a laptop without internet must not look like a successful fetch.
+_tally = threading.local()
+_request = requests.Session.request
+def _counted(self, *a, **k):
+    try:
+        r = _request(self, *a, **k)
+    except Exception:
+        if hasattr(_tally, "ok"): _tally.failed += 1
+        raise
+    if hasattr(_tally, "ok"):
+        if r.ok: _tally.ok += 1
+        else: _tally.failed += 1
+    return r
+requests.Session.request = _counted
+
+def run_job(fn):
+    """Run one collector. -> 'ok', 'partly' (some requests failed), 'failed' or 'skipped' (nothing to ask, for example no key)."""
+    _tally.ok = _tally.failed = 0
+    try:
+        fn()
+    except Exception as ex:
+        logging.warning("%s failed: %s", fn.__name__, type(ex).__name__)
+        _tally.failed += 1
+    ok, bad = _tally.ok, _tally.failed
+    del _tally.ok, _tally.failed
+    return "partly" if ok and bad else "ok" if ok else "failed" if bad else "skipped"
+
+def live_job(fn):
+    """Live mode: a poll that got an answer moves the 'last fetched' time shown in the dashboard."""
+    def job():
+        if run_job(fn) in ("ok", "partly"):
+            con = db(); set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
+    job.__name__ = fn.__name__
+    return job
 
 def iso(dt):
     return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -836,15 +873,16 @@ def fetch_all(catch_up=False):
         logging.info("fetch already running"); return
     try:
         logging.info("daily fetch: started")
-        for fn, _ in JOBS:
-            try:
-                fn()
-            except Exception as ex:
-                logging.warning("%s failed: %s", fn.__name__, type(ex).__name__)
+        con = db(); set_cursor(con, "fetch_started", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
+        result = {fn.__name__: run_job(fn) for fn, _ in JOBS}
+        logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
         if catch_up:
             logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
-        set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+        if any(v in ("ok", "partly") for v in result.values()):
+            set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+        else:
+            logging.warning("daily fetch: no source answered, so it does not count as done")
         con.commit(); con.close()
         logging.info("daily fetch: finished, next one at %02d:00", FETCH_HOUR)
     finally:
@@ -873,7 +911,7 @@ def _add_jobs(s):
         # ponytail: Reddit RSS allows ~1 request per several seconds per IP, so stagger its jobs
         delay = {poll_yt_comments: 1, poll_arctic: 2}.get(fn, 0)
         start = now + timedelta(minutes=delay)
-        s.add_job(fn, "interval", minutes=minutes, next_run_time=start, max_instances=1)
+        s.add_job(live_job(fn), "interval", minutes=minutes, next_run_time=start, max_instances=1)
 
 def start_background():
     """Used by app.py so one command runs collectors + pipeline + map."""

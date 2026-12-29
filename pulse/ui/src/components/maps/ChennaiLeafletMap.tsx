@@ -166,6 +166,15 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   }, []);
 
   // Update Markers & Hotspots
+  // Leaflet does not notice when its box changes size (sidebar folding, columns stacking): tell it, or part of the map stays grey
+  useEffect(() => {
+    const box = mapContainerRef.current;
+    if (!box) return;
+    const ro = new ResizeObserver(() => mapInstanceRef.current?.invalidateSize());
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;

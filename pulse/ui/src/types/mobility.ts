@@ -38,7 +38,7 @@ export type SourcePlatform =
   | 'Bluesky'
   | 'Telegram'
   | 'Official advisory'
-  | 'Test report'
+  | 'Typed report'
   | 'Demo history';
 
 export interface EvidenceRecord {

@@ -20,7 +20,7 @@ load_dotenv()
 log = logging.getLogger("pipeline")
 HERE = os.path.dirname(os.path.abspath(__file__))
 import sys
-import demo_ctx
+import demo_ctx, dates
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
 if DEMO:
@@ -48,6 +48,7 @@ ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident 
 HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
 FEEDS = ("tomtom", "railway")                            # sensor and data feeds: nobody "reported" these
+TYPED = ("citizen", "demo")                               # typed into our own form: anyone can write one, so it never confirms anything
 LONG_LASTING = {"road_blocked", "train_disruption", "metro_disruption", "road_damage"}   # reports hours apart are the same problem
 MOBILITY_RE = re.compile(
     r"traffic|accident|crash|collision|jam|block|waterlog|flood|thanni|water|bus|metro|train|"
@@ -94,6 +95,7 @@ def db():
         incident_id INTEGER, source TEXT, source_id TEXT, text TEXT, url TEXT,
         author_hash TEXT, posted_at TEXT, image_url TEXT, PRIMARY KEY(source, source_id));
     CREATE TABLE IF NOT EXISTS llm_cache(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS geo_cache(q TEXT PRIMARY KEY, lat REAL, lon REAL);
     CREATE TABLE IF NOT EXISTS claim_checks(
         incident_id INTEGER, claim TEXT, claimed TEXT, status TEXT, confidence REAL,
@@ -125,6 +127,8 @@ def db():
                      ("incidents", "escalation TEXT"), ("incidents", "escalated_at TEXT"),
                      ("incidents", "recirculated INTEGER DEFAULT 0"),
                      ("incidents", "pinned INTEGER DEFAULT 0"),
+                     ("incidents", "stays INTEGER DEFAULT 0"),            # a closure or road works: open until someone says it reopened
+                     ("raw_posts", "is_test INTEGER DEFAULT 0"), ("incident_reports", "is_test INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
         except sqlite3.OperationalError: pass
@@ -404,14 +408,14 @@ def normalize(ext, text):
     return ext
 
 RULES = [("accident", r"accident|crash|collision|விபத்து|accident aayiduchu|hit by"),
-         ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்"),
+         ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|சூழ்)|தேங்கி.{0,12}நீர்"),
          ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)|\b(flyover|bridge|subway|underpass|road)\b.{0,40}\b(closed|shut)\b"),
          ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
          ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|(suburban|\bm?emus?\b|mrts).*(cancel|delay|divert|line block)|ரயில்.*தாமதம்"),
          ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
          ("bus_delay", r"bus.*(varala|not (come|arriv)|late|delay|waiting)|no bus"),
          ("overcrowding", r"overcrowd|crowded|packed|romba crowd"),
-         ("road_damage", r"pothole|damaged road|road damage|craters?"),
+         ("road_damage", r"pothole|damaged road|road damage|craters?|worst road|குண்டும் குழியும்|(சாலை|ரோடு).{0,20}(பள்ளம்|பள்ளங்|குழி)"),
          ("pedestrian", r"footpath|pavement|crossing|streetlight|wheelchair"),
          ("congestion", r"traffic|jam|congest|slow.moving|bumper|semma traffic|போக்குவரத்து")]
 
@@ -542,7 +546,7 @@ class LocalCorpus(EvidenceSource):
         hits = []
         for r in con.execute("SELECT source, text, url, posted_at, lat, lon FROM raw_posts "
                              "WHERE posted_at BETWEEN ? AND ? ORDER BY posted_at DESC LIMIT 5000", (lo.isoformat(), hi.isoformat())):
-            if r["source"] in own or r["source"] == "tomtom" and tomtom_cat(r["text"]) != inc["category"]:
+            if r["source"] in own or r["source"] in TYPED or r["source"] == "tomtom" and tomtom_cat(r["text"]) != inc["category"]:
                 continue                                # a jam nearby says nothing about, for example, a flooded road
             near = (r["lat"] is not None and
                     haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
@@ -700,12 +704,12 @@ def incident_claims(con, inc):
     out = {c: [] for c in CLAIMS}
     first = None
     for row in con.execute("SELECT source, author_hash, text, analysis, posted_at FROM incident_reports "
-                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
+                           "WHERE incident_id=? AND source != 'demo' AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
         if row["source"] == "tomtom" and tomtom_cat(row["text"]) != inc["category"]:
             continue                                    # a jam that joined an accident does not assert the accident
         a = json.loads(row["analysis"] or "{}")
         cl = a.get("claims") or {}
-        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6]}
+        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"]}
         first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
         out["location"].append({**who, "text": cl.get("location") or inc["place"]})
@@ -736,7 +740,13 @@ def check_claims(con, inc, claims, reports, evidence):
     r_lab = {f"R{i + 1}": x for i, x in enumerate(reports)}
     e_lab = {f"E{i + 1}": x for i, x in enumerate(evidence)}
     who = lambda x: (x["source"], (x["author_hash"] or "")[:6])
-    asserters = {c: {(a["source"], a["author"]) for a in v} for c, v in claims.items()}
+    # Typed reports are left out: anyone can send several, so they never confirm each other or anything else.
+    asserters = {c: {(a["source"], a["author"]) for a in v if a["source"] not in TYPED} for c, v in claims.items()}
+    # The other way round is fine: news published after someone typed the report confirms it. News from before it may be what they copied.
+    def typed_first(c):
+        typed = [a["at"] for a in claims[c] if a["source"] == "citizen" and a.get("at")]
+        rest = [a["at"] for a in claims[c] if a["source"] not in TYPED and a.get("at")]
+        return bool(typed and rest) and parse_time(min(typed, key=parse_time)) < parse_time(min(rest, key=parse_time))
     at = lambda x: ", " + ist(x["time"]) if x.get("time") else ""
     # a sensor record of another kind of problem, or rainfall, can never stand behind the issue or its place, whatever the AI says
     fits = lambda c, x: c not in ("issue", "location") or not (
@@ -758,7 +768,8 @@ def check_claims(con, inc, claims, reports, evidence):
                 continue
             ok = lambda labels: [l for l in (labels or []) if l in r_lab or l in e_lab]
             sup, opp = ok(v.get("supporting")), ok(v.get("contradicting"))
-            if len(asserters[c]) == 1:             # a post never supports its own claim
+            sup = [l for l in sup if (r_lab.get(l) or e_lab.get(l))["source"] not in TYPED]
+            if len(asserters[c]) == 1 and not typed_first(c):      # a post never supports its own claim
                 sup = [l for l in sup if not (l in r_lab and who(r_lab[l]) in asserters[c])]
             sup = [l for l in sup if fits(c, e_lab.get(l) or r_lab.get(l))]
             status = v["status"]
@@ -788,7 +799,10 @@ def check_claims(con, inc, claims, reports, evidence):
         if near and inc["category"] in TOMTOM_ISSUES:
             res[c] = _claim("supported", 0.8, f"TomTom recorded the same kind of problem {near[0][1]['distance_m']} m away{at(near[0][1])}", [l for l, _ in near])
         elif n >= 2 and res[c]["status"] != "supported":
-            res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree", list(r_lab))
+            res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree",
+                            [l for l, x in r_lab.items() if x["source"] not in TYPED])
+        elif n == 1 and typed_first(c) and res[c]["status"] != "supported":
+            res[c] = _claim("supported", 0.5, "Another source reported it after the typed report", [l for l, x in r_lab.items() if x["source"] not in TYPED])
 
     # the time: the closest item by someone else that supports the issue, compared with the moment of the first report
     if "time" in res and res["time"]["status"] == "unverified" and "issue" in res:
@@ -837,6 +851,12 @@ def overall_status(claims):
 def verify(con, inc):
     if inc.get("review_status") in ("rejected", "merged"):
         return                                      # a human already decided; automation must not undo it
+    if not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'demo' AND COALESCE(is_test, 0)=0", (inc["id"],)).fetchone():
+        con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc["id"],))       # simulated or test only: never checked, never confirmed
+        con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.3, verify_reason='Simulated or test report: not checked against other sources.', "
+                    "evidence='[]', completeness=0, verified_at=?, verified_n=?, updated_at=? WHERE id=?", (now_iso(), inc.get("n_reports"), now_iso(), inc["id"]))
+        rescore(con, inc["id"]); log_evidence(con, inc["id"])
+        return
     evidence = []
     for src in SOURCES:
         try:
@@ -845,6 +865,7 @@ def verify(con, inc):
             log.warning("source %s failed: %s", src.name, e)
     evidence = [e for e in evidence if "time" not in e or in_window(inc, e)]      # only what was published, or happening, at that time
     reports = [dict(r) for r in con.execute("SELECT source, author_hash, text, url, posted_at AS time FROM incident_reports WHERE incident_id=? "
+                                            "AND source != 'demo' AND COALESCE(is_test, 0)=0 "
                                             "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
     # a copy of the incident's own posts is not outside evidence
     evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
@@ -905,31 +926,52 @@ def freshness(last_seen, now=None):
     return {"label": "fresh" if mins < ACTIVE_HOURS * 10 else "ageing" if mins < ACTIVE_HOURS * 40 else "stale",
             "score": round(max(0.0, 1 - mins / (ACTIVE_HOURS * 60)), 2), "age_min": max(0, int(mins))}
 
+CHECK_DAYS = 7                     # a closure nobody has mentioned for this long needs a person to look, it is not resolved
+CLOSURE_RE = re.compile(r"\bclos(ed?|ure|ing)\b|\bshut|diver(t|sion)|road ?works?|metro (rail )?(construction )?works?|construction work|moodi|adaich|"
+                        r"மூட|மாற்று ?(வழி|பாதை)|போக்குவரத்து மாற்ற", re.I)
+OPEN_SQL = "(last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check'))"     # recent, or a closure still in force
+
+def is_closure(con, inc_id):
+    """Closures, diversions and road works last until someone says they ended. A jam or a stalled lorry does not."""
+    cat = con.execute("SELECT category FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    return bool(cat) and cat[0] == "road_blocked" and any(CLOSURE_RE.search(r[0] or "") for r in con.execute(
+        "SELECT text FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)))
+
 def incident_status(con, inc_id, now=None):
-    """-> (status, note): ongoing | potentially_resolved | resolved | unknown, from what the reports say, in time order.
+    """-> (status, note): ongoing | potentially_resolved | resolved | needs_check | unknown, from what the reports say, in time order.
     One 'cleared' post is only 'potentially resolved'; two authors or an agency make it 'resolved'."""
     now = now or datetime.now(timezone.utc)
-    marks = []
-    for row in con.execute("SELECT source, author_hash, posted_at, analysis FROM incident_reports "
-                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy'", (inc_id,)):
-        st = json.loads(row["analysis"] or "{}").get("status")
+    stays, marks, seen, end = is_closure(con, inc_id), [], [], None
+    for row in con.execute("SELECT source, author_hash, posted_at, analysis, text FROM incident_reports "
+                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc_id,)):
+        t, st = parse_time(row["posted_at"]), json.loads(row["analysis"] or "{}").get("status")
+        if row["source"] not in FEEDS:
+            seen.append(t)
+        if stays:
+            end = dates.stated_end(row["text"], t) or end                        # the latest report that gives an end date wins
         if st in ("ongoing", "resolved"):
-            marks.append((parse_time(row["posted_at"]), st, row["author_hash"], row["source"]))
-    if not marks:
+            marks.append((t, st, "typed" if row["source"] in TYPED else row["author_hash"], row["source"]))      # typed reports count as one voice
+    if not marks and not stays:
         return "unknown", ""
     marks.sort(key=lambda m: m[0])
     first_clear = next((m[0] for m in marks if m[1] == "resolved"), None)
     came_back = first_clear is not None and any(m[1] == "ongoing" and m[0] > first_clear for m in marks)
     note = "Reports disagree: someone reported it ongoing after it was reported cleared" if came_back else ""
-    last = marks[-1]
-    if last[1] == "resolved":
+    last = marks[-1] if marks else None
+    if last and last[1] == "resolved":
         last_on = max((m[0] for m in marks if m[1] == "ongoing"), default=None)
         clear = [m for m in marks if m[1] == "resolved" and (last_on is None or m[0] > last_on)]
         who = len({m[2] for m in clear})
         sure = who >= 2 or any(m[3] == "official" for m in clear)
         return ("resolved" if sure else "potentially_resolved"), note or f"{who} report(s) say it has cleared"
+    if stays:
+        if end and now.astimezone(dates.IST).date() > end and max(seen).astimezone(dates.IST).date() <= end:
+            return "resolved", f"the stated end date, {end.day} {end:%b %Y}, has passed"
+        if now - max(seen) > timedelta(days=CHECK_DAYS):
+            return "needs_check", f"no report for {(now - max(seen)).days} days, and nobody has said it reopened"
+        return "ongoing", note
     quiet = (now - last[0]).total_seconds() / 60
-    if quiet > QUIET_MIN:
+    if quiet > QUIET_MIN and last_success(con) > last[0].timestamp():            # silence means nothing if we have not looked since
         return "potentially_resolved", f"no report for {int(quiet)} min"
     return "ongoing", note
 
@@ -939,6 +981,7 @@ def refresh_status(con, inc_id):
                                        (inc_id,)).fetchone():
         st, note = "ongoing", "detected by the TomTom feed"
     old = con.execute("SELECT status, review_status FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    con.execute("UPDATE incidents SET stays=? WHERE id=?", (int(is_closure(con, inc_id)), inc_id))
     if old["review_status"] == "resolved":
         return                                      # a reviewer closed it: new posts do not silently reopen it
     if old["status"] != st:
@@ -952,13 +995,14 @@ def refresh_status(con, inc_id):
 def refresh_statuses(con):
     """Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them."""
     since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
-    for row in con.execute("SELECT id FROM incidents WHERE last_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
+    for row in con.execute("SELECT id FROM incidents WHERE (last_seen > ? OR status='ongoing' OR COALESCE(stays, 0)=1 AND status != 'resolved') "
+                           "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') AND EXISTS (SELECT 1 FROM incident_reports r "
                            "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway'))", (since,)).fetchall():
         refresh_status(con, row["id"])
 
 def _report_times(con, inc_id):
     return [parse_time(x["posted_at"]) for x in con.execute(
-        "SELECT posted_at FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway') "
+        "SELECT posted_at FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway') AND COALESCE(is_test, 0)=0 "
         "AND COALESCE(relation, 'original') != 'copy'", (inc_id,))]
 
 def trend(con, inc_id, now=None):
@@ -973,12 +1017,16 @@ def trend(con, inc_id, now=None):
 def emerging(con, now=None):
     """Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate."""
     now = now or datetime.now(timezone.utc)
-    rows = con.execute("SELECT i.place, r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                       "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.relation, 'original') != 'copy' "
+    rows = con.execute("SELECT i.place, r.posted_at, r.source FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+                       "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' "
                        "AND i.last_seen > ?", ((now - timedelta(hours=48)).isoformat(),)).fetchall()
-    now_n, base_n = collections.Counter(), collections.Counter()
+    now_n, base_n, typed = collections.Counter(), collections.Counter(), set()
     for row in rows:
         t = parse_time(row["posted_at"])
+        if row["source"] in TYPED and now - t <= timedelta(minutes=30):
+            if row["place"] in typed:
+                continue                                # several typed reports count as one, or a single person could fake a surge
+            typed.add(row["place"])
         if now - t <= timedelta(minutes=30):
             now_n[row["place"]] += 1
         elif now - t <= timedelta(hours=24):
@@ -1029,7 +1077,7 @@ def impact_of(flags, category, claims=()):
 # ---------------------------------------------------------------- spatial and historical intelligence
 # Everything here counts REPORTS and incidents, not traffic: a rise in posts is not a measured rise in congestion.
 PEOPLE = ("AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
-          "AND r.source NOT IN ('tomtom','railway'))")                   # incidents at least one person reported
+          "AND r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0)")                   # incidents at least one person reported
 
 def _since(days=0, hours=0):
     return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
@@ -1061,7 +1109,7 @@ def locality_stats(con, days=30, include_feed=False):
 def clusters(con, hours=6, radius_m=1500, include_feed=False):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
     rows = con.execute("SELECT id, place, category, lat, lon, n_reports, severity FROM incidents "
-                       "WHERE last_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
+                       "WHERE " + OPEN_SQL + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
                        + ("" if include_feed else PEOPLE) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
     groups = []
     for r in rows:
@@ -1105,7 +1153,7 @@ def trends_over_time(con, days=14, include_feed=False):
             per[d]["incidents"] += 1
         (recent if d >= cut else prev)[r["category"]] += 1
     for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
+                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
                          (_since(days),)):
         d = parse_time(r["posted_at"]).astimezone(timezone.utc).date().isoformat()
         if d in per:
@@ -1146,6 +1194,15 @@ def rescore(con, inc_id):
     con.execute("UPDATE incidents SET severity=?, severity_band=?, peak_severity=?, updated_at=? WHERE id=?",
                 (score, band(score), peak, now_iso(), inc_id))
 
+def recount(con, inc_id):
+    """Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports
+    never add an independent one, so nobody can raise the severity by sending more of them."""
+    rows = con.execute("SELECT source, author_hash, relation, COALESCE(is_test, 0) AS is_test FROM incident_reports WHERE incident_id=?", (inc_id,)).fetchall()
+    rows = [r for r in rows if not r["is_test"]] or rows
+    free = sum(r["relation"] == "original" and r["source"] not in TYPED for r in rows)
+    con.execute("UPDATE incidents SET n_reports=?, n_sources=?, n_independent=? WHERE id=?",
+                (len(rows), len({r["author_hash"] for r in rows}), max(free, min(1, len(rows))), inc_id))
+
 def fuse(con, post, ext, place, lat, lon, radius):
     t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
     if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS):
@@ -1156,11 +1213,18 @@ def fuse(con, post, ext, place, lat, lon, radius):
     best = None
     # both ends of the window matter: a catch-up reads old posts late, and yesterday's accident is not part of today's jam
     for inc in con.execute("SELECT *, NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
-                           "AND r.source NOT IN ('tomtom','railway')) AS feed_only FROM incidents WHERE last_seen > ? AND first_seen < ? "
+                           "AND r.source NOT IN ('tomtom','railway')) AS feed_only, "
+                           "EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source='demo') AS simulated, "
+                           "last_seen > ? AS recent FROM incidents "
+                           "WHERE (last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check')) AND first_seen < ? "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')",
-                           ((t - window).isoformat(), (t + window).isoformat())):
+                           ((t - window).isoformat(), (t - window).isoformat(), (t + window).isoformat())):
         if inc["category"] not in COMPATIBLE.get(cat, {cat}):
             continue
+        if not inc["recent"] and cat != "road_blocked":
+            continue                                    # an old closure takes in news of the closure, not today's jam beside it
+        if bool(inc["simulated"]) != (post["source"] == "demo"):
+            continue                                    # simulated and real reports never share an incident
         d = haversine_m(lat, lon, inc["lat"], inc["lon"])
         # a person's report goes to the incident about the same problem first, then to one people reported, then to the nearest
         rank = (inc["category"] != cat, inc["feed_only"], d) if person else (d,)
@@ -1168,7 +1232,8 @@ def fuse(con, post, ext, place, lat, lon, radius):
             best = (inc, rank)
     if not best and ext.get("status") == "resolved":
         return None, False                              # "cleared" with nothing active to clear: nothing to show
-    ev = ext.get("evidence") or {}
+    # only an item our own collector read from an agency's site is official: not a feed, not the AI's opinion, not the sender's word
+    ev = {**(ext.get("evidence") or {}), "official_source": post["source"] == "official"}
     if best:
         inc = best[0]
         flags = json.loads(inc["flags"] or "{}")
@@ -1199,17 +1264,14 @@ def fuse(con, post, ext, place, lat, lon, radius):
     analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
                                          "location_confidence", "claims", "evidence_spans", "summary", "minutes_ago")}
     con.execute("INSERT OR IGNORE INTO incident_reports(incident_id, source, source_id, text, url, author_hash, "
-                "posted_at, image_url, analysis, relation, similarity) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "posted_at, image_url, analysis, relation, similarity, is_test) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (inc_id, post["source"], post["source_id"], post["text"][:1000], post["url"],
                  post["author_hash"], post["posted_at"], post.get("image_url"), json.dumps(analysis),
-                 relation, round(sim, 1)))
+                 relation, round(sim, 1), post.get("is_test") or 0))
     con.execute("UPDATE incidents SET direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), "
                 "language=COALESCE(language, ?) WHERE id=?",
                 (ext.get("direction"), ext.get("cause"), ext.get("language"), inc_id))
-    con.execute("UPDATE incidents SET n_reports=(SELECT count(*) FROM incident_reports WHERE incident_id=?), "
-                "n_sources=(SELECT count(DISTINCT author_hash) FROM incident_reports WHERE incident_id=?), "
-                "n_independent=(SELECT count(*) FROM incident_reports WHERE incident_id=? AND relation='original') "
-                "WHERE id=?", (inc_id, inc_id, inc_id, inc_id))
+    recount(con, inc_id)
     refresh_status(con, inc_id)
     rescore(con, inc_id)
     log_evidence(con, inc_id)
@@ -1220,7 +1282,19 @@ TOMTOM_CAT = {"accident": "accident", "jam": "congestion", "lane closed": "road_
               "road closed": "road_blocked", "road works": "road_blocked", "flooding": "waterlogging",
               "broken down vehicle": "road_blocked"}
 
-SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption"}
+SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption", "waterlogging", "accident", "road_damage"}
+SECOND_LOOK_MAX = 20                                     # extra AI requests per fetch (per day in live mode), so the free daily quota survives
+
+def _extra_call(con):
+    """Take one of the extra AI requests of this fetch. False when they are used up. Kept in the database, so a restart does not reset it."""
+    get = lambda k: (con.execute("SELECT value FROM cursors WHERE source=?", (k,)).fetchone() or [None])[0]
+    key = (get("fetch_started") if DAILY else None) or dates.today().isoformat()
+    was, _, n = (get("second_look") or "").rpartition("|")
+    n = int(n) if was == key else 0
+    if n >= SECOND_LOOK_MAX:
+        return False
+    con.execute("INSERT OR REPLACE INTO cursors VALUES('second_look', ?)", (f"{key}|{n + 1}",))
+    return True
 
 def second_look(con, p, ext):
     """In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when
@@ -1229,6 +1303,10 @@ def second_look(con, p, ext):
         return ext
     if rule_extract(p["text"] or "")["category"] not in SECOND_LOOK or not GAZ.match(p["text"] or "", fuzzy=False):
         return ext
+    if not _extra_call(con):
+        log.info("second look: limit of %d reached, not asked again: %s", SECOND_LOOK_MAX, (p["text"] or "")[:60])
+        return ext
+    con.commit()                                         # do not hold the write lock while waiting for the AI
     again = extract_batch(con, [p])[0]
     log.info("second look: %s -> %s", (p["text"] or "")[:60], "accepted" if again.get("is_mobility") else "rejected again")
     return ext if again.get("_fallback") else again
@@ -1255,7 +1333,7 @@ def process_batch(con, limit=10):
             tag = re.match(r"\[(.*?)\]", p["text"] or "")
             cat = TOMTOM_CAT.get(tag.group(1) if tag else "", "congestion")
             near = GAZ.nearest(p["lat"], p["lon"])
-            ext = {"category": cat, "summary": p["text"][:80], "evidence": {"official_source": True}}
+            ext = {"category": cat, "summary": p["text"][:80], "evidence": {}}
             inc_id, _ = fuse(con, p, ext, near["name"], p["lat"], p["lon"], 600)
             if inc_id:
                 mark_feed_only(con, inc_id)
@@ -1351,6 +1429,13 @@ def last_fetch(con):
     except sqlite3.OperationalError:                    # the collectors have not created the table yet
         return 0
     return parse_time(r[0]).timestamp() if r else 0
+
+def last_success(con):
+    """Unix time when a source last answered: the daily fetch, or any single poll in live mode. 0 when none has."""
+    try:
+        return max((parse_time(r[0]).timestamp() for r in con.execute("SELECT value FROM cursors WHERE source IN ('last_fetch', 'last_ok')")), default=0)
+    except sqlite3.OperationalError:
+        return 0
 
 def reverify_due(con, last_reverify, now):
     """Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between."""

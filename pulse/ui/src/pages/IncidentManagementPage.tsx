@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Incident } from '../types/mobility';
 import { IncidentTable } from '../components/incidents/IncidentTable';
 import { Plus, FileDown, Send } from 'lucide-react';
-import { sendTestReport } from '../api/LiveData';
+import { sendTestReport, useLive } from '../api/LiveData';
 import { useToast } from '../components/ui/Toast';
 import { VERIFICATION_LABEL } from '../api/adapter';
 
@@ -27,6 +27,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   onShowFeed,
 }) => {
   const toast = useToast();
+  const { allowSimulated } = useLive();
   const [showReport, setShowReport] = useState(false);
   const [reportText, setReportText] = useState('');
   const [simulatedAgency, setSimulatedAgency] = useState(false);
@@ -46,9 +47,9 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
     e.preventDefault();
     if (!reportText.trim()) return;
     setReportMsg('Sending…');
-    const ok = await sendTestReport(reportText.trim(), simulatedAgency);
-    setReportMsg(ok ? 'Sent. It goes through the same pipeline as every other post and appears within a minute if it passes the checks.' : 'Could not send the report.');
-    toast(ok ? 'Report sent. It appears within a minute if it passes the checks.' : 'Could not send the report. Is the server running?', ok ? 'ok' : 'error');
+    const { ok, message } = await sendTestReport(reportText.trim(), simulatedAgency);
+    setReportMsg(ok ? 'Sent. It goes through the same pipeline as every other post and appears within a minute if it passes the checks.' : message);
+    toast(message, ok ? 'ok' : 'error');
     if (ok) setReportText('');
   };
 
@@ -104,16 +105,17 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
             <input
               value={reportText}
               onChange={(e) => setReportText(e.target.value)}
+              maxLength={1000}
               placeholder='e.g. "Guindy la semma traffic, accident near Kathipara"'
               className="flex-1 min-w-[260px] px-3 py-2 border border-[#DDE2E8] rounded-sm text-sm outline-none focus:border-[#FFC20E]"
             />
-            <label
+            {allowSimulated && <label
               className="flex items-center gap-1.5 text-xs text-[#5A6472]"
-              title="Demo only: sends the text as an agency advisory tagged [SIMULATED]. Real agency feeds need authorised access."
+              title="Demo only: stored and shown as simulated. It never confirms anything."
             >
               <input type="checkbox" checked={simulatedAgency} onChange={(e) => setSimulatedAgency(e.target.checked)} />
               agency (simulated)
-            </label>
+            </label>}
             <button className="px-3.5 py-2 rounded-sm bg-[#FFC20E] text-[#14181F] text-xs font-semibold flex items-center gap-1.5">
               <Send className="w-3.5 h-3.5" /> Send
             </button>

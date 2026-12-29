@@ -56,7 +56,10 @@ interface LiveData {
   connection: Connection;
   /** set on the hosted read-only demo: when the snapshot was taken. There is no live stream then */
   snapshotAt: string | null;
-  lastUpdate: Date | null;
+  /** when a source last answered (not when this page last asked the server) */
+  lastFetch: string | null;
+  /** the server allows simulated agency reports (demo only) */
+  allowSimulated: boolean;
   demoData: boolean;
   /** true once the first /incidents request has finished (successfully or not); until then pages show placeholders */
   loaded: boolean;
@@ -88,17 +91,18 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [failed, setFailed] = useState(false);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
-  const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
+  const [lastFetch, setLastFetch] = useState<string | null>(null);
+  const [allowSimulated, setAllowSimulated] = useState(false);
   const alive = useRef(true);
 
   const loadIncidents = useCallback(async () => {
     try {
-      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number }>('/incidents');
+      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number; last_fetch?: string | null }>('/incidents');
       if (!alive.current) return;
       setRaw(new Map(j.incidents.filter((i) => !dropped(i)).map((i) => [i.id, i])));
       setPostsTotal(j.posts_total);
       setPostsPending(j.posts_pending);
-      setLastUpdate(new Date());
+      setLastFetch(j.last_fetch ?? null);
       setFailed(false);
     } catch {
       setFailed(true);                    // the stream keeps retrying; the app shows a banner while this is true
@@ -151,15 +155,15 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             rows.forEach((r) => (dropped(r) ? next.delete(r.id) : next.set(r.id, r)));
             return next;
           });
-          setLastUpdate(new Date());
         } catch {
           /* ignore a malformed frame */
         }
       };
     };
-    getJSON<{ demo: boolean; snapshot_at: string | null }>('/api/mode')
+    getJSON<{ demo: boolean; snapshot_at: string | null; allow_simulated?: boolean }>('/api/mode')
       .then((m) => {
         if (!alive.current) return;
+        setAllowSimulated(!!m.allow_simulated);
         if (m.demo) {
           setSnapshotAt(m.snapshot_at);
           setConnection('snapshot');
@@ -190,7 +194,8 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     postsPending,
     connection,
     snapshotAt,
-    lastUpdate,
+    lastFetch,
+    allowSimulated,
     demoData,
     loaded,
     failed,
@@ -229,10 +234,12 @@ export async function reviewAction(
 }
 
 /** Post a typed report through the same pipeline as everything else. */
-export async function sendTestReport(text: string, simulatedAgency: boolean): Promise<boolean> {
-  const body = simulatedAgency ? { text: '[SIMULATED agency advisory] ' + text, source: 'official' } : { text };
-  const r = await fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  return r.ok;
+export async function sendTestReport(text: string, simulated: boolean): Promise<{ ok: boolean; message: string }> {
+  const r = await fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, simulated }) }).catch(() => null);
+  if (!r) return { ok: false, message: 'Could not send the report. Is the server running?' };
+  if (r.ok) return { ok: true, message: 'Report sent. It appears within a minute if it passes the checks.' };
+  const j = await r.json().catch(() => ({}));
+  return { ok: false, message: typeof j.detail === 'string' ? j.detail : 'Could not send the report.' };
 }
 
 /** Pin or unpin an incident: pinned ones stay on the map with a permanent label. */
