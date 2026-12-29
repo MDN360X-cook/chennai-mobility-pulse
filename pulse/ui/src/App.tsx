@@ -13,6 +13,8 @@ import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
 import { CategoryProvider, filterQuery, useCategories } from './api/Categories';
 import { LiveTrafficProvider } from './api/LiveTraffic';
+import { DayProvider, dmy, useDay } from './api/Day';
+import { DateBar } from './components/layout/DateBar';
 import { Incident } from './types/mobility';
 
 // the 3D map brings its own library, so it loads only when someone opens it
@@ -50,6 +52,7 @@ const go = (path: string) => {
 function Dashboard() {
   const live = useLive();
   const toast = useToast();
+  const day = useDay();
   const [route, setRoute] = useState<Route>(parseHash);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -115,23 +118,25 @@ function Dashboard() {
   // a link to an incident that is no longer active: say so instead of showing nothing
   useEffect(() => {
     if (route.incident && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
-      toast(`Incident #${route.incident} is not active any more (incidents leave the map 24 hours after the last report, service complaints after 7 days, closures when they reopen).`, 'error');
+      toast(day.isToday
+        ? `Incident #${route.incident} is not in today's record. Choose the date it was reported to see it.`
+        : `Incident #${route.incident} is not in the record of ${dmy(day.date)}.`, 'error');
       go(under.current ?? 'incidents');
     }
-  }, [route.incident, live.loaded, live.incidents, toast]);
+  }, [route.incident, live.loaded, live.incidents, toast, day]);
 
   const select = (inc: Incident | null) => setSelectedId(inc ? inc.id : null);
   const openIncident = (id: string) => {
     if (live.incidents.some((i) => i.id === id)) {
       setSelectedId(id);
       go(`incident/${id}`);
-    } else toast(`Incident #${id} is not active any more.`, 'error');
+    } else toast(day.isToday ? `Incident #${id} is not in today's record.` : `Incident #${id} is not in the record of ${dmy(day.date)}.`, 'error');
   };
   const closeIncident = () => go(under.current ?? 'incidents');
 
 
   return (
-    <LiveTrafficProvider mapShown={currentPage === 'overview' || currentPage === 'map' || currentPage === 'heat3d'} isToday>
+    <LiveTrafficProvider mapShown={currentPage === 'overview' || currentPage === 'map' || currentPage === 'heat3d'} isToday={day.isToday}>
     <div className="flex h-screen w-screen overflow-hidden bg-[#F3F5F8] text-[#14181F]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#FFC20E] focus:text-[#14181F] focus:px-3 focus:py-2">
         Skip to content
@@ -155,6 +160,8 @@ function Dashboard() {
           onNavigateToIncident={openIncident}
           onRefreshData={live.refresh}
         />
+
+        <DateBar />
 
         {live.failed && (
           <div role="alert" className="no-print px-6 py-2 bg-[#D12B1F]/10 border-b border-[#D12B1F]/30 text-xs text-[#9b1c13] flex items-center justify-between gap-4">
@@ -236,9 +243,11 @@ export default function App() {
   return (
     <ToastProvider>
       <CategoryProvider>
+        <DayProvider>
         <LiveDataProvider>
           <Dashboard />
         </LiveDataProvider>
+        </DayProvider>
       </CategoryProvider>
     </ToastProvider>
   );

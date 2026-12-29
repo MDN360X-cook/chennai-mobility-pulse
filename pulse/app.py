@@ -16,7 +16,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -53,8 +53,27 @@ def startup():
 def shutdown():
     _stop.set()
 
-def incident_rows(con, since_updated=None, ids=None):
-    if ids is not None:                                       # an explicit list (the review queue)
+def _date(text):
+    """'2026-12-29' -> itself, '' -> None. A date that is not a date, or has not come yet, is refused."""
+    if not text:
+        return None
+    try:
+        d = datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(400, "Write the date as YYYY-MM-DD, for example 2026-12-29.")
+    if d > pipeline.today():
+        raise HTTPException(404, "That date has not come yet.")
+    return d.isoformat()
+
+def incident_rows(con, since_updated=None, ids=None, on=None):
+    """The incidents of one date's record (`on`), or of today's. `ids` asks for exactly those instead."""
+    today = pipeline.today().isoformat()
+    past = on is not None and on != today
+    if on and ids is None:
+        q, args = "SELECT * FROM incidents WHERE " + days.ON(on), []
+        if since_updated:
+            q += " AND updated_at > ?"; args.append(since_updated)
+    elif ids is not None:                                       # an explicit list (the review queue)
         q, args = "SELECT * FROM incidents WHERE id IN (%s)" % ",".join("?" * len(ids)), list(ids)
     else:
         active_since = (datetime.now(timezone.utc) - timedelta(hours=pipeline.ACTIVE_HOURS)).isoformat()
@@ -67,13 +86,19 @@ def incident_rows(con, since_updated=None, ids=None):
         if since_updated:
             q += " AND updated_at > ?"; args.append(since_updated)
     out = []
+    of_day = {r["incident_id"]: dict(r) for r in con.execute("SELECT * FROM incident_days WHERE date=?", (on or today,))}
+    until = pipeline._until(on).isoformat() if past else "9999"
     for inc in con.execute(q + " ORDER BY severity DESC", args).fetchall():
         d = dict(inc)
+        rec = of_day.get(d["id"])
+        d["day"] = rec and {"date": rec["date"], **{k: rec[k] for k in ("state", "day_no", "n_reports", "first_report", "last_report", "added_at")}}
+        if past and rec:                                       # as it stood on that day
+            d.update({k: rec[k] for k in ("severity", "severity_band", "verification", "verify_confidence", "status", "main_category", "sub_category", "place")})
         d["evidence"] = json.loads(d["evidence"] or "[]")
         d["flags"] = json.loads(d["flags"] or "{}")
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
             "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
-            "AND source != 'tomtom' ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
+            "AND source != 'tomtom' AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at DESC LIMIT 20", (inc["id"], until))]
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
@@ -321,7 +346,12 @@ def api_review_action(inc_id: int, a: ReviewAction):
         raise HTTPException(403, "Wrong or missing review key.")
     con = pipeline.db()
     try:
-        return review.act(con, inc_id, a.action, a.actor, a.reason, a.category, a.place, a.merge_into)
+        out = review.act(con, inc_id, a.action, a.actor, a.reason, a.category, a.place, a.merge_into)
+        for i in (inc_id, a.merge_into):                      # a correction to a closed date is written to its log
+            if i:
+                days.update_incident(con, i)
+        con.commit()
+        return out
     except review.ReviewError as e:
         raise HTTPException(400, str(e))
     finally:
@@ -429,54 +459,62 @@ def _subs(text):
     return [s for s in text.split(",") if s] or None
 
 @app.get("/api/analytics/localities")
-def api_localities(days: int = 30, feed: int = 0, subs: str = ""):
-    return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed), _subs(subs))})
+def api_localities(days: int = 30, feed: int = 0, subs: str = "", date: str = ""):
+    on = _date(date)
+    return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed), _subs(subs), on)})
 
 @app.get("/api/analytics/trends")
-def api_trend_series(days: int = 14, feed: int = 0, subs: str = ""):
+def api_trend_series(days: int = 14, feed: int = 0, subs: str = "", date: str = ""):
+    on = _date(date)
     def run(c):
-        out = pipeline.trends_over_time(c, min(max(days, 2), 90), bool(feed), _subs(subs))
+        out = pipeline.trends_over_time(c, min(max(days, 2), 90), bool(feed), _subs(subs), on)
         out["demo_data"] = bool(c.execute("SELECT 1 FROM incidents WHERE summary LIKE '[DEMO]%'").fetchone())
         return out
     return _with_db(run)
 
 @app.get("/api/map/heatmap")
-def api_heatmap(days: int = 7, category: str = "", feed: int = 0):
-    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed))})
+def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = ""):
+    on = _date(date)
+    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on)})
 
 @app.get("/api/map/points")
-def api_map_points(hours: int = 168, feed: int = 0):
-    """Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours`."""
+def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
+    """Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours` (up to the end of `date`)."""
+    until = pipeline._until(_date(date))
     def run(c):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
             "SELECT id, place, category, sub_category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
-            "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' "
+            "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
-            (pipeline._since(hours=hours_),)).fetchall()
+            ((until - timedelta(hours=hours_)).isoformat(), until.isoformat())).fetchall()
         return {"hours": hours_, "feed": bool(feed), "points": [dict(r) for r in rows]}
     return _with_db(run)
 
 @app.get("/api/map/clusters")
-def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = ""):
-    return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed), _subs(subs))})
+def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = "", date: str = ""):
+    on = _date(date)
+    return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed), _subs(subs), on)})
 
 @app.get("/api/trends")
-def api_trends():
-    """Emerging bursts, recurring problems and recent status changes (resolution tracking)."""
+def api_trends(date: str = ""):
+    """Emerging bursts (now only), recurring problems of the 30 days up to `date`, and status changes (resolution tracking)."""
+    on = _date(date)
+    past, until = bool(on) and on != pipeline.today().isoformat(), pipeline._until(on)
     con = pipeline.db()
     try:
-        since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        since = (until - timedelta(days=30)).isoformat()
         recurring = [dict(r) for r in con.execute(
-            "SELECT place, category, COALESCE(sub_category, category) AS sub_category, count(DISTINCT substr(first_seen, 1, 10)) AS days, count(*) AS incidents "
-            "FROM incidents WHERE first_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
+            "SELECT place, category, COALESCE(sub_category, category) AS sub_category, count(DISTINCT date(first_seen, '+330 minutes')) AS days, count(*) AS incidents "
+            "FROM incidents WHERE first_seen > ? AND first_seen <= ? AND EXISTS (SELECT 1 FROM incident_reports r "
             "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
-            "GROUP BY place, COALESCE(sub_category, category) HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since,))]
+            "GROUP BY place, COALESCE(sub_category, category) HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since, until.isoformat()))]
         changes = [dict(r) for r in con.execute(
             "SELECT l.at, l.incident_id, i.place, i.category, i.sub_category, l.old_status, l.new_status, l.note "
             "FROM status_log l JOIN incidents i ON i.id=l.incident_id WHERE EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id "
-            "AND r.source != 'tomtom') ORDER BY l.rowid DESC LIMIT 20")]
-        return {"emerging": pipeline.emerging(con), "recurring": recurring, "status_changes": changes}
+            "AND r.source != 'tomtom') AND l.at < ? AND l.at >= ? ORDER BY l.rowid DESC LIMIT 20",
+            (until.isoformat(), (until - timedelta(days=1)).isoformat() if past else ""))]
+        return {"emerging": [] if past else pipeline.emerging(con), "recurring": recurring, "status_changes": changes}
     finally:
         con.close()
 
@@ -514,8 +552,9 @@ class CommitmentIn(BaseModel):
     key: str = ""
 
 @app.get("/api/commitments")
-def api_commitments():
-    return _with_db(lambda c: {"commitments": commitments.listing(c)})
+def api_commitments(date: str = ""):
+    on = _date(date)
+    return _with_db(lambda c: {"commitments": commitments.listing(c, on if on != pipeline.today().isoformat() else None)})
 
 @app.post("/api/commitments")
 def api_commitment_add(b: CommitmentIn):
@@ -695,15 +734,95 @@ def api_location(inc_id: int):
     except Exception:
         raise HTTPException(503, "Road service unavailable")
 
+# ---------------------------------------------------------------- daily records and Sync now
+@app.get("/api/days")
+def api_days():
+    """Every Chennai date from the first record to today, each with its state, totals and sources."""
+    return _with_db(lambda c: {"today": pipeline.today().isoformat(), "days": days.listing(c, JOB_NAMES)})
+
+@app.get("/api/days/{date}")
+def api_day(date: str):
+    """One date's record: totals, what was read, what changed after it was closed, and its incidents."""
+    on = _date(date)
+    return _with_db(lambda c: {**days.one(c, on, JOB_NAMES), "incidents": incident_rows(c, on=on)})
+
+EXPORT_COLUMNS = ["date", "id", "main_category", "sub_category", "place", "day", "state", "status", "severity", "verification", "reports_that_day", "first_report", "last_report", "added_later_at"]
+
+@app.get("/api/export")
+def api_export(date: str = "", subs: str = ""):
+    """One date's record as a CSV file."""
+    import csv, io
+    on, keep = _date(date) or pipeline.today().isoformat(), _subs(subs)
+    def run(c):
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(EXPORT_COLUMNS)
+        safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" else v      # a spreadsheet must not run a place name as a formula
+        for r in c.execute("SELECT * FROM incident_days WHERE date=? ORDER BY severity DESC, incident_id", (on,)):
+            if keep and r["sub_category"] not in keep:
+                continue
+            w.writerow([safe(x) for x in (r["date"], r["incident_id"], taxonomy.MAIN_LABEL.get(r["main_category"], ""), taxonomy.label(r["sub_category"]), r["place"], r["day_no"], r["state"],
+                        r["status"], r["severity"], r["verification"], r["n_reports"], r["first_report"] or "", r["last_report"] or "", r["added_at"] or "")])
+        return out.getvalue()
+    return Response("\ufeff" + _with_db(run), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="chennai-mobility-{on}.csv"'})
+
+class SyncReq(BaseModel):
+    key: str = ""
+
+def sync_state(con):
+    import collectors
+    run, now = collectors._run, datetime.now(timezone.utc)
+    wait, left = collectors.sync_wait(con, now)
+    busy = collectors._fetching.locked()
+    names = {**JOB_NAMES, "find_yt_videos": "YouTube search"}
+    sources = [{"name": names.get(k, k), "state": v} for k, v in run["sources"].items() if v != "skipped"]
+    out = {"state": "idle", "kind": run["kind"], "started_at": run["started_at"], "finished_at": run["finished_at"], "sources": sources, "new_posts": 0, "new_incidents": 0,
+           "waiting": 0, "failed": [s["name"] for s in sources if s["state"] == "failed"], "message": "",
+           "available_at": wait.isoformat(timespec="seconds") if wait else None, "left_today": left, "needs_key": bool(os.getenv("SYNC_KEY"))}
+    if not run["kind"]:
+        return out
+    new = con.execute("SELECT count(*) n, COALESCE(sum(processed=0), 0) w FROM raw_posts WHERE rowid > ? AND source NOT IN ('tomtom', 'citizen', 'demo')", (run["last_post"],)).fetchone()
+    out.update(new_posts=new["n"], waiting=new["w"], new_incidents=con.execute(
+        "SELECT count(*) FROM incidents i WHERE id > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') AND EXISTS "
+        "(SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id AND r.source NOT IN ('tomtom', 'citizen', 'demo')) AND " + days.COUNTED, (run["last_incident"],)).fetchone()[0])
+    out["state"] = "running" if busy else "reading" if new["w"] else "done"
+    if not busy:
+        n = lambda k, one: f"{k} new {one}{'' if k == 1 else 's'}"
+        out["message"] = ", ".join([n(out["new_posts"], "post"), n(out["new_incidents"], "incident")] + ([f"{new['w']} still to be read"] if new["w"] else [])
+                                   + [f"{x} failed" for x in out["failed"]])
+    return out
+
+@app.get("/api/sync")
+def api_sync_state():
+    return _with_db(sync_state)
+
+@app.post("/api/sync")
+def api_sync(b: SyncReq | None = None):
+    """Fetch new data from the sources now. It adds to today's record and never closes a day."""
+    expected = os.getenv("SYNC_KEY")
+    if expected and not hmac.compare_digest((b.key if b else "").encode(), expected.encode()):
+        raise HTTPException(403, "Wrong or missing sync key.")
+    import collectors
+    got = collectors.start_sync()
+    state = _with_db(sync_state)
+    if got == "wait":
+        at = datetime.fromisoformat(state["available_at"]).astimezone(pipeline.IST)
+        why = "Synced a few minutes ago." if state["left_today"] else f"All {collectors.SYNC_PER_DAY} syncs of today are used."
+        return JSONResponse({**state, "detail": f"{why} Available again at {at:%H:%M} on {at:%d/%m/%Y}."}, status_code=429)
+    if got == "running":
+        return JSONResponse({**state, "detail": "A fetch is already running."}, status_code=409)
+    return JSONResponse(state, status_code=202)
+
 @app.get("/incidents")
-def incidents():
+def incidents(date: str = ""):
+    on = _date(date) or pipeline.today().isoformat()
     con = pipeline.db()
     try:
-        rows = incident_rows(con)
+        rows = incident_rows(con, on=on)
         stats = con.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts WHERE source != 'tomtom'").fetchone()
         done = pipeline.last_success(con)
         return {"incidents": rows, "posts_total": stats["n"], "posts_pending": stats["pending"] or 0,
-                "sources_read": sources_read(con),
+                "sources_read": sources_read(con), "date": on,
                 "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None}
     finally:
         con.close()
@@ -717,7 +836,7 @@ async def events():
         while True:
             con = pipeline.db()
             try:
-                rows = incident_rows(con, last)
+                rows = incident_rows(con, last, on=pipeline.today().isoformat())
             finally:
                 con.close()
             if rows:
@@ -843,6 +962,7 @@ def report_problem(b: Problem, request: Request):
                "claims": {"issue": sub["label"], "location": spot["place"], "service_impact": f"waited {b.minutes} minutes" if b.minutes else None}, "evidence": {}}
         inc_id, _ = pipeline.fuse(con, post, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"], spot)
         con.execute("UPDATE incidents SET verified_at=NULL WHERE id=? AND verification != 'agency_confirmed'", (inc_id,))      # the worker checks it against other sources
+        days.update_incident(con, inc_id)
         con.commit()
         return {"incident_id": inc_id, "place": spot["place"], "label": taxonomy.label(sub["id"])}
     finally:

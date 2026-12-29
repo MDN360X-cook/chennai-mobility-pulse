@@ -132,6 +132,9 @@ export interface Incident {
   toStop?: string | null;
   startDate?: string | null;        // YYYY-MM-DD, Chennai date, when a notice gives one
   endDate?: string | null;
+  dayNote: string;                  // "Continuing, day 3" in the record of the chosen date
+  dayState?: 'new' | 'continuing' | 'resolved';
+  dayNo?: number;
   linked: { id: number; role: 'cause' | 'effect' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"
   firstDetectedAt: string;          // ISO

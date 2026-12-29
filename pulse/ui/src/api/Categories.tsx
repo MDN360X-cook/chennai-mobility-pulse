@@ -4,6 +4,8 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+import { useDay } from './Day';
+
 export interface SubCategory {
   id: string;
   main: string;
@@ -163,6 +165,9 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     `compact` (over a map): each row of subcategories is one line that scrolls sideways, so it does not cover the map. */
 export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string; compact?: boolean }> = ({ items, className = '', compact = false }) => {
   const { mains, picked, toggle, clear, long } = useCategories();
+  const { unknown } = useDay();
+  // a count of nothing is only written as 0 when the sources behind it were read
+  const count = (n: number, main?: string, short = false) => (n || !unknown(main) ? n : short ? '–' : `· ${unknown(main)}`);
   // both kinds count in the totals; this says how many of each
   const split = (list: Categorised[]) => {
     const n = list.filter((x) => x.kind === 'service_issue').length;
@@ -175,11 +180,11 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
     <div className={`space-y-1.5 ${className}`} role="group" aria-label="Filter by category">
       <div className="flex flex-wrap items-center gap-1">
         <button onClick={clear} aria-pressed={!picked.length} title={split(items)} className={pill(!picked.length)}>
-          All {items.length}
+          All {count(items.length)}
         </button>
         {mains.map((m) => (
           <button key={m.id} onClick={() => toggle(m.id)} aria-pressed={open.includes(m)} title={split(items.filter((x) => x.main === m.id))} className={pill(open.includes(m))}>
-            {m.label} {items.filter((x) => x.main === m.id).length}
+            {m.label} {count(items.filter((x) => x.main === m.id).length, m.id)}
           </button>
         ))}
         <label className="flex items-center gap-1 text-xs text-[#5A6472] ml-1" title="Railway records of long-distance trains, via RailRadar. They are not part of the counts.">
@@ -192,7 +197,7 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
           <span className="text-[11px] text-[#5A6472] mr-0.5 shrink-0">{m.label} ›</span>
           {m.subs.map((s) => (
             <button key={s.id} onClick={() => toggle(s.id)} aria-pressed={picked.includes(s.id)} className={`${pill(picked.includes(s.id))} shrink-0`}>
-              {s.label} {items.filter((x) => x.sub === s.id).length}
+              {s.label} {count(items.filter((x) => x.sub === s.id).length, m.id, true)}
             </button>
           ))}
           <span className="text-[11px] text-[#5A6472] ml-1 shrink-0">{split(items.filter((x) => x.main === m.id))}</span>

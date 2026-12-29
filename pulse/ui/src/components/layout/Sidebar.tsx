@@ -76,7 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   return (
     <aside
-      className={`relative flex flex-col justify-between shrink-0 bg-[#FFFFFF] border-r border-[#DDE2E8] transition-all duration-200 z-30 select-none ${
+      className={`relative flex flex-col justify-between shrink-0 bg-[#FFFFFF] border-r border-[#DDE2E8] transition-all duration-200 z-[515] select-none ${
         collapsed ? 'w-16' : 'w-64'
       }`}
     >

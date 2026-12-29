@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { useDay } from '../../api/Day';
 import { dateRange, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../../api/adapter';
 
 interface IncidentTableProps {
@@ -32,6 +33,8 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   nothingToday = false,
   emptyHint,
 }) => {
+  const { isToday, unknown } = useDay();
+  const nothingText = unknown() ? `${unknown()}.` : isToday ? 'No reports found today.' : 'No reports found on this date.';
   const [searchTerm, setSearchTerm] = useState('');
   const [severityFilter, setSeverityFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -235,6 +238,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     <td className="py-3 px-4 text-[#5A6472] whitespace-nowrap text-xs">
                       {item.firstDetected}
                       {item.latestReport !== item.firstDetected && <div>latest {item.latestReport}</div>}
+                      {item.dayNote && <div className="text-[#14181F]">{item.dayNote}</div>}
                     </td>
 
                     {/* Reports */}
@@ -285,7 +289,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               ) : (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-[#5A6472] text-sm">
-                    <p className="font-semibold text-[#14181F]">{nothingToday ? 'No reports found today.' : 'No incidents to show.'}</p>
+                    <p className="font-semibold text-[#14181F]">{nothingToday ? nothingText : 'No incidents to show.'}</p>
                     {!nothingToday && <p className="mt-1">Nothing matches the search and filters.</p>}
                     {emptyHint && <div className="mt-3">{emptyHint}</div>}
                   </td>

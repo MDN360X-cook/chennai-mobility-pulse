@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Hotspot, Incident, SourceHealth } from '../types/mobility';
 import { useCategories } from './Categories';
+import { useDay } from './Day';
 import { BackendCluster, BackendIncident, toHotspots, toIncident, withRelated } from './adapter';
 
 export async function getJSON<T>(url: string): Promise<T> {
@@ -26,6 +27,8 @@ export interface LocalityStat {
 }
 export interface TrendDay {
   date: string;
+  /** false: nobody read the sources for this date, so its zero is not a real zero */
+  recorded?: boolean;
   incidents: number;
   reports: number;
 }
@@ -46,7 +49,7 @@ export interface InsightsResponse {
 export interface SourceRead {
   name: string;
   state: 'ok' | 'partly' | 'failed';
-  at: string;
+  at: string | null;
 }
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'snapshot';
@@ -105,12 +108,15 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [sourcesRead, setSourcesRead] = useState<SourceRead[]>([]);
   const [allowSimulated, setAllowSimulated] = useState(false);
   const { ready: typesReady, query } = useCategories();
+  const { date, isToday, query: dayQuery, reload: reloadDays, record } = useDay();
   const alive = useRef(true);
+  const wanted = useRef(date);
+  wanted.current = date;
 
   const loadIncidents = useCallback(async () => {
     try {
-      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number; last_fetch?: string | null; sources_read?: SourceRead[] }>('/incidents');
-      if (!alive.current) return;
+      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number; last_fetch?: string | null; sources_read?: SourceRead[] }>(`/incidents${dayQuery.replace('&', '?')}`);
+      if (!alive.current || wanted.current !== date) return;
       setRaw(new Map(j.incidents.filter((i) => !dropped(i)).map((i) => [i.id, i])));
       setPostsTotal(j.posts_total);
       setPostsPending(j.posts_pending);
@@ -118,21 +124,21 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setSourcesRead(j.sources_read ?? []);
       setFailed(false);
     } catch {
-      setFailed(true);                    // the stream keeps retrying; the app shows a banner while this is true
+      if (wanted.current === date) setFailed(true);                    // the stream keeps retrying; the app shows a banner while this is true
     } finally {
-      setLoaded(true);
+      if (wanted.current === date) setLoaded(true);
     }
-  }, []);
+  }, [date, dayQuery]);
 
   const loadSecondary = useCallback(async () => {
     const [c, l, s, t, i] = await Promise.allSettled([
-      getJSON<{ clusters: BackendCluster[] }>(`/api/map/clusters?hours=24${query}`),
-      getJSON<{ localities: LocalityStat[] }>('/api/analytics/localities?days=30'),
+      getJSON<{ clusters: BackendCluster[] }>(`/api/map/clusters?hours=24${query}${dayQuery}`),
+      getJSON<{ localities: LocalityStat[] }>(`/api/analytics/localities?days=30${dayQuery}`),
       getJSON<{ sources: SourceHealth[] }>('/api/sources'),
-      getJSON<TrendsResponse>(`/api/analytics/trends?days=14${query}`),
-      getJSON<InsightsResponse>('/api/trends'),
+      getJSON<TrendsResponse>(`/api/analytics/trends?days=14${query}${dayQuery}`),
+      getJSON<InsightsResponse>(`/api/trends${dayQuery.replace('&', '?')}`),
     ]);
-    if (!alive.current) return;
+    if (!alive.current || wanted.current !== date) return;
     if (c.status === 'fulfilled') setClusters(c.value.clusters);
     if (l.status === 'fulfilled') setLocalities(l.value.localities);
     if (s.status === 'fulfilled') setSources(s.value.sources);
@@ -141,18 +147,26 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTrends(t.value);
     }
     if (i.status === 'fulfilled') setInsights(i.value);
-  }, [query]);
+  }, [query, date, dayQuery]);
 
   const refresh = useCallback(() => {
+    reloadDays();
     loadIncidents();
     loadSecondary();
-  }, [loadIncidents, loadSecondary]);
+  }, [loadIncidents, loadSecondary, reloadDays]);
 
-  // on arrival, when the category filter changes, and every minute (which also drops incidents that aged out of the active window)
+  // another date: empty the page first, so one day's incidents are never shown under another day's label
+  useEffect(() => {
+    setLoaded(false);
+    setRaw(new Map());
+    setClusters([]);
+  }, [date]);
+
+  // on arrival, when the date changes, and every minute for today. A past date is a recording: it is read once and does not update live
   useEffect(() => {
     alive.current = true;
     loadIncidents();
-    const every = setInterval(loadIncidents, 60_000);
+    const every = isToday ? window.setInterval(loadIncidents, 60_000) : 0;
 
     // live updates: the server pushes only the incidents that changed. A hosted read-only snapshot has no stream.
     let es: EventSource | null = null;
@@ -181,21 +195,23 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (m.demo) {
           setSnapshotAt(m.snapshot_at);
           setConnection('snapshot');
-        } else openStream();
+        } else if (isToday) openStream();
+        else setConnection('live');
       })
-      .catch(openStream);
+      .catch(() => isToday && openStream());
     return () => {
       alive.current = false;
       clearInterval(every);
       es?.close();
     };
-  }, [loadIncidents]);
+  }, [loadIncidents, isToday]);
 
   useEffect(() => {
     loadSecondary();
+    if (!isToday) return;
     const every = setInterval(loadSecondary, 60_000);
     return () => clearInterval(every);
-  }, [loadSecondary]);
+  }, [loadSecondary, isToday]);
 
   const incidents = useMemo(
     () => withRelated([...raw.values()].map(toIncident)).sort((a, b) => b.priorityScore - a.priorityScore),
@@ -217,7 +233,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     lastFetch,
     allowSimulated,
     demoData,
-    sourcesRead,
+    sourcesRead: isToday ? sourcesRead : (record?.sources ?? []),
     loaded,
     failed,
     refresh,

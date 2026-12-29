@@ -6,6 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { RotateCcw, Rotate3d, Play, Square } from 'lucide-react';
 import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
 import { getJSON } from '../api/LiveData';
+import { useDay } from '../api/Day';
 import { CategoryFilter, mainOf, pairLabel, useCategories } from '../api/Categories';
 
 /**
@@ -184,6 +185,7 @@ export const Map3DPage: React.FC = () => {
   const markers = useRef<maplibregl.Marker[]>([]);
   const [points, setPoints] = useState<Point[]>([]);
   const [hours, setHours] = useState(168);
+  const { query: dayQuery } = useDay();
   const traffic = useLiveTraffic();
   const [metric, setMetric] = useState<Metric>('heat');
   const [size, setSize] = useState(900);
@@ -208,13 +210,13 @@ export const Map3DPage: React.FC = () => {
   useEffect(() => {
     let off = false;
     setError('');
-    getJSON<{ points: Point[] }>(`/api/map/points?hours=${hours}`)
+    getJSON<{ points: Point[] }>(`/api/map/points?hours=${hours}${dayQuery}`)
       .then((j) => !off && setPoints(j.points))
       .catch((e) => !off && setError(String(e)));
     return () => {
       off = true;
     };
-  }, [hours]);
+  }, [hours, dayQuery]);
 
   // new targets: columns that are new start at zero (staggered outwards from the hottest area) and grow; others ease to their new height
   useEffect(() => {
@@ -445,7 +447,7 @@ export const Map3DPage: React.FC = () => {
   const progress = replay ? Math.round(((cut - replay.from) / Math.max(1, replay.to - replay.from)) * 100) : 0;
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E6EBF1]">
+    <div className="relative w-full h-full min-h-[480px] overflow-hidden bg-[#E6EBF1]">
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
       <LiveTrafficLabel className="absolute bottom-8 right-4 z-10 max-w-[260px]" />
 

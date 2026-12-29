@@ -93,7 +93,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
     (selectedVerification !== 'ALL' ? 1 : 0);
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E3E8EE]">
+    <div className="relative w-full h-full min-h-[480px] overflow-hidden bg-[#E3E8EE]">
       {/* 1. MAP VIEWPORT: Dominant Full-Screen Element */}
       <div className="absolute inset-0 z-0">
         <ChennaiLeafletMap
@@ -206,7 +206,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           <p className="text-[11px] text-[#5A6472] leading-snug">
-            Shows incidents active in the last 24 hours, closures still in force, and service complaints of the last 7 days. Older ones leave the map automatically.
+            Shows the record of the chosen date: problems reported that day, closures still in force, and service complaints of the 7 days before.
           </p>
 
           <div className="pt-2 border-t border-[#DDE2E8] flex items-center justify-between text-[11px]">
@@ -360,7 +360,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
               <span>·</span>
               <span>{selectedIncident.locality}</span>
             </div>
-            <p className="mt-1 text-xs text-[#5A6472]">First reported {selectedIncident.firstDetected} · latest {selectedIncident.latestReport}</p>
+            <p className="mt-1 text-xs text-[#5A6472]">{selectedIncident.dayNote && `${selectedIncident.dayNote} · `}First reported {selectedIncident.firstDetected} · latest {selectedIncident.latestReport}</p>
           </div>
 
           {/* Tabs */}

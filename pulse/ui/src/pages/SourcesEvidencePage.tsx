@@ -2,6 +2,8 @@ import React from 'react';
 import { Database, Info, XCircle } from 'lucide-react';
 import { useLive } from '../api/LiveData';
 import { ago } from '../api/adapter';
+import { dmy, useDay } from '../api/Day';
+import { SourcesRead } from '../components/incidents/SourcesRead';
 
 const STATUS_STYLE: Record<string, string> = {
   active: 'text-[#0F8F47] bg-[#0F8F47]/10',
@@ -18,6 +20,7 @@ const NOT_USED: { name: string; why: string }[] = [
 
 export const SourcesEvidencePage: React.FC = () => {
   const live = useLive();
+  const { date, isToday } = useDay();
   const active = live.sources.filter((s) => s.status === 'active').length;
 
   return (
@@ -27,6 +30,12 @@ export const SourcesEvidencePage: React.FC = () => {
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Sources &amp; Evidence</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">What each source delivered, and how much became an incident.</p>
         </div>
+      </div>
+
+      <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-[#5A6472]">
+        <h2 className="text-xs font-bold text-[#14181F] mb-1">{isToday ? 'Latest fetch' : `Read for ${dmy(date)}`}</h2>
+        <SourcesRead />
+        {!isToday && <p className="text-[11px] mt-1">The figures below are for all dates together, as of now.</p>}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

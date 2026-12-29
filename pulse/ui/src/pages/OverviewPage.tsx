@@ -4,6 +4,7 @@ import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { CategoryFilter } from '../api/Categories';
 import { useLive } from '../api/LiveData';
+import { dmy, useDay } from '../api/Day';
 import { ReportProblem } from '../components/incidents/ReportProblem';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -39,12 +40,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigateToCommitments,
 }) => {
   const live = useLive();
+  const { date, isToday, unknown } = useDay();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [showReport, setShowReport] = useState(false);
   // railway records of long-distance trains can be shown on request, but are never counted
   const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
   const complaints = counted.filter((i) => i.kind === 'service_issue').length;
   const records = counted.filter((i) => i.feedOnly).length;
+
+  // nothing was read for this date, so nothing can be counted
+  const shown = (n: number) => (!counted.length && unknown() ? '–' : n);
 
   const [activeLayers] = useState({
     incidents: true,
@@ -70,7 +75,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="pb-3 border-b border-[#DDE2E8] flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
-          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours, closures still in force, and service complaints of the last 7 days.</p>
+          <p className="text-xs md:text-sm text-[#5A6472]">{isToday ? 'Problems reported today, closures still in force, and service complaints of the last 7 days.' : `The record of ${dmy(date)}: problems reported that day and those that continued from earlier days.`}</p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
         <button onClick={() => setShowReport((v) => !v)} className="px-3 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F]">
@@ -100,28 +105,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       ) : (
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]">
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Active incidents</span>
-          <span className="text-3xl font-bold text-[#14181F] leading-tight block">{counted.length}</span>
+          <span className="text-xs text-[#5A6472] block">{isToday ? 'Active incidents' : 'Incidents on this date'}</span>
+          <span className={`${!counted.length && unknown() ? 'text-lg' : 'text-3xl'} font-bold text-[#14181F] leading-tight block`}>{counted.length || unknown() || 0}</span>
           <span className="text-[11px] text-[#5A6472]">
-            {counted.length - complaints} happening now, {complaints} service complaint{complaints === 1 ? '' : 's'}{records > 0 && ` · ${records} from railway records only`}{counted.length !== all.length && ` · of ${all.length} in all categories`}
+            {counted.length - complaints} {isToday ? 'happening now' : 'incidents'}, {complaints} service complaint{complaints === 1 ? '' : 's'}{records > 0 && ` · ${records} from railway records only`}{counted.length !== all.length && ` · of ${all.length} in all categories`}
           </span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Critical</span>
-          <span className="text-3xl font-bold text-[#D12B1F] leading-tight block">{counted.filter((i) => i.severity === 'CRITICAL').length}</span>
+          <span className="text-3xl font-bold text-[#D12B1F] leading-tight block">{shown(counted.filter((i) => i.severity === 'CRITICAL').length)}</span>
           <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.severity === 'HIGH').length} more at high</span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Corroborated or confirmed</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
-            {counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
+            {shown(counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length)}
           </span>
           <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Waiting for a reviewer</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
-            {incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length}
+            {shown(incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length)}
           </span>
           <a href="/review" target="_blank" rel="noreferrer" className="text-[11px] text-[#14181F] underline">Open review queue</a>
         </div>
@@ -190,7 +195,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <div className="space-y-2">
                 {live.loaded && needsAttentionIncidents.length === 0 && (
                   <div className="p-4 border border-dashed border-[#DDE2E8] text-sm text-[#5A6472]">
-                    <p className="font-semibold text-[#14181F]">No reports found today.</p>
+                    <p className="font-semibold text-[#14181F]">{unknown() ? `${unknown()}.` : isToday ? 'No reports found today.' : 'No reports found on this date.'}</p>
                     <div className="mt-1"><SourcesRead /></div>
                   </div>
                 )}
@@ -234,7 +239,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <p className="text-xs text-[#5A6472] line-clamp-1 mt-0.5">
                         {inc.aiInterpretation.extractedComplaint}
                       </p>
-                      <p className="text-[11px] text-[#5A6472] mt-0.5">First reported {inc.firstDetected} · latest {inc.latestReport}</p>
+                      <p className="text-[11px] text-[#5A6472] mt-0.5">{inc.dayNote && `${inc.dayNote} · `}First reported {inc.firstDetected} · latest {inc.latestReport}</p>
 
                       <div className="mt-1.5 pt-1.5 border-t border-[#DDE2E8] flex items-center justify-between text-[11px] text-[#5A6472]">
                         <span className="font-medium text-[#14181F] min-w-0 mr-2">{inc.category}{inc.kind === 'service_issue' && ' · Service complaint'}{inc.feedOnly && ' · Railway record via RailRadar'}</span>
@@ -266,7 +271,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
-                Last 7 days
+                {isToday ? 'Last 7 days' : `7 days up to ${dmy(date)}`}
               </span>
             </div>
             <p className="text-[11px] text-[#5A6472] mb-2">Incidents that people reported, per day (railway records excluded)</p>
@@ -274,13 +279,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               {week.map((d, i, arr) => {
                 const max = Math.max(1, ...arr.map((x) => x.incidents));
                 return (
-                  <div key={d.date} className="flex-1 flex flex-col items-center" title={`${d.date}: ${d.incidents} incidents, ${d.reports} reports`}>
+                  <div key={d.date} className="flex-1 flex flex-col items-center" title={d.recorded === false ? `${dmy(d.date)}: not recorded` : `${dmy(d.date)}: ${d.incidents} incidents, ${d.reports} reports`}>
                     <div
                       style={{ height: `${Math.max(2, (d.incidents / max) * 70)}px` }}
                       className={`w-full rounded-t-xs ${i === arr.length - 1 ? 'bg-[#FFC20E]' : 'bg-[#C9D0D9]'}`}
                     />
                     <span className="text-[10px] font-medium text-[#5A6472] mt-1">
-                      {new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' })}
+                      {d.recorded === false ? '–' : new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' })}
                     </span>
                   </div>
                 );
@@ -304,7 +309,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <span className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
                 Problem areas
               </span>
-              <span className="text-[11px] text-[#5A6472]">Last 24 h</span>
+              <span className="text-[11px] text-[#5A6472]">{isToday ? 'Today' : 'On this date'}</span>
             </div>
             <p className="text-[11px] text-[#5A6472] mb-2">Nearby incidents grouped within 1.5 km</p>
             <div className="space-y-1.5">
@@ -317,7 +322,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <span className="text-[10px] font-semibold text-[#D12B1F] bg-[#D12B1F]/10 px-1.5 py-0.5 rounded-sm shrink-0">{spot.trend}</span>
                 </div>
               ))}
-              {hotspots.length === 0 && <p className="text-[11px] text-[#5A6472]">No grouped areas right now.</p>}
+              {hotspots.length === 0 && <p className="text-[11px] text-[#5A6472]">{isToday ? 'No grouped areas right now.' : 'No grouped areas on this date.'}</p>}
             </div>
           </div>
           <div className="mt-2 pt-2 border-t border-[#DDE2E8] text-[11px] text-[#5A6472] flex items-center justify-between">
@@ -336,7 +341,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             {top ? (
               <>
                 <p className="text-xs text-[#14181F] leading-relaxed">
-                  {counted.length} active incident{counted.length === 1 ? '' : 's'}. Highest priority: <strong>{top.title}</strong> (
+                  {counted.length} {isToday ? 'active ' : ''}incident{counted.length === 1 ? '' : 's'}{isToday ? '' : ` on ${dmy(date)}`}. Highest priority: <strong>{top.title}</strong> (
                   {top.severity.toLowerCase()}, {top.relatedReportCount} report{top.relatedReportCount === 1 ? '' : 's'},{' '}
                   {VERIFICATION_LABEL[top.verificationStatus].toLowerCase()}).
                 </p>
@@ -346,7 +351,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 </p>
               </>
             ) : (
-              <p className="text-xs text-[#5A6472] leading-relaxed">No active incidents are being shown right now.</p>
+              <p className="text-xs text-[#5A6472] leading-relaxed">{unknown() ? `${unknown()}.` : isToday ? 'No active incidents are being shown right now.' : 'No incidents in the record of this date.'}</p>
             )}
           </div>
           <div className="pt-2 border-t border-[#DDE2E8] text-xs text-[#5A6472] flex items-center justify-between">

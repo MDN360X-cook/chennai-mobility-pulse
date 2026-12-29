@@ -251,7 +251,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   ];
 
   return (
-    <div role="dialog" aria-label={`Incident ${incident.id}: ${incident.title}`} className="no-print fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#DDE2E8] shadow-2xl z-50 flex flex-col overflow-hidden">
+    <div role="dialog" aria-label={`Incident ${incident.id}: ${incident.title}`} className="no-print fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#DDE2E8] shadow-2xl z-[520] flex flex-col overflow-hidden">
       <div className="p-4 lg:p-5 bg-[#FFFFFF] border-b border-[#DDE2E8] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 flex-wrap">
           <span className="font-mono text-sm font-bold text-[#14181F] bg-[#E8ECF1] px-2.5 py-1 rounded-sm">#{incident.id}</span>
@@ -298,7 +298,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           <span>·</span>
           <span className="flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" />
-            First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
+            {incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong> · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
           </span>
         </div>
       </div>

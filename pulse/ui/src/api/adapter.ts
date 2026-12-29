@@ -48,6 +48,8 @@ export interface BackendIncident {
   to_stop?: string | null;
   start_date?: string | null;
   end_date?: string | null;
+  /** this incident in the record of the chosen date */
+  day?: { date: string; state: 'new' | 'continuing' | 'resolved'; day_no: number; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
   first_seen: string;
   last_seen: string;
   n_reports: number;
@@ -265,6 +267,14 @@ export const dateRange = (a?: string | null, b?: string | null) => {
   return a && b ? (a === b ? f(a) : `${f(a)} to ${f(b)}`) : b ? `until ${f(b)}` : a ? `from ${f(a)}` : '';
 };
 
+/** "Continuing, day 3", and when it was added to a record that was already closed */
+const dayNote = (inc: BackendIncident) => {
+  const d = inc.day;
+  if (!d) return '';
+  const state = d.state === 'new' ? 'New' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
+  return state + (d.added_at ? ` · Added later, ${fmtTime(d.added_at)}` : '');
+};
+
 export function toIncident(inc: BackendIncident): Incident {
   // no subcategory means a person still has to decide (overcrowding with no bus, metro or train named)
   const type = inc.sub_category ?? inc.category;
@@ -310,6 +320,9 @@ export function toIncident(inc: BackendIncident): Incident {
     toStop: inc.to_stop,
     startDate: inc.start_date,
     endDate: inc.end_date,
+    dayNote: dayNote(inc),
+    dayState: inc.day?.state,
+    dayNo: inc.day?.day_no,
     linked: inc.related ?? [],
     categoryRaw: inc.category,
     location: inc.place,

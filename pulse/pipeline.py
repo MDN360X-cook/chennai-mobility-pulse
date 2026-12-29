@@ -152,6 +152,8 @@ def db():
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
         except sqlite3.OperationalError: pass
+    import days
+    days.init(con)
     return con
 
 def now_iso():
@@ -1190,16 +1192,21 @@ PEOPLE = ("AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=inci
 def _since(days=0, hours=0):
     return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
 
+def _until(on):
+    """The last moment of a Chennai date, or now. Statistics for a past date look back from there."""
+    now = datetime.now(timezone.utc)
+    return min(now, datetime.fromisoformat(f"{on}T00:00:00+05:30").astimezone(timezone.utc) + timedelta(days=1, seconds=-1)) if on else now
+
 def _only(subs):
     """SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query."""
     good = [s for s in subs or () if s in tx.SUBS]
     return "" if subs is None else " AND sub_category IN (%s)" % ",".join(f"'{s}'" for s in good)
 
-def locality_stats(con, days=30, include_feed=False, subs=None):
+def locality_stats(con, days=30, include_feed=False, subs=None, on=None):
     """Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days)."""
     rows = con.execute("SELECT place, category, sub_category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
-                       "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
-                       + ("" if include_feed else PEOPLE) + _only(subs), (_since(days),)).fetchall()
+                       "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                       + ("" if include_feed else PEOPLE) + _only(subs), ((_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat())).fetchall()
     by = collections.defaultdict(list)
     for r in rows:
         by[r["place"]].append(r)
@@ -1220,11 +1227,11 @@ def locality_stats(con, days=30, include_feed=False, subs=None):
                     "hotspot": len(rs) >= 3 or len(seen) >= 2})
     return sorted(out, key=lambda x: -x["score"])
 
-def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None):
+def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
     rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
-                       "WHERE lat IS NOT NULL AND " + OPEN_SQL + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
-                       + ("" if include_feed else PEOPLE) + _only(subs) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
+                       "WHERE lat IS NOT NULL AND " + (days_on(on) + " AND ?=?" if on else OPEN_SQL) + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND (status != 'resolved' OR ?) "
+                       + ("" if include_feed else PEOPLE) + _only(subs) + " ORDER BY severity DESC", (1, 1, on != today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
     groups = []
     for r in rows:
         for g in groups:
@@ -1244,8 +1251,8 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None):
                     "max_severity": max(i["severity"] or 0 for i in g["items"]), "radius_m": radius_m}
                    for g in groups), key=lambda x: -x["incidents"])
 
-def heat_points(con, days=7, category=None, include_feed=False):
-    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [_since(days)]
+def heat_points(con, days=7, category=None, include_feed=False, on=None):
+    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [(_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat()]
     if category:
         q += " AND category=?"
         args.append(category)
@@ -1253,34 +1260,40 @@ def heat_points(con, days=7, category=None, include_feed=False):
     return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
             for r in con.execute(q, args)]
 
-def trends_over_time(con, days=14, include_feed=False, subs=None):
+def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
     """Incidents and reports per day, plus per-category change between the two halves of the window."""
-    now = datetime.now(timezone.utc)
-    labels = [(now - timedelta(days=d)).date().isoformat() for d in range(days - 1, -1, -1)]
+    last = datetime.strptime(on, "%Y-%m-%d").date() if on else today()
+    labels = [(last - timedelta(days=d)).isoformat() for d in range(days - 1, -1, -1)]
+    since = datetime.fromisoformat(f"{labels[0]}T00:00:00+05:30").astimezone(timezone.utc).isoformat()
     per = {d: {"incidents": 0, "reports": 0} for d in labels}
     half = max(1, days // 2)
-    cut = (now - timedelta(days=half - 1)).date().isoformat()          # dates >= cut are the recent half
+    cut = labels[-half]          # dates >= cut are the recent half
     recent, prev = collections.Counter(), collections.Counter()
     recent_sub, prev_sub = collections.Counter(), collections.Counter()
-    for r in con.execute("SELECT category, sub_category, first_seen FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
-                         + ("" if include_feed else PEOPLE) + _only(subs), (_since(days),)):
-        d = str(r["first_seen"])[:10]
-        if d in per:
-            per[d]["incidents"] += 1
+    for r in con.execute("SELECT category, sub_category, first_seen FROM incidents WHERE first_seen >= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                         + ("" if include_feed else PEOPLE) + _only(subs), (since,)):
+        d = _day(r["first_seen"])
+        if d not in per:
+            continue
+        per[d]["incidents"] += 1
         (recent if d >= cut else prev)[r["category"]] += 1
         (recent_sub if d >= cut else prev_sub)[r["sub_category"] or r["category"]] += 1
     for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?" + _only(subs),
-                         (_since(days),)):
-        d = parse_time(r["posted_at"]).astimezone(timezone.utc).date().isoformat()
+                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND r.posted_at IS NOT NULL" + _only(subs)):
+        d = _day(r["posted_at"])
         if d in per:
             per[d]["reports"] += 1
     change = [{"category": c, "recent": recent[c], "previous": prev[c],
                "change_pct": round(100 * (recent[c] - prev[c]) / prev[c]) if prev[c] else None}
               for c in sorted(set(recent) | set(prev))]
-    return {"days": [{"date": d, **per[d]} for d in labels], "category_change": change,
+    known = {r["date"] for r in con.execute("SELECT date FROM day_records WHERE sources != '{}'")}      # a date nobody read has no count, not a zero
+    return {"days": [{"date": d, **per[d], "recorded": d in known or per[d]["reports"] > 0} for d in labels], "category_change": change,
             "sub_change": [{"category": c, "recent": recent_sub[c], "previous": prev_sub[c]} for c in sorted(set(recent_sub) | set(prev_sub))], "recent_window_days": half,
-            "note": "Counts of reports and incidents, not measured traffic. Dates are UTC; coverage depends on the sources collected."}
+            "note": "Counts of reports and incidents, not measured traffic. Dates are Chennai dates; coverage depends on the sources collected."}
+
+def days_on(on):
+    import days
+    return days.ON(on)
 
 IMPACT_W = {"low": 0.2, "moderate": 0.6, "high": 1.0}
 
@@ -1725,6 +1738,10 @@ def reverify_pending(con):
                            "AND (verified_at IS NULL OR verified_at < ?)", (since, cutoff)).fetchall():
         verify(con, dict(inc)); con.commit()
 
+def nothing_waiting(con):
+    """Has everything that was fetched been read? Posts that wait for the AI count as waiting, so a day is not closed without them."""
+    return not con.execute("SELECT 1 FROM raw_posts WHERE processed=0 LIMIT 1").fetchone()
+
 def verify_new(con):
     """Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources."""
     rows = con.execute("SELECT * FROM incidents WHERE verified_at IS NULL AND " + OPEN_SQL + " AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
@@ -1761,13 +1778,20 @@ def run_forever(stop=None):
         log.info("gave %d stored incident(s) a subcategory", len(done))
     if (n := upgrade_transit(con)):
         log.info("gave %d stored incident(s) a kind and scope", n)
+    import days
+    if (n := days.rebuild(con)):
+        log.info("daily records rebuilt from saved reports for %d date(s)", n)
     last_reverify = time.time() if DAILY else 0
     last_sweep = 0
     while not (stop and stop.is_set()):
         try:
             n = process_batch(con) or verify_new(con)
+            if n:
+                days.update(con)
             if time.time() - last_sweep > 300:
-                refresh_statuses(con); con.commit(); last_sweep = time.time()
+                refresh_statuses(con); con.commit(); days.update(con); last_sweep = time.time()
+            if not n and nothing_waiting(con):
+                days.close_due(con)
             if reverify_due(con, last_reverify, time.time()):
                 last_reverify = time.time(); reverify_pending(con); con.commit()
         except Exception as e:

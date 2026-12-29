@@ -5,6 +5,8 @@ import { Incident } from '../../types/mobility';
 import { Connection, getReviewer, setReviewer, useLive } from '../../api/LiveData';
 import { useLiveTraffic } from '../../api/LiveTraffic';
 import { ago, clock } from '../../api/adapter';
+import { useDay } from '../../api/Day';
+import { SyncButton } from './SyncButton';
 
 interface HeaderProps {
   currentPage: NavigationPage;
@@ -57,6 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
     .slice(0, 5);
 
   const traffic = useLiveTraffic();
+  const { isToday } = useDay();
   const mapTitle = MAP_TITLES[currentPage];
   const { snapshotAt, loaded } = useLive();
   const status =
@@ -69,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
     }`;
 
   return (
-    <header className="min-h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-3 sm:px-5 py-1.5 lg:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 shrink-0 z-20 select-none">
+    <header className="min-h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-3 sm:px-5 py-1.5 lg:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 shrink-0 relative z-[510] select-none">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 min-w-0 text-xs text-[#5A6472]">
         {mapTitle && (
           <span className="text-base font-semibold text-[#14181F]" style={{ fontFamily: 'var(--font-display)' }}>
@@ -92,9 +95,10 @@ export const Header: React.FC<HeaderProps> = ({
         {connection !== 'snapshot' && (
           <button
             onClick={traffic.toggle}
+            disabled={!isToday}
             aria-pressed={traffic.on}
-            title="Live traffic from TomTom, not recorded. Shown on the maps, read again every 15 minutes, and never counted."
-            className={toggle(traffic.on)}
+            title={isToday ? 'Live traffic from TomTom, not recorded. Shown on the maps, read again every 15 minutes, and never counted.' : 'Live traffic is never recorded, so a past date has none.'}
+            className={`${toggle(traffic.on)} disabled:opacity-40`}
           >
             Live traffic
           </button>
@@ -111,6 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
         </button>
+        {connection !== 'snapshot' && <SyncButton onDone={() => onRefreshData?.()} />}
 
         <div className="relative">
           <button
@@ -133,7 +138,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg py-2 z-50 text-xs">
               <div className="px-3 py-2 border-b border-[#DDE2E8] font-semibold text-[#14181F]">High or critical, reported by people</div>
               <div className="divide-y divide-[#DDE2E8] max-h-72 overflow-y-auto">
-                {alerts.length === 0 && <p className="p-3 text-[#5A6472]">Nothing high-priority right now.</p>}
+                {alerts.length === 0 && <p className="p-3 text-[#5A6472]">{isToday ? 'Nothing high-priority right now.' : 'Nothing high-priority on this date.'}</p>}
                 {alerts.map((a) => (
                   <div
                     key={a.id}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, BarChart2, PieChart, ShieldCheck, Languages, Info } from 'lucide-react';
 import { Incident, VerificationStatus } from '../../types/mobility';
 import { mainOf, pairLabel, useCategories } from '../../api/Categories';
+import { useDay } from '../../api/Day';
 import { LocalityStat, TrendsResponse, getJSON } from '../../api/LiveData';
 import { VERIFICATION_LABEL } from '../../api/adapter';
 
@@ -26,7 +27,10 @@ const tally = <T,>(items: T[], key: (x: T) => string) =>
   Object.entries(items.reduce<Record<string, number>>((a, x) => ({ ...a, [key(x)]: (a[key(x)] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
 
 export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incidents }) => {
-  const { query } = useCategories();
+  const { query: cats } = useCategories();
+  const { isToday, query: dayQuery } = useDay();
+  const query = cats + dayQuery;
+  const when = isToday ? 'Active now' : 'On this date';
   const [areaSort, setAreaSort] = useState<'count' | 'severity'>('count');
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [localities, setLocalities] = useState<LocalityStat[]>([]);
@@ -82,7 +86,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 <h3 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5">
                   Incident volume over time
                 </h3>
-                <p className="text-xs text-[#5A6472]">Unique incidents compared with public reports (UTC days)</p>
+                <p className="text-xs text-[#5A6472]">Unique incidents compared with public reports (Chennai dates)</p>
               </div>
               <div className="flex items-center gap-3 text-xs text-[#5A6472]">
                 <span className="flex items-center gap-1.5">
@@ -97,13 +101,13 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             </div>
             <div className="h-56 flex items-end gap-1.5 pt-4 border-b border-[#DDE2E8]">
               {series.map((d) => (
-                <div key={d.date} className="flex-1 flex flex-col items-center h-full justify-end group min-w-0">
+                <div key={d.date} className="flex-1 flex flex-col items-center h-full justify-end group min-w-0" title={d.recorded === false ? 'Not recorded' : undefined}>
                   <div className="w-full flex items-end justify-center gap-0.5 h-[170px]">
                     <div style={{ height: `${(d.reports / maxReports) * 160}px` }} className="w-1/3 bg-[#E3E8EE] group-hover:bg-[#C9D0D9] rounded-t-xs" title={`${d.reports} reports`} />
                     <div style={{ height: `${(d.incidents / maxIncidents) * 160}px` }} className="w-1/2 bg-[#FFC20E] group-hover:bg-[#E5AC00] rounded-t-xs" title={`${d.incidents} incidents`} />
                   </div>
                   <span className="text-[10px] font-medium text-[#5A6472] mt-1.5 block truncate">
-                    {days <= 14 ? new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : d.date.slice(5)}
+                    {d.recorded === false ? <span className="text-[#9AA4B2]" aria-label={`${d.date}, not recorded`}>–</span> : days <= 14 ? new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : d.date.slice(5)}
                   </span>
                 </div>
               ))}
@@ -179,7 +183,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
               Issue categories
             </h3>
-            <span className="text-[11px] text-[#5A6472]">Active now</span>
+            <span className="text-[11px] text-[#5A6472]">{when}</span>
           </div>
           <div className="space-y-2">
             {byCategory.map(([cat, n]) => {
@@ -209,7 +213,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
               Verification mix
             </h3>
-            <span className="text-[11px] text-[#5A6472]">Active now</span>
+            <span className="text-[11px] text-[#5A6472]">{when}</span>
           </div>
           <div className="space-y-2">
             {byStatus.map(([st, n]) => (
@@ -254,7 +258,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 ))}
               </div>
             </div>
-            {people.length === 0 && <p className="text-xs text-[#5A6472]">No reported incidents right now.</p>}
+            {people.length === 0 && <p className="text-xs text-[#5A6472]">{isToday ? 'No reported incidents right now.' : 'No reported incidents on this date.'}</p>}
           </div>
         </div>
       </div>

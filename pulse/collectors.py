@@ -14,7 +14,7 @@ Sources (no paid APIs, no logins to scraped sites):
 pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-dotenv
 .env: BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
 """
-import os, re, json, sqlite3, hashlib, logging, time, threading
+import os, re, json, math, sqlite3, hashlib, logging, time, threading
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urljoin, quote, unquote
 from urllib import robotparser
@@ -107,6 +107,12 @@ def note_result(con, job, state):
         now = {}
     now[job] = {"state": state, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     set_cursor(con, "source_results", json.dumps(now))
+    if state != "skipped":                               # the daily record says which sources were read for which dates
+        import days
+        days.init(con)
+        days.note_fetch(con, {job: state}, get_cursor(con, f"read_ok:{job}") or get_cursor(con, "last_fetch"))
+    if state in ("ok", "partly"):
+        set_cursor(con, f"read_ok:{job}", now[job]["at"])
 
 def live_job(fn):
     """Live mode: a poll that got an answer moves the 'last fetched' time shown in the dashboard."""
@@ -115,9 +121,22 @@ def live_job(fn):
         con = db(); note_result(con, fn.__name__, state)
         if state in ("ok", "partly"):
             set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat())
+            now = datetime.now(IST)                      # earlier days are closed after the fetch hour in live mode too
+            if now.hour >= FETCH_HOUR and con.execute("SELECT 1 FROM day_records WHERE state='open' AND date < ?", (now.date().isoformat(),)).fetchone():
+                set_cursor(con, "close_before", now.date().isoformat())
         con.commit(); con.close()
     job.__name__ = fn.__name__
     return job
+
+CATCH_UP_DAYS = 7
+
+def look_back(con, job, now=None):
+    """How many days back to read a source: since it last answered, at least 2 days (sites list some items late) and at most 7."""
+    last = get_cursor(con, f"read_ok:{job}") or get_cursor(con, "last_fetch")
+    if not last:
+        return 2
+    gone = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(last)).total_seconds() / 86400
+    return min(CATCH_UP_DAYS, max(2, math.ceil(gone) + 1))
 
 def iso(dt):
     return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -139,7 +158,7 @@ def allowed(url):
 # personal messages are touched. Set the channels in .env:  TG_CHANNELS=chennai,anotherchannel   (leave empty to turn it off).
 # Checked 6 Nov 2026: "chennai" is live but posts culture, not traffic. No public Chennai traffic channel was found; add one when you know it.
 TG_CHANNELS = [c.strip().lstrip("@") for c in os.getenv("TG_CHANNELS", "chennai").split(",") if c.strip()]
-TG_MAX_DAYS = 3
+TG_MAX_DAYS = 7                                          # only messages after the last one read are looked at, so this matters after a gap
 
 def parse_tg(html):
     """-> [(message id, text, ISO time or None)] from a t.me/s/<channel> page."""
@@ -177,15 +196,15 @@ def poll_tg_web():
 
 # ---------- 3. News RSS + full article text ----------
 FEEDS = [
-    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
-    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:{days}d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:{days}d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:{days}d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:{days}d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:{days}d&hl=ta&gl=IN&ceid=IN:ta",
     # suburban trains: headlines often say only "EMU"
-    "https://news.google.com/rss/search?q=Chennai+(EMU+OR+%22suburban+trains%22+OR+%22local+trains%22+OR+%22line+block%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=Chennai+(EMU+OR+%22suburban+trains%22+OR+%22local+trains%22+OR+%22line+block%22)+when:{days}d&hl=en-IN&gl=IN&ceid=IN:en",
     # DT Next's own RSS returns no articles, so read it through a site-limited search
-    "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:{days}d&hl=en-IN&gl=IN&ceid=IN:en",
 ]
 # Bus, metro and suburban train searches. The first run reads the last 7 days, later ones the time since the last run
 TRANSIT_SEARCHES = [
@@ -226,13 +245,13 @@ def article_text(url):
 def poll_rss():
     import pipeline
     con, new = db(), 0
-    transit = transit_feeds(get_cursor(con, "news:transit"))
+    transit, days = transit_feeds(get_cursor(con, "news:transit")), look_back(con, "poll_rss")
     title_key = lambda t: re.sub(r"\W+", " ", (t or "").split("\n")[0].lower()).strip()[:120]
     week = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
     # the searches overlap: the same headline of the same paper is stored, and read by the AI, once
     had = {(a, title_key(t)) for a, t in con.execute("SELECT author_hash, text FROM raw_posts WHERE source='news' AND fetched_at > ?", (week,))}
     good = 0
-    for f in FEEDS + list(DIRECT_FEEDS) + transit:
+    for f in [x.replace("{days}", str(days)) for x in FEEDS] + list(DIRECT_FEEDS) + transit:
         try:
             r = requests.get(f, headers=UA, timeout=20)
             r.raise_for_status()
@@ -647,6 +666,10 @@ def poll_railways():
     if not key:
         return
     con, new = db(), 0
+    asked = get_cursor(con, "railradar_asked")
+    if asked and datetime.now(timezone.utc) - datetime.fromisoformat(asked) < timedelta(hours=8, minutes=-5):
+        logging.info("railways: asked less than 8 hours ago, so not again (100 free requests a month)"); con.close()
+        return
     calls = [("/trains/exceptions", {"type": "all"}, parse_rail_exceptions)] + [
         (f"/stations/{c}/live", {"hours": 4}, parse_rail_board) for c in RAIL_STATIONS]
     for path, params, parse in calls:
@@ -654,6 +677,7 @@ def poll_railways():
             r = requests.get(RAIL_BASE + path, params=params, timeout=30, headers={"Authorization": f"Bearer {key}", **UA})
         except Exception as ex:
             logging.warning("railradar %s failed: %s", path, ex); continue
+        set_cursor(con, "railradar_asked", datetime.now(timezone.utc).isoformat()); con.commit()
         left = r.headers.get("X-RateLimit-Remaining-Month")
         if r.status_code in (401, 403, 429):
             logging.warning("railradar %s: HTTP %s (key missing/inactive or monthly quota used up); stopping", path, r.status_code); break
@@ -776,10 +800,10 @@ def _yt_intro(desc):
 def _yt_videos(con):                                                  # {video_id: title} from both finders
     return {**json.loads(YT_SEARCH and get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
 
-def _yt_uploads(name, cid, since):
+def _yt_uploads(name, cid, since, pages=YT_MAX_PAGES):
     """The channel's uploads since `since` (newest first), a page of 50 at a time."""
     out, page = [], None
-    for _ in range(YT_MAX_PAGES):
+    for _ in range(pages):
         try:
             r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=50, **({"pageToken": page} if page else {}))
         except requests.RequestException as ex:
@@ -801,11 +825,12 @@ def find_yt_news_videos():
     if not key:
         return
     con, vids, new = db(), {}, 0
-    since = iso(datetime.now(timezone.utc) - timedelta(days=2))
+    days = look_back(con, "find_yt_news_videos")
+    since = iso(datetime.now(timezone.utc) - timedelta(days=days))
     con.execute("CREATE TABLE IF NOT EXISTS yt_videos(video_id TEXT PRIMARY KEY, channel TEXT, title TEXT, intro TEXT, published_at TEXT)")
     con.execute("DELETE FROM yt_videos WHERE published_at < ?", (iso(datetime.now(timezone.utc) - timedelta(days=7)),))
     for name, cid in {**NEWS_CHANNELS, **VERIFY_CHANNELS}.items():
-        items = _yt_uploads(name, cid, since)
+        items = _yt_uploads(name, cid, since, YT_MAX_PAGES * days // 2)
         for s in items:                                               # every headline is kept as something to check incidents against
             con.execute("INSERT OR REPLACE INTO yt_videos VALUES(?,?,?,?,?)", (s["resourceId"]["videoId"], name, s.get("title", ""),
                                                                                _yt_intro(s.get("description")), s.get("publishedAt")))
@@ -895,17 +920,25 @@ def yesterday():
     d = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
     return d.astimezone(timezone.utc).isoformat()
 
+def _read_sources():
+    """Every source once, one after another. One source failing never stops the rest. -> {job: state}"""
+    _run.update(sources={fn.__name__: "waiting" for fn, _ in JOBS})
+    for fn, _ in JOBS:
+        _run["sources"][fn.__name__] = "reading"
+        state = run_job(fn)
+        con = db(); note_result(con, fn.__name__, state); con.commit(); con.close()
+        _run["sources"][fn.__name__] = state
+    return dict(_run["sources"])
+
 def fetch_all(catch_up=False):
-    """Every source once, one after another. One source failing never stops the rest."""
+    """The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due)."""
     if not _fetching.acquire(blocking=False):
         logging.info("fetch already running"); return
     try:
         logging.info("daily fetch: started")
+        _start_run("daily")
         con = db(); set_cursor(con, "fetch_started", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
-        result = {}
-        for fn, _ in JOBS:
-            result[fn.__name__] = run_job(fn)
-            con = db(); note_result(con, fn.__name__, result[fn.__name__]); con.commit(); con.close()
+        result = _read_sources()
         logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
         import retention
@@ -914,26 +947,91 @@ def fetch_all(catch_up=False):
             logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
         if any(v in ("ok", "partly") for v in result.values()):
             set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+            set_cursor(con, "close_before", datetime.now(IST).date().isoformat())
         else:
             logging.warning("daily fetch: no source answered, so it does not count as done")
         con.commit(); con.close()
         logging.info("daily fetch: finished, next one at %02d:00", FETCH_HOUR)
     finally:
+        _run["finished_at"] = _run["finished_at"] or datetime.now(timezone.utc).isoformat()
         _fetching.release()
+
+# ---------- Sync now: the same sources, on request ----------
+SYNC_GAP, SYNC_PER_DAY = timedelta(minutes=10), 6
+_run = {"kind": None, "started_at": None, "finished_at": None, "sources": {}, "last_incident": 0, "last_post": 0}
+
+def _start_run(kind):
+    con = db()
+    top = lambda q: (con.execute(q).fetchone() or [0])[0] or 0
+    try:
+        last = top("SELECT max(id) FROM incidents")
+    except sqlite3.OperationalError:                     # the pipeline has not made its tables yet
+        last = 0
+    _run.update(kind=kind, started_at=datetime.now(timezone.utc).isoformat(), finished_at=None, sources={}, last_incident=last,
+                last_post=top("SELECT max(rowid) FROM raw_posts"))
+    con.close()
+
+def sync_wait(con, now=None):
+    """-> (when the next sync may start or None for now, how many are left today)."""
+    now = now or datetime.now(timezone.utc)
+    done = [datetime.fromisoformat(x) for x in json.loads(get_cursor(con, "sync_times") or "[]")]
+    mine = [x for x in done if x.astimezone(IST).date() == now.astimezone(IST).date()]
+    left = max(0, SYNC_PER_DAY - len(mine))
+    if not left:
+        return (now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc), 0
+    if done and now < done[-1] + SYNC_GAP:
+        return done[-1] + SYNC_GAP, left
+    return None, left
+
+def start_sync():
+    """Start one sync in the background. -> 'started', 'running' (a sync or the daily fetch is at work) or 'wait'."""
+    if not _fetching.acquire(blocking=False):
+        return "running"
+    try:
+        con = db()
+        wait, _ = sync_wait(con)
+        if wait:
+            con.close(); _fetching.release()
+            return "wait"
+        times = json.loads(get_cursor(con, "sync_times") or "[]")[-(SYNC_PER_DAY - 1):]
+        set_cursor(con, "sync_times", json.dumps(times + [datetime.now(timezone.utc).isoformat()])); con.commit(); con.close()
+        _start_run("sync")
+        threading.Thread(target=_sync, daemon=True).start()
+    except Exception:
+        _fetching.release(); raise
+    return "started"
+
+def _sync():
+    """Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set."""
+    try:
+        result = _read_sources()
+        if any(v in ("ok", "partly") for v in result.values()):
+            con = db(); set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
+        logging.info("sync: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
+    finally:
+        _run["finished_at"] = datetime.now(timezone.utc).isoformat()
+        _fetching.release()
+
+def fetch_if_due():
+    """Every 15 minutes: a fetch that was missed (laptop off or asleep), or that got no answer, is done now."""
+    con = db(); last = get_cursor(con, "last_fetch"); con.close()
+    if last is None or fetch_due(last):
+        fetch_all(last is None)                          # the first run also re-reads yesterday
 
 def fetch_due(last, now=None):
     """Has today's fetch been missed (laptop off or asleep at the fetch hour)?"""
     now = (now or datetime.now(timezone.utc)).astimezone(IST)
     due = now.replace(hour=FETCH_HOUR, minute=0, second=0, microsecond=0)
-    return now >= due and (last is None or datetime.fromisoformat(last) < due)
+    if now < due:                                        # started before today's hour: yesterday's may have been missed too
+        due -= timedelta(days=1)
+    return last is None or datetime.fromisoformat(last) < due
 
 def _add_daily(s):
     con = db(); last = get_cursor(con, "last_fetch"); con.close()
     # a laptop asleep at the fetch hour runs it on waking (no grace limit), and only once
     s.add_job(fetch_all, "cron", hour=FETCH_HOUR, minute=0, timezone="Asia/Kolkata", misfire_grace_time=None, coalesce=True, max_instances=1)
-    if last is None or fetch_due(last):
-        s.add_job(fetch_all, args=[last is None], next_run_time=datetime.now(timezone.utc))     # the first run also re-reads yesterday
-    else:
+    s.add_job(fetch_if_due, "interval", minutes=15, next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
+    if last is not None and not fetch_due(last):
         logging.info("daily fetch: next one at %02d:00", FETCH_HOUR)
 
 def _add_jobs(s):

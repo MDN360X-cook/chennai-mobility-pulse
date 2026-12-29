@@ -3,6 +3,7 @@ import { AlertTriangle, Flame, History, Repeat, Zap } from 'lucide-react';
 import { Incident } from '../types/mobility';
 import { pairLabel } from '../api/Categories';
 import { useLive } from '../api/LiveData';
+import { dmy, useDay } from '../api/Day';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago } from '../api/adapter';
 
 interface AIIntelligencePageProps {
@@ -14,6 +15,7 @@ const statusWord = (s: string) => s.replace(/_/g, ' ');
 
 export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incidents, onNavigateToIncident }) => {
   const live = useLive();
+  const { date, isToday, unknown } = useDay();
   const insights = live.insights;
   const people = incidents.filter((i) => !i.feedOnly);
   const top = people.slice(0, 4);
@@ -25,16 +27,16 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
       <div className="pb-3 border-b border-[#DDE2E8]">
         <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Briefing</h1>
         <p className="text-xs md:text-sm text-[#5A6472]">
-          A summary of the current evidence. No forecasting.
+          {isToday ? 'A summary of the current evidence.' : `A summary of the record of ${dmy(date)}.`} No forecasting.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <section className="lg:col-span-7 p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3">
           <h2 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5">
-            Needs attention now
+            {isToday ? 'Needs attention now' : 'Highest priority on this date'}
           </h2>
-          {top.length === 0 && <p className="text-sm text-[#5A6472]">No incidents reported by people are active right now.</p>}
+          {top.length === 0 && <p className="text-sm text-[#5A6472]">{unknown() ? `${unknown()}.` : isToday ? 'No incidents reported by people are active right now.' : 'No incidents reported by people in the record of this date.'}</p>}
           {top.map((i) => (
             <div key={i.id} onClick={() => onNavigateToIncident(i.id)} className="p-3 border border-[#DDE2E8] rounded-sm hover:border-[#FFC20E] cursor-pointer transition-colors">
               <div className="flex items-center justify-between gap-2">
@@ -42,7 +44,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
                 <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-sm ${VERIFICATION_STYLE[i.verificationStatus]}`}>{VERIFICATION_LABEL[i.verificationStatus]}</span>
               </div>
               <p className="text-xs text-[#5A6472] mt-1">
-                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} · first reported {i.firstDetected} · latest {i.latestReport} ({ago(i.lastSeenAt)})
+                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} · {i.dayNote && `${i.dayNote} · `}first reported {i.firstDetected} · latest {i.latestReport} ({ago(i.lastSeenAt)})
               </p>
               <p className="text-xs text-[#14181F] mt-1.5">{i.verifyReason}</p>
               {i.impact && i.impact.factors.length > 0 && (
@@ -61,7 +63,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
             </h2>
             <p className="text-[11px] text-[#5A6472] mb-2">Three or more reports in 30 minutes, at least twice the usual rate.</p>
             {(insights?.emerging ?? []).length === 0 ? (
-              <p className="text-sm text-[#5A6472]">None detected right now.</p>
+              <p className="text-sm text-[#5A6472]">{isToday ? 'None detected right now.' : 'Not recorded. Sudden increases are only watched live.'}</p>
             ) : (
               (insights?.emerging ?? []).map((e) => (
                 <div key={e.place} className="text-sm flex items-center justify-between py-1.5 border-b border-[#DDE2E8] last:border-0">
@@ -77,7 +79,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
               Problem areas
             </h2>
             {live.hotspots.length === 0 ? (
-              <p className="text-sm text-[#5A6472]">No grouped areas right now.</p>
+              <p className="text-sm text-[#5A6472]">{isToday ? 'No grouped areas right now.' : 'No grouped areas on this date.'}</p>
             ) : (
               live.hotspots.slice(0, 5).map((h) => (
                 <div key={h.id} className="text-sm flex items-center justify-between py-1.5 border-b border-[#DDE2E8] last:border-0">

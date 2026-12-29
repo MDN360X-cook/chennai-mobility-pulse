@@ -89,13 +89,16 @@ def add(con, title, place, deadline, department, actor):
     con.commit()
 
 
-def listing(con):
+def listing(con, on=None):
+    """The register, as of today or of an earlier Chennai date: only what was announced by then, with its state on that day."""
     if not pipeline.DEMO:                              # the hosted snapshot is read-only and already holds the register
         init(con); extract(con)
-    today = datetime.now(timezone.utc).date()
-    out = []
+    today = datetime.strptime(on, "%Y-%m-%d").date() if on else pipeline.today()
+    until, out = pipeline._until(on), []
     for c in con.execute("SELECT * FROM commitments ORDER BY COALESCE(deadline,'9999'), id").fetchall():
         d = dict(c)
+        if on and pipeline.parse_time(c["announced_at"]) > until:
+            continue
         reach = max(1500, 2 * (c["radius_m"] or 0))
         dl = datetime.fromisoformat(c["deadline"]).date() if c["deadline"] else None
         start = pipeline.parse_time(c["announced_at"])
@@ -104,7 +107,7 @@ def listing(con):
         since = start.isoformat()
         near = []
         for i in con.execute("SELECT id, category, sub_category, place, lat, lon, first_seen, last_seen, severity_band, summary FROM incidents "
-                             "WHERE last_seen > ? AND verification != 'rejected' " + pipeline.PEOPLE, (since,)):
+                             "WHERE last_seen > ? AND first_seen <= ? AND verification != 'rejected' " + pipeline.PEOPLE, (since, until.isoformat())):
             if pipeline.haversine_m(c["lat"], c["lon"], i["lat"], i["lon"]) <= reach:
                 near.append(dict(i))
         after = [i for i in near if dl and pipeline.parse_time(i["last_seen"]).date() > dl]

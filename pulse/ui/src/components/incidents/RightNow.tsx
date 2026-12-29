@@ -1,3 +1,4 @@
+import { useDay } from '../../api/Day';
 import React, { useEffect, useState } from 'react';
 
 interface Flow {
@@ -7,7 +8,9 @@ interface Flow {
 }
 
 /** TomTom's speed at the incident's position at this moment. Read when the panel opens, shown, never stored and not part of any verdict. */
-export const RightNow: React.FC<{ id: string | number }> = ({ id }) => {
+export const RightNow: React.FC<{ id: string | number }> = ({ id }) => (useDay().isToday ? <Now id={id} /> : null);
+
+const Now: React.FC<{ id: string | number }> = ({ id }) => {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [note, setNote] = useState('Checking…');
   const [caption, setCaption] = useState('');

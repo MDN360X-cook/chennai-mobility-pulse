@@ -6,6 +6,7 @@ import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
 import { CategoryFilter } from '../api/Categories';
 import { VERIFICATION_LABEL } from '../api/adapter';
+import { useDay } from '../api/Day';
 
 interface IncidentManagementPageProps {
   /** before the category filter */
@@ -27,6 +28,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   loading = false,
 }) => {
   const [showReport, setShowReport] = useState(false);
+  const { date, isToday, unknown } = useDay();
 
   // railway records of long-distance trains can be listed, but are never counted
   const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
@@ -36,23 +38,26 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   const unverified = counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
   const solid = counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length;
 
+  // nothing was read for this date, so nothing can be counted
+  const shown = (n: number) => (!total && unknown() ? '–' : n);
+
   const handleRowClick = (incident: Incident) => {
     onSelectIncident(incident);
     onOpen(incident);
   };
 
   const exportCsv = () => {
-    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance'];
+    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance', 'RecordDate', 'DayState', 'DayNumber'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = incidents.map((inc) => [
       inc.id, inc.title, inc.category, inc.main, inc.sub, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
       VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
-      inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no',
+      inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no', date, inc.dayState, inc.dayNo,
     ].map(q).join(','));
     const blob = new Blob(['\ufeff' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `chennai_incidents_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `chennai_incidents_${date}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   };
@@ -93,28 +98,28 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
             <span className="text-xs text-[#5A6472] font-medium block">Incidents shown</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#14181F] mt-0.5 block">{total}</span>
+            <span className={`${!total && unknown() ? 'text-sm' : 'text-xl lg:text-2xl'} font-bold text-[#14181F] mt-0.5 block`}>{total || unknown() || 0}</span>
           </div>
-          <span className="text-[10px] text-[#5A6472] text-right">{total - complaints} happening now<br />{complaints} service complaint{complaints === 1 ? '' : 's'}</span>
+          {!(!total && unknown()) && <span className="text-[10px] text-[#5A6472] text-right">{total - complaints} {isToday ? 'happening now' : 'incidents'}<br />{complaints} service complaint{complaints === 1 ? '' : 's'}</span>}
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
             <span className="text-xs text-[#D12B1F] font-medium block">Critical</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#D12B1F] mt-0.5 block">{critical}</span>
+            <span className="text-xl lg:text-2xl font-bold text-[#D12B1F] mt-0.5 block">{shown(critical)}</span>
           </div>
           <span className="text-[10px] text-[#D12B1F] text-right font-medium">Highest<br />severity band</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
             <span className="text-xs text-[#C77700] font-medium block">Unverified</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{unverified}</span>
+            <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{shown(unverified)}</span>
           </div>
           <span className="text-[10px] text-[#C77700] text-right font-medium">No other source<br />yet</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
             <span className="text-xs text-[#0F8F47] font-medium block">Corroborated or confirmed</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{solid}</span>
+            <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{shown(solid)}</span>
           </div>
           <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by<br />other sources</span>
         </div>

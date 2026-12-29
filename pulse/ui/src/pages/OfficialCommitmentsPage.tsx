@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { shortLabel } from '../api/Categories';
 import { ClipboardCheck, ExternalLink, Plus } from 'lucide-react';
 import { getJSON, getReviewer } from '../api/LiveData';
+import { useDay } from '../api/Day';
 
 interface Commitment {
   id: number;
@@ -34,6 +35,7 @@ const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', {
 
 /** Announced projects and deadlines, compared with what people report nearby. Only an official source can mark one complete; we never do. */
 export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident }) => {
+  const { query: dayQuery } = useDay();
   const [items, setItems] = useState<Commitment[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState({ title: '', place: '', deadline: '', department: '' });
@@ -41,10 +43,10 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
   const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
-    getJSON<{ commitments: Commitment[] }>('/api/commitments')
+    getJSON<{ commitments: Commitment[] }>(`/api/commitments${dayQuery.replace('&', '?')}`)
       .then((r) => { setItems(r.commitments); setFailed(false); })
       .catch(() => setFailed(true));
-  }, []);
+  }, [dayQuery]);
   useEffect(load, [load]);
 
   const submit = async (e: React.FormEvent) => {
