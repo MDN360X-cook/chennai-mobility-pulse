@@ -111,7 +111,7 @@ def assess(inc, ctx):
 def context_for(con, inc):
     """Gathers the outside data an engine needs for one incident row. Live TomTom values are left out on purpose: they may be shown, never used."""
     try:
-        rain = weather.rain(inc["lat"], inc["lon"], inc["first_seen"]) if inc["category"] == "waterlogging" else None
+        rain = weather.rain(inc["lat"], inc["lon"], inc["first_seen"]) if inc["category"] == "waterlogging" and inc["lat"] is not None else None
     except Exception:
         rain = None
     n = con.execute("SELECT count(*) c FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc["id"],)).fetchone()["c"]

@@ -8,7 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { VERIFICATION_LABEL, VERIFICATION_STYLE } from '../../api/adapter';
+import { dateRange, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../../api/adapter';
 
 interface IncidentTableProps {
   incidents: Incident[];
@@ -16,6 +16,8 @@ interface IncidentTableProps {
   selectedIncidentId?: string;
   /** first load still running: show placeholder rows */
   loading?: boolean;
+  /** nothing is active in the chosen categories, before any search */
+  nothingToday?: boolean;
   /** shown under "no incidents" when nothing matches, e.g. a button to reveal the feed-only incidents */
   emptyHint?: React.ReactNode;
 }
@@ -27,6 +29,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   onSelectIncident,
   selectedIncidentId,
   loading = false,
+  nothingToday = false,
   emptyHint,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -215,17 +218,17 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     </td>
 
                     {/* Issue */}
-                    <td className="py-3 px-4 max-w-sm">
+                    <td className="py-3 px-4 max-w-[19rem]" title={item.title}>
                       <div className="font-semibold text-sm text-[#14181F] group-hover:text-[#14181F] transition-colors truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#5A6472] truncate">{item.category}{item.longDistance && ' · Long-distance train'}</div>
+                      <div className="text-xs text-[#5A6472] truncate">{[item.category, item.kind === 'service_issue' && 'Service complaint', item.feedOnly && 'Railway record via RailRadar', item.longDistance && 'Long-distance train', dateRange(item.startDate, item.endDate)].filter(Boolean).join(' · ')}</div>
                     </td>
 
                     {/* Location */}
-                    <td className="py-3 px-4 text-[#14181F]">
+                    <td className="py-3 px-4 text-[#14181F] max-w-[14rem]" title={item.location}>
                       <div className="font-medium text-sm truncate">{item.location}</div>
-                      <div className="text-xs text-[#5A6472]">{item.locality} · {item.zone}</div>
+                      <div className="text-xs text-[#5A6472]">{item.zone}</div>
                     </td>
 
                     {/* Detected */}
@@ -282,8 +285,8 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
               ) : (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-[#5A6472] text-sm">
-                    <p className="font-semibold text-[#14181F]">No incidents to show.</p>
-                    <p className="mt-1">Nothing matches the search and filters, or nothing is active right now.</p>
+                    <p className="font-semibold text-[#14181F]">{nothingToday ? 'No reports found today.' : 'No incidents to show.'}</p>
+                    {!nothingToday && <p className="mt-1">Nothing matches the search and filters.</p>}
                     {emptyHint && <div className="mt-3">{emptyHint}</div>}
                   </td>
                 </tr>

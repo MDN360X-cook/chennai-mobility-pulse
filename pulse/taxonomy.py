@@ -5,7 +5,7 @@ filters, icons) reads it from here; the UI gets it from GET /api/taxonomy.
 The main category is always looked up from the subcategory, never guessed separately. `old` is the closest of the 11 category names used
 before; incidents.category keeps it so older code still works.
 """
-import re
+import re, unicodedata
 
 MAINS = [("mtc_bus", "MTC Bus", "MTC பேருந்து", "bus"), ("metro", "Metro", "மெட்ரோ", "metro"),
          ("suburban", "Suburban Train", "புறநகர் ரயில்", "train"), ("general", "General Issues", "பொதுப் பிரச்சினைகள்", "traffic")]
@@ -102,7 +102,7 @@ METRO_WORKS = _rx(r"metro[\s-]*(rail|train)?[\s-]*(phase[\s-]*(2|ii|two)[\s-]*)?
 METRO_WATER = _rx(r"metro ?water|குடிநீர் வாரிய")                                 # the water board digs up roads; it runs no trains
 METRO = _rx(r"\bmetros?\b|\bcmrl\b|மெட்ரோ")
 STATION = _rx(r"railway station|rly stn|ரயில் ?நிலைய\S*")                          # a landmark, not a train
-TRAIN = _rx(r"\btrains?\b|suburban (rail|service|line)|\bm?emus?\b|\bmrts\b|railway|\blocal train|ரயில்|இரயில்|ரெயில்|derail|தடம் ?புர")
+TRAIN = _rx(r"\btrains?\b|suburban (rail|service|line)|\boverhead (cable|wire|line)|\bm?emus?\b|\bmrts\b|railway|\blocal train|ரயில்|இரயில்|ரெயில்|derail|தடம் ?புர")
 BUS = _rx(r"\bbus(es)?\b|\bmtc\b|பேருந்து|பஸ்|மாநகரப்? ?போக்குவரத்து")
 MTC = _rx(r"\bmtc\b|metropolitan transport|\bcity bus|மாநகரப்? ?(போக்குவரத்து|பேருந்து|பஸ்|அரசு)|\b([a-z]\d{1,3}|\d{1,3}[a-z]{1,2}) (bus|பஸ்)|\bbus (no\.? ?|number |route )?([a-z]\d{1,3}|\d{1,3}[a-z]{1,2})\b|\broute (no\.? ?)?\d")
 OTHER_BUS = _rx(r"\b(private|omni|college|school|company|tourist|staff|contract) (\w+ )?bus|\b(tnstc|setc|ksrtc|apsrtc)\b|தனியார் ?(\S+ )?(பேருந்து|பஸ்)|ஆம்னி|(பள்ளி|கல்லூரி)ப்? ?(பேருந்து|பஸ்|வேன்)|விரைவு ?போக்குவரத்து")
@@ -117,7 +117,7 @@ TREE = _rx(r"(tree|branch).{0,20}(fell|fallen|uproot)|(fell|fallen|uprooted) tre
 BLOCKED = _rx(r"\bblocked\b|road block|obstruct")
 CROWD = _rx(r"overcrowd|crowd|packed|kootam|nikka idam illa|கூட்டம்|கூட்ட ?நெரிசல்|நிரம்பி|பயணிகள் நெரிசல்")
 CANCEL = _rx(r"cancel|\brath|short.?terminat|not (running|operat)|ரத்து|இயங்காது|நிறுத்த(ம்|ப்பட)")
-LOW = _rx(r"shortage|frequency|not enough|insufficient|too few|very few|\bmore (bus|train|service)|பற்றாக்குறை|போதிய|போதுமான|குறைவான")
+LOW = _rx(r"shortage|frequency|\b(resume|restore|reintroduc)|not enough|insufficient|too few|very few|\bmore (bus|train|service)|பற்றாக்குறை|போதிய|போதுமான|குறைவான")
 LATE = _rx(r"varala|varavae|varalai|not (come|coming|arriv)|\blate\b|delay|waiting|\bwait\b|no (bus|train|metro)\b|வரவில்லை|தாமத|காத்திரு")
 BREAKDOWN = _rx(r"break ?down|broke ?down|broken|stalled|puncture|பழுத|நடுவழியில்")
 STOPPED = _rx(r"stopp|halt|suspend|disrupt|affected|technical|glitch|snag|not running|fault|பாதிப்பு|பாதிக்க|கோளாறு|நிறுத்த")
@@ -128,11 +128,12 @@ POTHOLE = _rx(r"pot ?hole|plot ?hole|damaged road|road damage|craters?|worst roa
 WALK = _rx(r"footpath|pavement|sidewalk|pedestrian|crossing|streetlight|wheelchair|நடைபாதை|பாதசாரி")
 JAM = _rx(r"traffic|\bjam\b|congest|slow.moving|bumper|போக்குவரத்து|நெரிசல்")
 LONG_DISTANCE = _rx(r"express|\bexp\b|superfast|\bsf\b|\bmail\b|vande bharat|tejas|rajdhani|shatabdi|duronto|\bspecial\b|எக்ஸ்பிரஸ்|விரைவு ?ரயில்|வந்தே பாரத்")
-LOCAL_TRAIN = _rx(r"suburban|\bm?emus?\b|\bmrts\b|local train|புறநகா?ர்|மின்சார ?ரயில்|பறக்கும் ?ரயில்")
+LOCAL_TRAIN = _rx(r"suburban|\bm?emus?\b|\bmrts\b|local train|புறநகர்|மின்சார ?ரயில்|பறக்கும் ?ரயில்")
 
 def prep(text):
     """The words a reporter wrote: a YouTube comment without the video's title, no newspaper names ("Indian Express" is not a train)."""
     t = re.sub(r'^\[Comment on video ".*?"\] ', "", text or "", flags=re.S)
+    t = unicodedata.normalize("NFC", t).replace("ா்", "ர்")   # one spelling for the same Tamil letters; Dinamani writes ர் as ா + ்
     return re.sub(r"(new )?indian express|express news|metro ?plus|metro ?vaartha", " ", t, flags=re.I)
 
 def vehicles(text):
@@ -163,8 +164,8 @@ def _transit(t, v):
     elif v == "suburban":
         order = ((_rx(r"line block|mega block|maintenance|engineering work|yard remodel|பராமரிப்பு"), "suburban_line_block"),
                  (_rx(r"cancel|divert|short.?terminat|not running|ரத்து|மாற்று ?பாதை"), "suburban_cancelled"),
-                 (_rx(r"overhead|\bohe\b|technical|snag|fault|கோளாறு|பழுத"), "suburban_signal_fault"), (CROWD, "suburban_overcrowding"),
-                 (LOW, "suburban_low_frequency"), (LATE, "suburban_delay"), (_rx(r"platform|escalator|lift|நடைமேடை"), "suburban_station"))
+                 (_rx(r"overhead (cable|wire|line|equip)|\bohe\b|technical|snag|fault|கோளாறு|பழுத"), "suburban_signal_fault"), (CROWD, "suburban_overcrowding"),
+                 (LOW, "suburban_low_frequency"), (LATE, "suburban_delay"), (_rx(r"platform|escalator|\blifts?\b|entrance|ticket counter|foot ?over ?bridge|நடைமேடை"), "suburban_station"))
     else:
         order = ((BREAKDOWN, "bus_breakdown"), (STAFF, "bus_staff_fare"), (CROWD, "bus_overcrowding"),
                  (_rx(r"cancel|route (change|divert|curtail)|curtail|(bus|buses|பேருந்து).{0,25}(divert|மாற்ற)|ரத்து"), "bus_route_change"),

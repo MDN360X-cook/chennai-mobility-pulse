@@ -38,8 +38,16 @@ export interface BackendIncident {
   long_distance?: number;
   related?: { id: number; role: 'cause' | 'effect' }[];
   place: string;
-  lat: number;
-  lon: number;
+  lat: number | null;
+  lon: number | null;
+  kind?: string | null;
+  scope?: string | null;
+  line_id?: string | null;
+  route_no?: string | null;
+  from_stop?: string | null;
+  to_stop?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
   first_seen: string;
   last_seen: string;
   n_reports: number;
@@ -86,7 +94,7 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
   weather: { label: 'Rainfall (Open-Meteo)', platform: 'Open-Meteo', type: 'Traffic Feed' },
   news: { label: 'News', platform: 'Google News', type: 'News Wire' },
-  railway: { label: 'Indian Railways data (via RailRadar)', platform: 'Indian Railways', type: 'Traffic Feed' },
+  railway: { label: 'Railway record via RailRadar', platform: 'Indian Railways', type: 'Traffic Feed' },
   mastodon: { label: 'Mastodon post', platform: 'Mastodon', type: 'Social Discussion' },
   bluesky: { label: 'Bluesky post', platform: 'Bluesky', type: 'Social Discussion' },
   telegram: { label: 'Telegram post', platform: 'Telegram', type: 'Social Discussion' },
@@ -165,7 +173,8 @@ const isSimulatedReport = (r: BackendReport) =>
 
 const isYouTube = (r: BackendReport) => r.source === 'youtube' || /youtube\.com|youtu\.be/.test(r.url || '');
 
-const haversine = (a: [number, number], b: [number, number]) => {
+const haversine = (a: [number, number] | null, b: [number, number] | null) => {
+  if (!a || !b) return Infinity;
   const R = 6371000;
   const rad = (x: number) => (x * Math.PI) / 180;
   const dLat = rad(b[0] - a[0]);
@@ -210,7 +219,7 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
   const ev: { at: string; item: IncidentTimelineEvent }[] = [];
   ev.push({
     at: inc.first_seen,
-    item: { timestamp: fmtTime(inc.first_seen), event: `First detected as ${shortLabel(inc.sub_category ?? inc.category)} at ${inc.place}`, actor: 'System', type: 'detection' },
+    item: { timestamp: fmtTime(inc.first_seen), event: `First detected as ${shortLabel(inc.sub_category ?? inc.category)}${placed(inc)}`, actor: 'System', type: 'detection' },
   });
   inc.reports.slice(0, 12).forEach((r) => {
     if (!r.posted_at) return;
@@ -246,6 +255,16 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
   return ev.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()).map((x) => x.item);
 }
 
+/** "at Saidapet, route 21G", or ", Beach – Tambaram" and ", Whole network" for a problem without one place */
+const placed = (inc: BackendIncident) =>
+  (inc.scope ?? 'point') === 'point' ? ` at ${inc.place}${inc.route_no ? `, route ${inc.route_no}` : ''}` : `, ${inc.place}`;
+
+/** "27 Dec to 3 Jan", or '' when no date was given */
+export const dateRange = (a?: string | null, b?: string | null) => {
+  const f = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  return a && b ? (a === b ? f(a) : `${f(a)} to ${f(b)}`) : b ? `until ${f(b)}` : a ? `from ${f(a)}` : '';
+};
+
 export function toIncident(inc: BackendIncident): Incident {
   // no subcategory means a person still has to decide (overcrowding with no bus, metro or train named)
   const type = inc.sub_category ?? inc.category;
@@ -277,18 +296,26 @@ export function toIncident(inc: BackendIncident): Incident {
   return {
     id: String(inc.id),
     rawId: inc.id,
-    title: `${shortLabel(type)} at ${inc.place}`,
+    title: `${shortLabel(type)}${placed(inc)}`,
     category: pairLabel(type),
     main: inc.sub_category ? mainOf(inc.sub_category) : null,
     sub: inc.sub_category ?? null,
     categoryNote: inc.category_note,
     longDistance: !!inc.long_distance,
+    kind: inc.kind === 'service_issue' ? 'service_issue' : 'incident',
+    scope: (inc.scope ?? 'point') as Incident['scope'],
+    lineId: inc.line_id,
+    routeNo: inc.route_no,
+    fromStop: inc.from_stop,
+    toStop: inc.to_stop,
+    startDate: inc.start_date,
+    endDate: inc.end_date,
     linked: inc.related ?? [],
     categoryRaw: inc.category,
     location: inc.place,
     locality: inc.place,
     zone: inc.authority ? `Routed to ${inc.authority}` : '',
-    coordinates: [inc.lat, inc.lon],
+    coordinates: inc.lat != null && inc.lon != null ? [inc.lat, inc.lon] : null,
     severity: SEVERITY[(inc.severity_band ?? '').toLowerCase()] ?? 'LOW',
     priorityScore: Math.max(0, Math.min(100, Math.round(inc.rank ?? inc.severity ?? 0))),
     confidenceScore: Math.round((inc.verify_confidence ?? 0) * 100),
@@ -323,7 +350,7 @@ export function toIncident(inc: BackendIncident): Incident {
       detectedLanguage: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : 'Tanglish / Mixed',
       infrastructureSentiment: topSentiment ? topSentiment[0].toUpperCase() + topSentiment.slice(1) : 'Not stated',
       classification: `${pairLabel(type)}${inc.authority ? ` · routed to ${inc.authority}` : ''}`,
-      locationExtraction: `${inc.place} (${inc.lat.toFixed(4)}° N, ${inc.lon.toFixed(4)}° E)`,
+      locationExtraction: inc.lat != null && inc.lon != null ? `${inc.place} (${inc.lat.toFixed(4)}° N, ${inc.lon.toFixed(4)}° E)` : `${inc.place} (no single place, so no pin)`,
       duplicateDetectionCount: reports.filter((r) => r.relation && r.relation !== 'original').length,
     },
     evidence: reports.map((r, i) => toEvidence(inc, r, i)),
@@ -339,9 +366,9 @@ export function withRelated(list: Incident[]): Incident[] {
       .filter((o) => o.id !== inc.id)
       .map((o) => ({ o, d: haversine(inc.coordinates, o.coordinates), link: inc.linked.find((l) => String(l.id) === o.id)?.role }))
       .filter((x) => x.link || x.d <= 1500)
-      .sort((a, b) => Number(!!b.link) - Number(!!a.link) || a.d - b.d)
+      .sort((a, b) => Number(!!b.link) - Number(!!a.link) || (a.d === b.d ? 0 : a.d - b.d))
       .slice(0, 5)
-      .map(({ o, d, link }) => ({ link, id: o.id, title: o.title, category: o.category, locality: o.locality, distanceMeters: Math.round(d), severity: o.severity }));
+      .map(({ o, d, link }) => ({ link, id: o.id, title: o.title, category: o.category, locality: o.locality, distanceMeters: Number.isFinite(d) ? Math.round(d) : null, severity: o.severity }));
     return { ...inc, relatedIncidents: related };
   });
 }

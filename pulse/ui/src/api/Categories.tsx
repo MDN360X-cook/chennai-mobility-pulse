@@ -31,6 +31,7 @@ interface Taxonomy {
 export interface Categorised {
   main?: string | null;
   sub?: string | null;
+  kind?: string;
 }
 
 let TAX: Taxonomy = { mains: [], icons: {}, from_old: {} };
@@ -57,11 +58,20 @@ export const iconOf = (id?: string | null) => {
   return { key, label: TAX.icons[key]?.label ?? '', svg: TAX.icons[key]?.svg ?? '' };
 };
 
-const readPicked = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('cat')?.split(',').filter(Boolean) ?? [];
-/** the filter part of the address, to be kept when moving to another page */
+const params = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+const readPicked = () => params().get('cat')?.split(',').filter(Boolean) ?? [];
+/** what the address keeps when moving to another page: the filter and the switches */
 export const filterQuery = () => {
-  const p = readPicked();
-  return p.length ? `?cat=${p.join(',')}` : '';
+  const p = params().toString().replace(/%2C/g, ',');
+  return p ? `?${p}` : '';
+};
+/** change one setting in the address and leave the others alone; '' removes it */
+export const setParam = (key: string, value: string) => {
+  const p = params();
+  if (value) p.set(key, value);
+  else p.delete(key);
+  const q = p.toString().replace(/%2C/g, ',');
+  window.location.hash = (window.location.hash.split('?')[0] || '#/overview') + (q ? `?${q}` : '');
 };
 
 interface Filter {
@@ -70,6 +80,8 @@ interface Filter {
   picked: string[];
   toggle: (id: string) => void;
   clear: () => void;
+  /** railway records of long-distance trains are shown too */
+  long: boolean;
   match: (x: Categorised) => boolean;
   /** "&subs=a,b" for the API, or '' when everything is shown */
   query: string;
@@ -84,6 +96,7 @@ export const useCategories = () => {
 export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
   const [raw, setRaw] = useState<string>(() => readPicked().join(','));
+  const [long, setLong] = useState(() => params().get('long') === '1');
 
   useEffect(() => {
     let timer = 0;
@@ -102,7 +115,10 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (!off) timer = window.setTimeout(load, 5000);
         });
     load();
-    const on = () => setRaw(readPicked().join(','));
+    const on = () => {
+      setRaw(readPicked().join(','));
+      setLong(params().get('long') === '1');
+    };
     window.addEventListener('hashchange', on);
     return () => {
       off = true;
@@ -113,10 +129,7 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // IDs that are not on the list (a mistyped address) are ignored
   const picked = useMemo(() => raw.split(',').filter((id) => MAINS[id] || SUBS[id]), [raw, ready]);
-  const write = useCallback((ids: string[]) => {
-    const path = window.location.hash.split('?')[0] || '#/overview';
-    window.location.hash = ids.length ? `${path}?cat=${ids.join(',')}` : path;
-  }, []);
+  const write = useCallback((ids: string[]) => setParam('cat', ids.join(',')), []);
   const clear = useCallback(() => write([]), [write]);
   const toggle = useCallback(
     (id: string) => {
@@ -140,8 +153,8 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const match = useCallback((x: Categorised) => !subs || (!!x.sub && subs.has(x.sub)), [subs]);
 
   const value = useMemo<Filter>(
-    () => ({ ready, mains: TAX.mains, picked, toggle, clear, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
-    [ready, picked, toggle, clear, match, subs],
+    () => ({ ready, mains: TAX.mains, picked, toggle, clear, long, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
+    [ready, picked, toggle, clear, long, match, subs],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };
@@ -149,21 +162,30 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 /** All and the four main categories with counts; the subcategories of each chosen one below. `items` is the unfiltered list.
     `compact` (over a map): each row of subcategories is one line that scrolls sideways, so it does not cover the map. */
 export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string; compact?: boolean }> = ({ items, className = '', compact = false }) => {
-  const { mains, picked, toggle, clear } = useCategories();
+  const { mains, picked, toggle, clear, long } = useCategories();
+  // both kinds count in the totals; this says how many of each
+  const split = (list: Categorised[]) => {
+    const n = list.filter((x) => x.kind === 'service_issue').length;
+    return `${list.length - n} incident${list.length - n === 1 ? '' : 's'}, ${n} service complaint${n === 1 ? '' : 's'}`;
+  };
   const pill = (on: boolean) =>
     `px-2 py-0.5 text-xs rounded-sm font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
   const open = mains.filter((m) => picked.includes(m.id) || m.subs.some((s) => picked.includes(s.id)));
   return (
     <div className={`space-y-1.5 ${className}`} role="group" aria-label="Filter by category">
       <div className="flex flex-wrap items-center gap-1">
-        <button onClick={clear} aria-pressed={!picked.length} className={pill(!picked.length)}>
+        <button onClick={clear} aria-pressed={!picked.length} title={split(items)} className={pill(!picked.length)}>
           All {items.length}
         </button>
         {mains.map((m) => (
-          <button key={m.id} onClick={() => toggle(m.id)} aria-pressed={open.includes(m)} className={pill(open.includes(m))}>
+          <button key={m.id} onClick={() => toggle(m.id)} aria-pressed={open.includes(m)} title={split(items.filter((x) => x.main === m.id))} className={pill(open.includes(m))}>
             {m.label} {items.filter((x) => x.main === m.id).length}
           </button>
         ))}
+        <label className="flex items-center gap-1 text-xs text-[#5A6472] ml-1" title="Railway records of long-distance trains, via RailRadar. They are not part of the counts.">
+          <input type="checkbox" checked={long} onChange={(e) => setParam('long', e.target.checked ? '1' : '')} />
+          Long-distance trains
+        </label>
       </div>
       {open.map((m) => (
         <div key={m.id} className={`flex items-center gap-1 ${compact ? 'overflow-x-auto whitespace-nowrap pb-1' : 'flex-wrap'}`} role="group" aria-label={m.label}>
@@ -173,6 +195,7 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
               {s.label} {items.filter((x) => x.sub === s.id).length}
             </button>
           ))}
+          <span className="text-[11px] text-[#5A6472] ml-1 shrink-0">{split(items.filter((x) => x.main === m.id))}</span>
         </div>
       ))}
     </div>

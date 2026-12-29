@@ -43,6 +43,12 @@ export interface InsightsResponse {
   status_changes: { at: string; incident_id: number; place: string; category: string; old_status: string; new_status: string; note: string }[];
 }
 
+export interface SourceRead {
+  name: string;
+  state: 'ok' | 'partly' | 'failed';
+  at: string;
+}
+
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'snapshot';
 
 interface LiveData {
@@ -63,6 +69,8 @@ interface LiveData {
   /** the server allows simulated agency reports (demo only) */
   allowSimulated: boolean;
   demoData: boolean;
+  /** how each source's latest fetch went; empty when none is recorded yet */
+  sourcesRead: SourceRead[];
   /** true once the first /incidents request has finished (successfully or not); until then pages show placeholders */
   loaded: boolean;
   /** the last /incidents request failed */
@@ -94,18 +102,20 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [connection, setConnection] = useState<Connection>('connecting');
   const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
   const [lastFetch, setLastFetch] = useState<string | null>(null);
+  const [sourcesRead, setSourcesRead] = useState<SourceRead[]>([]);
   const [allowSimulated, setAllowSimulated] = useState(false);
   const { ready: typesReady, query } = useCategories();
   const alive = useRef(true);
 
   const loadIncidents = useCallback(async () => {
     try {
-      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number; last_fetch?: string | null }>('/incidents');
+      const j = await getJSON<{ incidents: BackendIncident[]; posts_total: number; posts_pending: number; last_fetch?: string | null; sources_read?: SourceRead[] }>('/incidents');
       if (!alive.current) return;
       setRaw(new Map(j.incidents.filter((i) => !dropped(i)).map((i) => [i.id, i])));
       setPostsTotal(j.posts_total);
       setPostsPending(j.posts_pending);
       setLastFetch(j.last_fetch ?? null);
+      setSourcesRead(j.sources_read ?? []);
       setFailed(false);
     } catch {
       setFailed(true);                    // the stream keeps retrying; the app shows a banner while this is true
@@ -207,6 +217,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     lastFetch,
     allowSimulated,
     demoData,
+    sourcesRead,
     loaded,
     failed,
     refresh,
@@ -241,15 +252,6 @@ export async function reviewAction(
   } catch (e) {
     return { ok: false, message: String(e) };
   }
-}
-
-/** Post a typed report through the same pipeline as everything else. */
-export async function sendTestReport(text: string, simulated: boolean): Promise<{ ok: boolean; message: string }> {
-  const r = await fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, simulated }) }).catch(() => null);
-  if (!r) return { ok: false, message: 'Could not send the report. Is the server running?' };
-  if (r.ok) return { ok: true, message: 'Report sent. It appears within a minute if it passes the checks.' };
-  const j = await r.json().catch(() => ({}));
-  return { ok: false, message: typeof j.detail === 'string' ? j.detail : 'Could not send the report.' };
 }
 
 /** Pin or unpin an incident: pinned ones stay on the map with a permanent label. */

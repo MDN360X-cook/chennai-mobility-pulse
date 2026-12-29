@@ -97,21 +97,25 @@ function Dashboard() {
     return () => window.removeEventListener('keydown', on);
   }, []);
 
-  // everything people reported, before the category filter: the counts on the filter buttons come from this list
+  // before the category filter; the counts on the filter buttons come from this list. Railway records of suburban trains are part of it
   const all = useMemo(() => {
     const pinned = live.incidents.filter((i) => i.pinned);
-    const rest = live.incidents.filter((i) => !i.pinned && !i.feedOnly && (!onlyYouTube || i.fromYouTube));
+    const rest = live.incidents.filter((i) => !i.pinned && !(i.feedOnly && i.longDistance) && (!onlyYouTube || i.fromYouTube));
     return [...pinned, ...rest];
   }, [live.incidents, onlyYouTube]);
-  const { match } = useCategories();
-  const incidents = useMemo(() => all.filter(match), [all, match]);
+  const { match, long } = useCategories();
+  // the switch adds long-distance trains to the lists and never to a count
+  const incidents = useMemo(
+    () => [...all, ...(long && !onlyYouTube ? live.incidents.filter((i) => !i.pinned && i.feedOnly && i.longDistance) : [])].filter(match),
+    [all, match, long, onlyYouTube, live.incidents],
+  );
   const openId = route.incident ?? selectedId;
   const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
 
   // a link to an incident that is no longer active: say so instead of showing nothing
   useEffect(() => {
     if (route.incident && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
-      toast(`Incident #${route.incident} is not active any more (incidents leave the map 24 hours after the last report, closures when they reopen).`, 'error');
+      toast(`Incident #${route.incident} is not active any more (incidents leave the map 24 hours after the last report, service complaints after 7 days, closures when they reopen).`, 'error');
       go(under.current ?? 'incidents');
     }
   }, [route.incident, live.loaded, live.incidents, toast]);

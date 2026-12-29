@@ -61,15 +61,15 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
                 raise ReviewError(f"Unknown category '{category}'.")
             details["category"] = [inc["sub_category"] or inc["category"], sub]
             s = tx.SUBS[sub]
-            con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, "
+            con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, kind=?, "
                         "long_distance=CASE WHEN ?='suburban' THEN long_distance ELSE 0 END WHERE id=?",
-                        (s["old"], s["main"], sub, s["authority"], s["main"], inc_id))
+                        (s["old"], s["main"], sub, s["authority"], "service_issue" if sub.endswith("_low_frequency") else "incident", s["main"], inc_id))
         if place:
             g = p.GAZ.match(place)
             if not g:
                 raise ReviewError(f"'{place}' is not in the Chennai place list.")
             details["place"] = [inc["place"], g["name"]]
-            con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=? WHERE id=?",
+            con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, scope='point', line_id=NULL, from_stop=NULL, to_stop=NULL WHERE id=?",
                         (g["name"], g["lat"], g["lon"], g["radius_m"], inc_id))
         # the claims were checked against the old category/place: check again
         con.execute("UPDATE incidents SET verification='pending', verified_n=NULL WHERE id=?", (inc_id,))

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Incident } from '../types/mobility';
 import { IncidentTable } from '../components/incidents/IncidentTable';
-import { Plus, FileDown, Send } from 'lucide-react';
+import { ReportProblem } from '../components/incidents/ReportProblem';
+import { SourcesRead } from '../components/incidents/SourcesRead';
+import { Plus, FileDown } from 'lucide-react';
 import { CategoryFilter } from '../api/Categories';
-import { sendTestReport, useLive } from '../api/LiveData';
-import { useToast } from '../components/ui/Toast';
 import { VERIFICATION_LABEL } from '../api/adapter';
 
 interface IncidentManagementPageProps {
@@ -26,39 +26,28 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   onOpen,
   loading = false,
 }) => {
-  const toast = useToast();
-  const { allowSimulated } = useLive();
   const [showReport, setShowReport] = useState(false);
-  const [reportText, setReportText] = useState('');
-  const [simulatedAgency, setSimulatedAgency] = useState(false);
-  const [reportMsg, setReportMsg] = useState('');
 
-  const total = incidents.length;
-  const critical = incidents.filter((i) => i.severity === 'CRITICAL').length;
-  const unverified = incidents.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
-  const solid = incidents.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length;
+  // railway records of long-distance trains can be listed, but are never counted
+  const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
+  const total = counted.length;
+  const complaints = counted.filter((i) => i.kind === 'service_issue').length;
+  const critical = counted.filter((i) => i.severity === 'CRITICAL').length;
+  const unverified = counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
+  const solid = counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length;
 
   const handleRowClick = (incident: Incident) => {
     onSelectIncident(incident);
     onOpen(incident);
   };
 
-  const submitReport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reportText.trim()) return;
-    setReportMsg('Sending…');
-    const { ok, message } = await sendTestReport(reportText.trim(), simulatedAgency);
-    setReportMsg(ok ? 'Sent. It goes through the same pipeline as every other post and appears within a minute if it passes the checks.' : message);
-    toast(message, ok ? 'ok' : 'error');
-    if (ok) setReportText('');
-  };
-
   const exportCsv = () => {
-    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin'];
+    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = incidents.map((inc) => [
       inc.id, inc.title, inc.category, inc.main, inc.sub, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
       VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
+      inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no',
     ].map(q).join(','));
     const blob = new Blob(['\ufeff' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
@@ -91,38 +80,12 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
             className="px-3.5 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F] flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add test report</span>
+            <span>Report a problem</span>
           </button>
         </div>
       </div>
 
-      {showReport && (
-        <form onSubmit={submitReport} className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
-          <label className="text-xs font-semibold text-[#14181F] block">
-            Type a report as a citizen would (English, Tamil or Tanglish)
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={reportText}
-              onChange={(e) => setReportText(e.target.value)}
-              maxLength={1000}
-              placeholder='e.g. "Guindy la semma traffic, accident near Kathipara"'
-              className="flex-1 min-w-[260px] px-3 py-2 border border-[#DDE2E8] rounded-sm text-sm outline-none focus:border-[#FFC20E]"
-            />
-            {allowSimulated && <label
-              className="flex items-center gap-1.5 text-xs text-[#5A6472]"
-              title="Demo only: stored and shown as simulated. It never confirms anything."
-            >
-              <input type="checkbox" checked={simulatedAgency} onChange={(e) => setSimulatedAgency(e.target.checked)} />
-              agency (simulated)
-            </label>}
-            <button className="px-3.5 py-2 rounded-sm bg-[#FFC20E] text-[#14181F] text-xs font-semibold flex items-center gap-1.5">
-              <Send className="w-3.5 h-3.5" /> Send
-            </button>
-          </div>
-          {reportMsg && <p className="text-xs text-[#5A6472]">{reportMsg}</p>}
-        </form>
-      )}
+      {showReport && <ReportProblem onClose={() => setShowReport(false)} />}
 
       <CategoryFilter items={all} />
 
@@ -132,7 +95,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
             <span className="text-xs text-[#5A6472] font-medium block">Incidents shown</span>
             <span className="text-xl lg:text-2xl font-bold text-[#14181F] mt-0.5 block">{total}</span>
           </div>
-          <span className="text-[10px] text-[#5A6472] text-right">Duplicate posts<br />merged into one</span>
+          <span className="text-[10px] text-[#5A6472] text-right">{total - complaints} happening now<br />{complaints} service complaint{complaints === 1 ? '' : 's'}</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
@@ -162,6 +125,8 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         onSelectIncident={handleRowClick}
         selectedIncidentId={selectedIncident?.id}
         loading={loading}
+        nothingToday={!incidents.length}
+        emptyHint={<SourcesRead />}
       />
 
     </div>

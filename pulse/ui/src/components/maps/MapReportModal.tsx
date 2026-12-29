@@ -88,8 +88,8 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
       i.relatedReportCount,
       i.verificationStatus,
       i.dataOrigin,
-      i.coordinates[0],
-      i.coordinates[1],
+      i.coordinates?.[0] ?? '',
+      i.coordinates?.[1] ?? '',
     ]);
 
     const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');

@@ -99,11 +99,23 @@ def run_job(fn):
     del _tally.ok, _tally.failed
     return "partly" if ok and bad else "ok" if ok else "failed" if bad else "skipped"
 
+def note_result(con, job, state):
+    """Remember how each source's last poll went, so the dashboard can say which sources were really read."""
+    try:
+        now = json.loads(get_cursor(con, "source_results") or "{}")
+    except ValueError:
+        now = {}
+    now[job] = {"state": state, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    set_cursor(con, "source_results", json.dumps(now))
+
 def live_job(fn):
     """Live mode: a poll that got an answer moves the 'last fetched' time shown in the dashboard."""
     def job():
-        if run_job(fn) in ("ok", "partly"):
-            con = db(); set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
+        state = run_job(fn)
+        con = db(); note_result(con, fn.__name__, state)
+        if state in ("ok", "partly"):
+            set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat())
+        con.commit(); con.close()
     job.__name__ = fn.__name__
     return job
 
@@ -175,6 +187,24 @@ FEEDS = [
     # DT Next's own RSS returns no articles, so read it through a site-limited search
     "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
 ]
+# Bus, metro and suburban train searches. The first run reads the last 7 days, later ones the time since the last run
+TRANSIT_SEARCHES = [
+    ('Chennai MTC bus (delay OR breakdown OR shortage OR overcrowded OR commuters OR frequency)', "en"),
+    ('சென்னை மாநகர பேருந்து (தாமதம் OR பழுது OR கூட்டம் OR பயணிகள் OR பற்றாக்குறை)', "ta"),
+    ('Chennai Metro (delay OR glitch OR "services affected" OR crowd OR "ticketing" OR escalator)', "en"),
+    ('சென்னை மெட்ரோ ரயில் (பாதிப்பு OR தாமதம் OR கோளாறு OR கூட்டம்)', "ta"),
+    ('Chennai (suburban OR EMU OR MRTS) (delay OR cancelled OR frequency OR overcrowded OR passengers)', "en"),
+    ('புறநகர் ரயில் (ரத்து OR தாமதம் OR பயணிகள் OR நெரிசல்) சென்னை', "ta"),
+    ('site:dtnext.in Chennai (MTC OR EMU OR suburban OR metro) (passengers OR commuters)', "en"),
+]
+
+def transit_feeds(last, now=None):
+    """The search addresses. `last` is the ISO time of the last good read of them, or None. A few hours of overlap, because Google lists
+    an article some time after it was published."""
+    now = now or datetime.now(timezone.utc)
+    hours = 168 if not last else min(168, max(24, int((now - datetime.fromisoformat(last)).total_seconds() // 3600) + 6))
+    return [f"https://news.google.com/rss/search?q={quote(f'{q} when:{hours}h')}&hl={'en-IN' if hl == 'en' else 'ta'}&gl=IN&ceid=IN:{hl}" for q, hl in TRANSIT_SEARCHES]
+
 # Publisher feeds that are already Chennai-only (checked 6 Nov 2026). They carry everything the paper prints, so a headline is kept
 # only if it looks mobility-related. Add more city-section feeds here.
 DIRECT_FEEDS = {
@@ -196,11 +226,20 @@ def article_text(url):
 def poll_rss():
     import pipeline
     con, new = db(), 0
-    for f in FEEDS + list(DIRECT_FEEDS):
+    transit = transit_feeds(get_cursor(con, "news:transit"))
+    title_key = lambda t: re.sub(r"\W+", " ", (t or "").split("\n")[0].lower()).strip()[:120]
+    week = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+    # the searches overlap: the same headline of the same paper is stored, and read by the AI, once
+    had = {(a, title_key(t)) for a, t in con.execute("SELECT author_hash, text FROM raw_posts WHERE source='news' AND fetched_at > ?", (week,))}
+    good = 0
+    for f in FEEDS + list(DIRECT_FEEDS) + transit:
         try:
-            entries = feedparser.parse(f, agent=UA["User-Agent"]).entries
+            r = requests.get(f, headers=UA, timeout=20)
+            r.raise_for_status()
+            entries = feedparser.parse(r.content).entries
         except Exception as ex:                      # one broken feed must not stop the others
-            logging.warning("news feed failed %s: %s", f[:60], ex); continue
+            logging.warning("news feed failed %s: %s", f[:60], type(ex).__name__); continue
+        good += f in transit
         for e in entries:
             sid = e.get("id", e.link)
             if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?", (sid,)).fetchone():
@@ -208,10 +247,18 @@ def poll_rss():
             text = pipeline.clean_text(f"{e.title}. {e.get('summary', '')}")
             if f in DIRECT_FEEDS and not MOBILITY.search(text):
                 continue
+            author = DIRECT_FEEDS.get(f) or e.get("source", {}).get("title", "news")
+            k = (hashlib.sha256(author.encode()).hexdigest()[:16], title_key(text))
+            if k in had:
+                continue
+            had.add(k)
             posted = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat() if e.get("published_parsed") else None
             if MOBILITY.search(e.title):
                 text += "\n" + article_text(e.link)    # only fetch bodies for relevant headlines
-            new += save(con, "news", sid, text, DIRECT_FEEDS.get(f) or e.get("source", {}).get("title", "news"), posted, e.link)
+            new += save(con, "news", sid, text, author, posted, e.link)
+        con.commit()                                 # do not hold the write lock during the next request
+    if good == len(transit):
+        set_cursor(con, "news:transit", datetime.now(timezone.utc).isoformat())
     con.commit(); logging.info("news: +%d", new)
 
 # ---------- 3b. Reddit via RSS (works only until Reddit ends RSS on 13 Nov 2026) ----------
@@ -706,13 +753,21 @@ def _yt_local(text):
 def _yt_rank(title, desc=""):
     """0 = a transport problem in Chennai, 1 = other Chennai video, None = not wanted. The place may be in the description only."""
     clean = ROAD_SHOW.sub(" ", title)
+    import pipeline
+    if TRANSIT.search(clean) and METRO_CITY.search(clean) and YT_TROUBLE.search(clean) and not pipeline.tr.OTHER_CITY.search(clean):
+        return 0                                                      # "suburban trains cancelled": no place needed
     if _yt_local(title) or (MOBILITY.search(clean) and _yt_local(desc)):
         return 0 if MOBILITY.search(clean) else None if ROAD_SHOW.search(title) else 1
     return None
 
 # a keyword search also returns food and shopping videos on "Mount Road", so its titles must name an actual problem
 YT_TROUBLE = re.compile(r"traffic|accident|\bjam\b|clos(ed|ure)|block|diver(t|sion)|water ?log|flood|pothole|போக்குவரத்து|விபத்து|நெரிசல்|"
-                        r"மூட(ல்|ப்ப)|தேங்கி|வெள்ளம்|குழி", re.I)
+                        r"மூட(ல்|ப்ப)|தேங்கி|வெள்ளம்|குழி|"
+                        # bus, metro and train trouble
+                        r"delay|cancel|breakdown|shortage|overcrowd|glitch|derail|(services?|trains?|buses) (hit|affected|disrupted|suspended)|"
+                        r"தாமதம்|ரத்து|பழுது|பழுதா|கோளாறு|பற்றாக்குறை|தடம் ?புர|பயணிகள் அவதி", re.I)
+TRANSIT = re.compile(r"\bbus(es)?\b|\bmtc\b|metro|\btrains?\b|\bm?emus?\b|mrts|suburban|பேருந்து|பஸ்|மெட்ரோ|ரயில்", re.I)
+METRO_CITY = re.compile(r"suburban|\bemu\b|\bmrts\b|புறநகர்|புறநகா்|மின்சார ?ரயில்|பறக்கும் ?ரயில்|மாநகர(ப்)? ?(பேருந்து|பஸ்)", re.I)      # only Chennai has these in Tamil Nadu
 
 def _yt_intro(desc):
     """The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate."""
@@ -847,7 +902,10 @@ def fetch_all(catch_up=False):
     try:
         logging.info("daily fetch: started")
         con = db(); set_cursor(con, "fetch_started", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
-        result = {fn.__name__: run_job(fn) for fn, _ in JOBS}
+        result = {}
+        for fn, _ in JOBS:
+            result[fn.__name__] = run_job(fn)
+            con = db(); note_result(con, fn.__name__, result[fn.__name__]); con.commit(); con.close()
         logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
         import retention

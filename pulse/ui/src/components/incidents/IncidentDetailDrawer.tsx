@@ -24,7 +24,7 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
-import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, fmtTime, sourceName, statusText } from '../../api/adapter';
+import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, dateRange, fmtTime, sourceName, statusText } from '../../api/adapter';
 
 
 /** Keeps an incident on the map permanently, with an always-visible label, for the jury and reviewers. */
@@ -282,7 +282,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       </div>
 
       <div className="p-5 lg:p-6 border-b border-[#DDE2E8] bg-[#FFFFFF] shrink-0">
-        <span className="text-xs font-semibold text-[#14181F] block mb-1">{incident.category}{incident.longDistance && ' · Long-distance train'}</span>
+        <span className="text-xs font-semibold text-[#14181F] block mb-1">{[incident.category, incident.kind === 'service_issue' && 'Service complaint', incident.feedOnly && 'Railway record via RailRadar', incident.longDistance && 'Long-distance train', dateRange(incident.startDate, incident.endDate)].filter(Boolean).join(' · ')}</span>
         <h2 className="text-lg lg:text-xl font-bold text-[#14181F] leading-snug">{incident.title}</h2>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-sm text-[#5A6472]">
           <span className="flex items-center gap-1.5 text-[#14181F] font-semibold">
@@ -344,9 +344,13 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             </div>
 
             <SeverityAssessment id={incident.id} />
-            <RightNow id={incident.id} />
-            <WardInfo id={incident.id} place={incident.locality} />
-            <RainCheck id={incident.id} category={incident.categoryRaw} />
+            {incident.coordinates && (
+              <>
+                <RightNow id={incident.id} />
+                <WardInfo id={incident.id} place={incident.locality} />
+                <RainCheck id={incident.id} category={incident.categoryRaw} />
+              </>
+            )}
 
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
@@ -513,7 +517,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                     <h3 className="font-bold text-sm md:text-base text-[#14181F] mt-0.5">{rel.title}</h3>
                     <span className="text-xs text-[#5A6472] mt-1 block">
                       {rel.link && <strong className="text-[#14181F]">{rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
-                      {rel.locality} · ~{rel.distanceMeters} m away
+                      {rel.locality}{rel.distanceMeters != null && ` · ~${rel.distanceMeters} m away`}
                     </span>
                   </div>
                   <ChevronRight className="w-5 h-5 text-[#5A6472]" />

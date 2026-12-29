@@ -19,14 +19,14 @@ add("a", "Adyar flyover closed for metro work", 20)
 def broken(): raise RuntimeError("site down")
 ran = []
 c.JOBS = [(broken, 1), (lambda: ran.append(1), 1), (lambda: add("b", "Traffic: Adyar flyover closed today, use other roads", 8), 1),
-          (lambda: add("y", "Accident at Porur, road blocked", 30), 1), (lambda: add("o", "Accident at Guindy", 60), 1)]
+          (lambda: add("y", "Accident at Porur, road blocked", 30), 1), (lambda: add("o", "Accident at Guindy", 200), 1)]
 c.fetch_all()
 assert ran == [1] and p.last_fetch(con) > time.time() - 60          # one dead source does not stop the others
 while p.process_batch(con): pass
 live = [tuple(r) for r in con.execute("SELECT place, n_reports FROM incidents WHERE last_seen > ?", (ago(24),))]
 assert live == [("Adyar", 2)], live                                 # hours apart, still one closure, still on the map
 assert con.execute("SELECT count(*) FROM incidents WHERE place='Porur'").fetchone()[0] == 1 and "Porur" not in seen    # history only, not verified
-assert "Older than 48" in con.execute("SELECT reject_reason FROM raw_posts WHERE source_id='o'").fetchone()[0]
+assert "Older than 7 days" in con.execute("SELECT reject_reason FROM raw_posts WHERE source_id='o'").fetchone()[0]
 
 now = time.time(); done = p.last_fetch(con)
 assert not p.reverify_due(con, now - 3600, done + 300) and p.reverify_due(con, done - 5, done + 700) and not p.reverify_due(con, done + 700, done + 9000)

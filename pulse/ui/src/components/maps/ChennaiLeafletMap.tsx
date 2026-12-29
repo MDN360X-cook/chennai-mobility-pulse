@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { lineShape, useTransit } from '../../api/transit';
 import L from 'leaflet';
 import { Incident, Hotspot } from '../../types/mobility';
 import { CHENNAI_GCC_BOUNDARY, CHENNAI_OUTSIDE_MASK_GEOJSON } from '../../data/chennaiBoundary';
@@ -231,6 +232,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         // two incidents in one area share a spot: the more severe one goes on top
         const zIndexOffset = isSelected ? 500 : { CRITICAL: 300, HIGH: 200, MEDIUM: 100 }[inc.severity as string] ?? 0;
+        if (!inc.coordinates) return;                       // on a line, a route or the whole network: never a made-up pin
         const marker = L.marker(inc.coordinates, { icon: customIcon, zIndexOffset });
 
         marker.on('click', () => {
@@ -252,10 +254,39 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     }
 
     // Pan smoothly if selected incident changes
-    if (selectedIncident) {
+    if (selectedIncident?.coordinates) {
       map.panTo(selectedIncident.coordinates, { animate: true, duration: 0.5 });
     }
   }, [incidents, hotspots, selectedIncident, activeLayers, onSelectIncident]);
+
+  // Problems on a train or metro line: the line itself, or the part between two stations, is highlighted
+  const transit = useTransit();
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !transit || !activeLayers.incidents) return;
+    const layer = L.layerGroup();
+    incidents
+      .filter((i) => i.scope === 'line' && i.lineId)
+      .forEach((inc) => {
+        const line = transit.lines.find((l) => l.id === inc.lineId);
+        if (!line) return;
+        const on = selectedIncident?.id === inc.id;
+        const tip = document.createElement('span');
+        tip.textContent = `${inc.title} · ${inc.severity}`;
+        lineShape(line, inc.fromStop, inc.toStop).forEach((part) =>
+          layer.addLayer(
+            L.polyline(part, { color: SEVERITY_COLORS[inc.severity] ?? '#14181F', weight: on ? 8 : 6, opacity: on ? 0.95 : 0.75 })
+              .bindTooltip(tip, { sticky: true })
+              .on('click', () => onSelectIncident(inc)),
+          ),
+        );
+      });
+    layer.addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [transit, incidents, selectedIncident, activeLayers, onSelectIncident]);
+  const offMap = incidents.filter((i) => !i.coordinates && !(i.scope === 'line' && i.lineId)).length;
 
   const fittedRef = useRef(false);
 
@@ -301,6 +332,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     >
       {/* Real Map Canvas */}
       <div ref={mapContainerRef} className="w-full h-full z-0" />
+
+      {offMap > 0 && (
+        <p className="absolute bottom-6 right-2 z-[399] max-w-[200px] px-2 py-1 bg-[#FFFFFF]/95 border border-[#DDE2E8] rounded-sm text-[11px] text-[#5A6472]">
+          {offMap} more {offMap === 1 ? 'problem has' : 'problems have'} no single place: see the Incidents list
+        </p>
+      )}
 
       <LiveTrafficLabel className="absolute top-[160px] right-4 z-[400] max-w-[220px]" />
 

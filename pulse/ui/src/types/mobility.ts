@@ -82,7 +82,7 @@ export interface RelatedIncidentSummary {
   title: string;
   category: string;                 // "General Issues › Waterlogging"
   locality: string;
-  distanceMeters: number;
+  distanceMeters: number | null;   // null when one of the two has no position
   severity: SeverityLevel;
   /** the system linked them: this one probably caused, or was caused by, the open incident */
   link?: 'cause' | 'effect';
@@ -95,7 +95,7 @@ export interface Incident {
   location: string;
   locality: string;
   zone: string;
-  coordinates: [number, number]; // [lat, lng]
+  coordinates: [number, number] | null; // [lat, lng]; null when the problem is on a line, a route or the whole network
   severity: SeverityLevel;
   priorityScore: number; // 0 - 100
   confidenceScore: number; // 0 - 100
@@ -123,6 +123,15 @@ export interface Incident {
   sub: string | null;               // subcategory ID
   categoryNote?: string | null;     // why the category needs a check
   longDistance: boolean;            // a long-distance train, not a suburban one
+  /** service_issue: a continuing complaint such as too few buses, not something happening at this moment */
+  kind: 'incident' | 'service_issue';
+  scope: 'point' | 'line' | 'route' | 'network';
+  lineId?: string | null;
+  routeNo?: string | null;
+  fromStop?: string | null;
+  toStop?: string | null;
+  startDate?: string | null;        // YYYY-MM-DD, Chennai date, when a notice gives one
+  endDate?: string | null;
   linked: { id: number; role: 'cause' | 'effect' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"
   firstDetectedAt: string;          // ISO

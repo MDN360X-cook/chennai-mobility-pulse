@@ -16,7 +16,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -399,6 +399,26 @@ def _with_db(fn):
     finally:
         con.close()
 
+# collector function -> the name a reader knows it by
+JOB_NAMES = {"poll_rss": "News (Google News, The Hindu, Dinamani)", "find_yt_news_videos": "YouTube news channels", "poll_yt_comments": "YouTube comments",
+             "poll_official": "CMRL and MTC notices", "poll_southern_railway": "Southern Railway notices", "poll_railways": "RailRadar", "poll_reddit": "Reddit",
+             "poll_arctic": "Reddit archive", "poll_tg_web": "Telegram", "poll_mastodon": "Mastodon", "poll_bluesky": "Bluesky"}
+
+def sources_read(con):
+    """How each source's latest fetch went: [{name, state, at}]. Empty when no fetch has recorded it yet, which is not the same as failed."""
+    try:
+        r = con.execute("SELECT value FROM cursors WHERE source='source_results'").fetchone()
+    except sqlite3.OperationalError:
+        return []
+    got = json.loads(r[0]) if r else {}
+    return [{"name": n, **got[k]} for k, n in JOB_NAMES.items() if k in got and got[k]["state"] != "skipped"]
+
+@app.get("/api/transit")
+def api_transit():
+    """The metro and suburban lines with their stations and shapes (OpenStreetMap), for the map highlight and the report form."""
+    return {"source": transit.DATA["source"], "lines": [{k: l[k] for k in ("id", "main", "name", "stations", "branch", "shape")} for l in transit.DATA["lines"]],
+            "places": sorted({x["name"] for x in pipeline.GAZ.places})}
+
 @app.get("/api/taxonomy")
 def api_taxonomy():
     """The 4 main categories and 33 subcategories with labels, severity, authority and icons."""
@@ -431,7 +451,7 @@ def api_map_points(hours: int = 168, feed: int = 0):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
             "SELECT id, place, category, sub_category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
-            "FROM incidents WHERE first_seen > ? AND verification != 'rejected' "
+            "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
             (pipeline._since(hours=hours_),)).fetchall()
         return {"hours": hours_, "feed": bool(feed), "points": [dict(r) for r in rows]}
@@ -518,8 +538,8 @@ def api_rain(inc_id: int):
         r = con.execute("SELECT lat, lon, first_seen FROM incidents WHERE id=?", (inc_id,)).fetchone()
     finally:
         con.close()
-    if not r:
-        raise HTTPException(404, "No such incident")
+    if not r or r["lat"] is None:
+        raise HTTPException(404, "This incident has no exact place" if r else "No such incident")
     try:
         return weather.rain(r["lat"], r["lon"], r["first_seen"])
     except Exception:
@@ -596,8 +616,8 @@ def _pin_card(inc):
                 # how much real, different-kind evidence stands behind it; used to star the best one
                 "strength": 10 * supported + 4 * len(kinds) + (5 if d["status"] == "ongoing" else 0)
                             - (15 if any(x["demo"] for x in reports) else 0),                # demonstration posts do not count towards "best"
-                "rain": safe(lambda: weather.rain(d["lat"], d["lon"], d["first_seen"])),
-                "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])),
+                "rain": safe(lambda: weather.rain(d["lat"], d["lon"], d["first_seen"])) if d["lat"] is not None else None,
+                "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])) if d["lat"] is not None else None,
                 "assessment": safe(lambda: assess.assess(d, ctx)) if ctx else None}
     finally:
         con.close()
@@ -668,8 +688,8 @@ def api_location(inc_id: int):
         r = con.execute("SELECT lat, lon, place FROM incidents WHERE id=?", (inc_id,)).fetchone()
     finally:
         con.close()
-    if not r:
-        raise HTTPException(404, "No such incident")
+    if not r or r["lat"] is None:
+        raise HTTPException(404, "This incident has no exact place" if r else "No such incident")
     try:
         return roads.for_incident(r["lat"], r["lon"], r["place"]) or {}
     except Exception:
@@ -680,9 +700,10 @@ def incidents():
     con = pipeline.db()
     try:
         rows = incident_rows(con)
-        stats = con.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
+        stats = con.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts WHERE source != 'tomtom'").fetchone()
         done = pipeline.last_success(con)
         return {"incidents": rows, "posts_total": stats["n"], "posts_pending": stats["pending"] or 0,
+                "sources_read": sources_read(con),
                 "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None}
     finally:
         con.close()
@@ -710,6 +731,15 @@ async def events():
 class Report(BaseModel):
     text: str
     simulated: bool = False                             # a "source" sent by the caller is ignored: nobody can post as an agency
+
+class Problem(BaseModel):
+    """The "Report a problem" form: the person picks the category, so no AI reads it."""
+    sub_category: str
+    route_no: str = ""
+    line_id: str = ""
+    stop: str = ""
+    minutes: int | None = None
+    note: str = ""
 
 REPORT_MAX, REPORT_LIMIT, REPORT_WINDOW = 1000, 5, 600
 _salt, _recent, _recent_lock = os.urandom(32), collections.defaultdict(collections.deque), threading.Lock()
@@ -752,3 +782,68 @@ def report(r: Report, request: Request):
                 "VALUES(?,?,?,?,?,?,?)", ("demo" if r.simulated else "citizen", sid, text, who, pipeline.now_iso(), "", pipeline.now_iso()))
     con.commit(); con.close()
     return {"queued": sid}
+
+def _problem_place(con, b, main):
+    """-> where the form says the problem is, in the shape transit.locate() gives. Raises a 400 with plain words when it says too little."""
+    stop, out = b.stop.strip()[:60], dict(scope="point", line_id=None, route_no=None, from_stop=None, to_stop=None, place=None, lat=None, lon=None, radius_m=0)
+    if main in ("metro", "suburban"):
+        line = transit.LINES.get(b.line_id)
+        if not line or line["main"] != main:
+            raise HTTPException(400, "Choose the line.")
+        out.update(line_id=line["id"], scope="line", place=line["name"].split(" (")[0])
+        if stop:
+            s = next((s for s in line["stations"] + line["branch"] if s["en"].lower() == stop.lower()), None)
+            if not s:
+                raise HTTPException(400, "Choose a station from the list.")
+            out.update(scope="point", from_stop=transit._short(s), place=transit._short(s), lat=s["lat"], lon=s["lon"], radius_m=600)
+        return out
+    if main == "mtc_bus" and b.route_no.strip():
+        out["route_no"] = re.sub(r"[\s-]", "", b.route_no).upper()
+        if not re.fullmatch(r"[A-Z]{0,2}\d{1,3}[A-Z]{0,2}", out["route_no"]):
+            raise HTTPException(400, "Write the route number as on the bus, for example 21G.")
+    if not stop and not out["route_no"]:
+        raise HTTPException(400, "Write the bus route or the stop." if main == "mtc_bus" else "Write the place.")
+    if stop:
+        g = pipeline.GAZ.match(stop)
+        hit = None if g else pipeline.nominatim(con, stop)
+        con.commit()
+        if g or hit:
+            return {**out, "from_stop": stop, "place": g["name"] if g else stop, "lat": g["lat"] if g else hit[0], "lon": g["lon"] if g else hit[1], "radius_m": g["radius_m"] if g else 800}
+        if not out["route_no"]:
+            raise HTTPException(400, "We could not find that place in Chennai. Try a nearby area name.")
+    return {**out, "scope": "route", "from_stop": stop or None, "place": f"Route {out['route_no']}"}      # stop not known to us: no pin
+
+@app.post("/api/problem")
+def report_problem(b: Problem, request: Request):
+    """Store a problem filed through the form, with the category the person chose. It is a typed report: same limits, never official,
+    and it stays unverified until another source says the same."""
+    sub = taxonomy.SUBS.get(b.sub_category)
+    if not sub:
+        raise HTTPException(400, "Choose what the problem is.")
+    note = b.note.strip()
+    if len(note) > 300:
+        raise HTTPException(400, "Keep the note under 300 characters.")
+    if b.minutes is not None and not 0 <= b.minutes <= 600:
+        raise HTTPException(400, "Minutes waited must be between 0 and 600.")
+    con = pipeline.db()
+    try:
+        spot = _problem_place(con, b, sub["main"])
+        who = _sender(request)
+        if not _allow_report(who):
+            raise HTTPException(429, "You have sent 5 reports in 10 minutes. Please wait a little.")
+        what = ", ".join(x for x in (taxonomy.label(sub["id"]), f"route {spot['route_no']}" if spot["route_no"] else "",
+                                     spot["from_stop"] or (spot["place"] if spot["scope"] != "route" else ""),
+                                     f"waited {b.minutes} minutes" if b.minutes else "") if x)
+        text, now = what + (f". {note}" if note else ""), pipeline.now_iso()
+        post = {"source": "citizen", "source_id": hashlib.sha256(f"{text}{time.time_ns()}{who}".encode()).hexdigest()[:16], "text": text, "author_hash": who,
+                "posted_at": now, "url": "", "image_url": None}
+        con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at, processed) VALUES('citizen',?,?,?,?,'',?,1)",
+                    (post["source_id"], text, who, now, now))
+        ext = {"sub_category": sub["id"], "category": sub["old"], "relevance": 1.0, "status": "ongoing", "language": pipeline.detect_language(note or text), "summary": what[:120],
+               "claims": {"issue": sub["label"], "location": spot["place"], "service_impact": f"waited {b.minutes} minutes" if b.minutes else None}, "evidence": {}}
+        inc_id, _ = pipeline.fuse(con, post, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"], spot)
+        con.execute("UPDATE incidents SET verified_at=NULL WHERE id=? AND verification != 'agency_confirmed'", (inc_id,))      # the worker checks it against other sources
+        con.commit()
+        return {"incident_id": inc_id, "place": spot["place"], "label": taxonomy.label(sub["id"])}
+    finally:
+        con.close()

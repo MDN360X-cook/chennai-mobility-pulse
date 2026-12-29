@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 import sys
 import demo_ctx, dates
 import taxonomy as tx
+import transit as tr
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
 if DEMO:
@@ -44,7 +45,7 @@ CAUSES = {"waterlogging": _ROAD_HITS | {"bus_breakdown", "suburban_delay", "subu
           "metro_stopped": {"bus_overcrowding", "suburban_overcrowding"}}
 MERGE_WINDOW_MIN, MIN_RADIUS_M = 60, 500
 ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident stays on the live map after its last report
-HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
+HISTORY_HOURS = max(168, ACTIVE_HOURS)                   # reports older than ACTIVE_HOURS but newer than this (a week) go to history only
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
 FEEDS = ("tomtom", "railway")                            # data feeds: nobody "reported" these. TomTom is live view only (livetraffic.py); its name stays here so an old copy of the database is still read correctly
 TYPED = ("citizen", "demo")                               # typed into our own form: anyone can write one, so it never confirms anything
@@ -67,13 +68,24 @@ MOBILITY_RE = re.compile(
 PLACE_CUE_RE = re.compile(r"neraya|romba|iruku|irukku|irukkudhu|problem|issue|worst|pathetic|mosam|please|plz|help|avoid|pannurm|pannuvanga|seyyala|fix", re.I)
 
 # ---------------------------------------------------------------- database
+def today():
+    """The Chennai calendar date."""
+    return datetime.now(timezone.utc).astimezone(IST).date()
+
+def _clock(con):
+    """Dates used by OPEN_SQL, read from this module's clock so a frozen snapshot and the tests see the same day everywhere."""
+    con.create_function("today_ist", 0, lambda: today().isoformat())
+    con.create_function("service_since", 0, lambda: (datetime.now(timezone.utc) - timedelta(days=SERVICE_DAYS)).isoformat())
+
 def db():
     if DEMO:                                            # the snapshot is a finished file: read-only, no schema work
         con = sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)
         con.row_factory = sqlite3.Row
+        _clock(con)
         return con
     con = sqlite3.connect(DB, timeout=30)
     con.row_factory = sqlite3.Row
+    _clock(con)
     try:
         con.execute("PRAGMA journal_mode=WAL")      # readers and the collectors no longer block behind a writer
     except sqlite3.OperationalError:
@@ -131,6 +143,11 @@ def db():
                      ("incidents", "main_category TEXT"), ("incidents", "sub_category TEXT"),      # IDs from taxonomy.py
                      ("incidents", "category_note TEXT"),                 # why a person should check the category; NULL when it is clear
                      ("incidents", "long_distance INTEGER DEFAULT 0"),    # a long-distance train, not a suburban one
+                     ("incidents", "kind TEXT DEFAULT 'incident'"),       # incident = happening now, service_issue = a continuing complaint
+                     ("incidents", "scope TEXT"),                         # point, line, route or network; NULL = stored before Phase 4, see upgrade_transit()
+                     ("incidents", "line_id TEXT"), ("incidents", "route_no TEXT"), ("incidents", "from_stop TEXT"), ("incidents", "to_stop TEXT"),
+                     ("incidents", "start_date TEXT"), ("incidents", "end_date TEXT"),      # Chennai dates a notice gives; NULL when it gives none
+                     ("incidents", "train_no TEXT"),
                      ("raw_posts", "is_test INTEGER DEFAULT 0"), ("incident_reports", "is_test INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
@@ -167,6 +184,8 @@ def apart(a, b):
     return " ".join(x for x in (f"{h} h" if h else "", f"{mm} min" if mm else "") if x) + (" after" if m > 0 else " before")
 
 def haversine_m(lat1, lon1, lat2, lon2):
+    if None in (lat1, lon1, lat2, lon2):
+        return math.inf                                 # a line, route or network problem has no position: it is near nothing
     p = math.pi / 180
     a = (math.sin((lat2 - lat1) * p / 2) ** 2 +
          math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2)
@@ -186,7 +205,7 @@ class Gazetteer:
         self.places = []
         with open(path, encoding="utf-8") as f:
             for r in csv.DictReader(f):
-                aliases = [a.strip().lower() for a in r["aliases"].split("|") if a.strip()]
+                aliases = [tr.tidy(a.strip().lower()) for a in r["aliases"].split("|") if a.strip()]
                 self.places.append({"name": r["name"], "aliases": aliases + [r["name"].lower()],
                                     "lat": float(r["lat"]), "lon": float(r["lon"]),
                                     "radius_m": int(r["radius_m"])})
@@ -194,7 +213,7 @@ class Gazetteer:
 
     def match(self, mention, fuzzy=True):
         """Exact alias inside the mention first, then (unless fuzzy=False) fuzzy match."""
-        m = mention.lower()
+        m = tr.tidy(mention).lower()
         best = None
         for p in self.places:
             for a, rx in p["rx"]:
@@ -227,6 +246,7 @@ class Gazetteer:
         return min(self.places, key=lambda p: haversine_m(lat, lon, p["lat"], p["lon"]))
 
 GAZ = Gazetteer()
+tr.setup(alias_rx, GAZ.places)
 
 def nominatim(con, q):
     """Fallback geocoder. 1 request/second policy, results cached forever."""
@@ -323,6 +343,12 @@ Each object:
  "location_ambiguous": true if the place is vague ("near the station", "this road") else false,
  "minutes_ago": integer or null (how long before posting it started, e.g. "20 mins back" -> 20),
  "status": "ongoing" | "resolved" | "unknown",
+ "kind": "incident" (one occurrence, now or on given dates) | "service_issue" (a continuing complaint: too few services, regular delays or crowding),
+ "scope": "point" (one stop, station or road) | "line" (between stations, or a whole line) | "route" (a bus route) | "network" (all of Chennai),
+ "line": the train or metro line, only when the post itself names it (its two end stations, or its colour), else null,
+ "route_no": the MTC bus route number ("21G"), else null,
+ "start_date", "end_date": "YYYY-MM-DD", the first and last day the problem or notice applies to, counted from the posting date given with each
+          post ("today", "Sunday", "until January 3"); null when the post gives no date,
  "direction": direction of travel or affected side, else null,
  "cause": the underlying reason the author states (rain, accident, roadwork, breakdown, event, VIP movement),
           NOT the problem itself - "heavy traffic" is the issue, not a cause; null if no reason is given,
@@ -340,6 +366,15 @@ what is the government doing" -> pothole at Nanganallur). Only posts with no con
 A post saying an incident has just cleared / reopened / normalised IS a mobility report: is_mobility true, status "resolved".
 NOT mobility (is_mobility false): memes and jokes, retrospectives about past events or past years, comparisons or opinions
 about other cities, petitions and advocacy, weather forecasts, classifieds, prices, travel tips, praise or general chat.
+Bus, metro and suburban train posts. ACCEPT (is_mobility true), also when only a headline and when no exact place is given but it is
+about Chennai: delays, cancellations (also ones announced for given dates), service changes, reduced or low frequency, too few buses
+or trains, overcrowding, breakdowns, station faults (lift, escalator, entrance closed), ticket and ticketing faults, and passengers
+asking for more or restored services because of a real shortage, even as a petition or demand: that is a service_issue with the
+_low_frequency ID ("student writes postcard about bus shortage", "resume AC train services, commuters say"). A post marked "Chennai
+edition" is from a Chennai city page, so it is about Chennai unless it names another city.
+REJECT: new buses, trains or routes being introduced, construction progress, funding, tenders, advertising on tickets, awards, passenger
+records, a timetable release with no disruption, tourism trips, a crime at a station that does not affect service, and bus, metro
+or suburban problems of another city (Bengaluru, Mumbai, Delhi).
 Problem types, as ID = meaning:
 %s
 How to choose: a road, flyover or bridge closed for metro construction is road_closed or road_work, never a metro_ ID: metro_ is the
@@ -449,8 +484,55 @@ def clean_text(t):
     t = html.unescape(re.sub(r"</?[a-z][^<>]*>", " ", t, flags=re.I)).replace("\xa0", " ")
     return re.sub(r"\s*\n\s*", "\n", re.sub(r"[ \t]+", " ", t)).strip()
 
+LOCAL_FEEDS = {hashlib.sha256(n.encode()).hexdigest()[:16] for n in ("Dinamani (Chennai)", "The Hindu (Chennai)")}      # city pages: their stories are about Chennai
+
+def is_local(p):
+    return p.get("author_hash") in LOCAL_FEEDS
+
+def posted_note(p):
+    """When a post was written, in Chennai time, so the AI can work out "today" and "Sunday"."""
+    t = parse_time(p["posted_at"]).astimezone(IST) if p.get("posted_at") else None
+    return "".join((f"(posted {t:%a} {t.day} {t:%b %Y}" if t else "(posting date unknown", ", Chennai edition" if is_local(p) else "", ") "))
+
+# what a "today" or "on Sunday" in the text dates: a cancellation or planned change. "Accident today" has no last day
+DATED = {"suburban_cancelled", "suburban_line_block", "suburban_station", "bus_route_change", "metro_stopped", "metro_station", "metro_parking"}
+
+def set_when(ext, post):
+    """kind, start_date and end_date. Dates written in the text win over the AI's reading; the AI's are used for looser wording."""
+    sub, text = ext.get("sub_category"), post["text"] or ""
+    ext["kind"] = tr.kind_of(sub, text, None if ext.get("_fallback") else ext.get("kind"))
+    if ext["kind"] == "service_issue" and ext.get("status") == "resolved" and not RESOLVED_RE.search(text):
+        ext["status"] = "ongoing"                       # "resume the AC trains" asks for something, it does not report it
+    said = (ext.pop("start_date", None), ext.pop("end_date", None))
+    ext["start_date"] = ext["end_date"] = None
+    if not sub or not post.get("posted_at") or ext["kind"] == "service_issue":
+        return ext
+    at = parse_time(post["posted_at"])
+    day = at.astimezone(IST).date()
+    if sub in DATED:
+        first, last = dates.stated_range(text, at, weekdays=False)
+        if not (first or last):
+            ok = []
+            for s in said:
+                try:
+                    d = datetime.strptime(str(s), "%Y-%m-%d").date()
+                    ok.append(d if timedelta(days=-60) <= d - day <= timedelta(days=366) else None)
+                except ValueError:
+                    ok.append(None)
+            first, last = ok if any(ok) else dates.stated_range(text, at)
+        if first and last and last < first:
+            first = last = None
+    elif sub in ("road_closed", "road_work"):           # "closed today" says when it began, not when it ends
+        first, last = dates.stated_range(text, at, weekdays=False)
+        last = dates.stated_end(text, at)
+        first = first if first and (first > day or last) else None
+    else:
+        return ext
+    ext["start_date"], ext["end_date"] = (d.isoformat() if d else None for d in (first, last))
+    return ext
+
 def extract_batch(con, posts):
-    numbered = "\n".join(f"[{i}] {p['text'][:600]}" for i, p in enumerate(posts))
+    numbered = "\n".join(f"[{i}] {posted_note(p)}{p['text'][:600]}" for i, p in enumerate(posts))
     out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
@@ -464,7 +546,7 @@ def extract_batch(con, posts):
             e = dict(rule_extract(post["text"]), _fallback=True)
         e = dict(e)
         e = set_type(e, post["text"]) if e.get("is_mobility") else {**e, "sub_category": None, "category": None}
-        exts.append(normalize(e, post["text"]))
+        exts.append(set_when(normalize(e, post["text"]), post))
     n_rules = sum(1 for e in exts if e.get("_fallback"))
     log.info("extract: %d post(s) -> %d by LLM, %d by rules%s", len(exts), len(exts) - n_rules, n_rules,
              "  <-- LLM unavailable or rate-limited" if n_rules else "")
@@ -537,6 +619,23 @@ class EvidenceSource:
     def search(self, con, inc):  # -> list of {"source","text","url","time","distance_m"?}
         return []
 
+def about_same_service(inc, text):
+    """For a problem without one place (a line, a route, the network): is this text about the same service, and the same line or route?"""
+    main = inc["main_category"]
+    if main not in tx.vehicles(text) or tr.OTHER_CITY.search(text) and not tr.CHENNAI.search(text) or tx.long_distance(text) != bool(inc["long_distance"]):
+        return False
+    if inc["route_no"]:
+        return tr.route_no(text) == inc["route_no"]
+    w = tr.locate(text, main, local=True)
+    return inc["scope"] == "network" or w["scope"] == "network" and tr.CHENNAI.search(text) is not None or bool(inc["line_id"]) and w["line_id"] == inc["line_id"] or w["place"] == inc["place"]
+
+def has_place(inc):
+    return inc["lat"] is not None
+
+def where(inc):
+    """The place as the AI judge and a reader should see it: "Whole network" alone does not say whose."""
+    return f"the whole Chennai {tx.MAIN_LABEL[inc['main_category']]} network" if inc.get("scope") == "network" and inc.get("main_category") else inc["place"]
+
 class LocalCorpus(EvidenceSource):
     """Everything the collectors already gathered from OTHER platforms, published around the time of the incident."""
     name = "collected_posts"
@@ -554,10 +653,10 @@ class LocalCorpus(EvidenceSource):
                 continue
             near = (r["lat"] is not None and
                     haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
-            named = place and any(rx.search((r["text"] or "").lower()) for _, rx in place["rx"])
+            named = (place and any(rx.search((r["text"] or "").lower()) for _, rx in place["rx"])) if has_place(inc) else about_same_service(inc, r["text"] or "")
             if near or named:
                 hits.append({"source": r["source"], "text": (r["text"] or "")[:300], "url": r["url"], "time": r["posted_at"]})
-                if r["lat"] is not None:
+                if r["lat"] is not None and has_place(inc):
                     hits[-1]["distance_m"] = int(haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]))
             if len(hits) >= 8:
                 break
@@ -574,6 +673,8 @@ class NewsSearch(EvidenceSource):
              "road_blocked": "road closed OR traffic", "metro_disruption": "metro", "bus_delay": "bus",
              "bus_breakdown": "bus", "overcrowding": "crowd", "road_damage": "road damage OR pothole",
              "pedestrian": "footpath"}
+    SERVICE = {"mtc_bus": ("Chennai MTC bus", "சென்னை மாநகர பேருந்து"), "metro": ("Chennai Metro (delay OR disruption OR crowd OR ticket OR service)", "சென்னை மெட்ரோ ரயில்"),
+               "suburban": ("Chennai (suburban OR EMU OR MRTS) (train OR service)", "சென்னை புறநகர் ரயில்")}
     def search(self, con, inc):
         import feedparser
         lo, hi = evidence_window(inc)
@@ -582,6 +683,10 @@ class NewsSearch(EvidenceSource):
         sites = lambda ds: "(" + " OR ".join("site:" + d for d in ds) + ")"
         place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
         tamil = next((a for a in (place or {}).get("aliases", []) if TAMIL_RE.search(a)), None)
+        if not has_place(inc):
+            words, tamil = self.SERVICE[inc["main_category"]]
+            extra = inc["route_no"] or (" ".join(f'"{s}"' for s in (inc["from_stop"], inc["to_stop"]) if s))
+            words = f"{words} {extra}".strip()
         queries = [(f"{words} {sites(self.EN)}", "en"), (words, "en")] + ([(f"{tamil} {sites(self.TA)}", "ta")] if tamil else [])
         own, seen, hits = own_authors(con, inc), set(), []
         for q, hl in queries:
@@ -608,7 +713,7 @@ class YouTubeNews(EvidenceSource):
     name = "youtube_news"
     def search(self, con, inc):
         place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
-        if not place:
+        if not place and has_place(inc):
             return []
         lo, hi = evidence_window(inc)
         z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -619,7 +724,8 @@ class YouTubeNews(EvidenceSource):
             return []
         for r in rows:
             text = f"{r['title']}. {r['intro'] or ''}"
-            if author_ref(r["channel"]) not in own and MOBILITY_RE.search(text) and any(rx.search(text.lower()) for _, rx in place["rx"]):
+            if author_ref(r["channel"]) not in own and MOBILITY_RE.search(text) and (
+                    any(rx.search(text.lower()) for _, rx in place["rx"]) if has_place(inc) else about_same_service(inc, text)):
                 hits.append({"source": "youtube", "name": f"{r['channel']} (YouTube)", "text": text[:300],
                              "url": f"https://www.youtube.com/watch?v={r['video_id']}", "time": r["published_at"]})
         return hits[:5]
@@ -630,6 +736,8 @@ class WeatherRain(EvidenceSource):
     The reading covers the 6 hours before the first report."""
     name = "weather"
     def search(self, con, inc):
+        if not has_place(inc):
+            return []                                   # rain has to be read at a place
         text = f"{inc.get('cause') or ''} {inc.get('summary') or ''}".lower()
         if inc["category"] != "waterlogging" and not re.search(r"rain|water|flood|mazhai|thanni|vellam|மழை|வெள்ளம்|தண்ணீர்", text):
             return []
@@ -684,7 +792,7 @@ def incident_claims(con, inc):
         who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"]}
         first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
-        out["location"].append({**who, "text": cl.get("location") or inc["place"]})
+        out["location"].append({**who, "text": cl.get("location") or where(inc)})
         when = cl.get("time") or (f"started {a['minutes_ago']} min before posting"
                                   if a.get("minutes_ago") is not None else None)
         for name, val in (("time", when), ("cause", cl.get("cause") or a.get("cause")),
@@ -732,7 +840,7 @@ def check_claims(con, inc, claims, reports, evidence):
         evidence_block = "\n".join(
             f"E{i + 1} ({x.get('name') or x['source']}{at(x)}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
             for i, x in enumerate(evidence)) or "(none)"
-        out = llm_json(con, CLAIM_PROMPT % (tx.label(inc.get("sub_category") or inc["category"]), inc["place"], ist(inc["first_seen"]), ist(inc["last_seen"]),
+        out = llm_json(con, CLAIM_PROMPT % (tx.label(inc.get("sub_category") or inc["category"]), where(inc), ist(inc["first_seen"]), ist(inc["last_seen"]),
                                             claims_block, reports_block, evidence_block))
         for c, v in ((out or {}).get("claims") or {}).items():
             if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
@@ -880,7 +988,7 @@ def mark_feed_only(con, inc_id):
     if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)).fetchone():
         return                                      # a person reported it too: verify() decides
     con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.5, "
-                "verify_reason='Detected by a data feed only (railway records); no independent report yet.' WHERE id=?",
+                "verify_reason='Railway record via RailRadar: not an official confirmation, and no independent report yet.' WHERE id=?",
                 (inc_id,))
     rescore(con, inc_id)
     log_evidence(con, inc_id)
@@ -897,7 +1005,15 @@ def freshness(last_seen, now=None):
 CHECK_DAYS = 7                     # a closure nobody has mentioned for this long needs a person to look, it is not resolved
 CLOSURE_RE = re.compile(r"\bclos(ed?|ure|ing)\b|\bshut|diver(t|sion)|road ?works?|metro (rail )?(construction )?works?|construction work|moodi|adaich|"
                         r"மூட|மாற்று ?(வழி|பாதை)|போக்குவரத்து மாற்ற", re.I)
-OPEN_SQL = "(last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check'))"     # recent, or a closure still in force
+SERVICE_DAYS = 7                   # a continuing complaint stays listed this long after its latest report
+# recent, or a closure still in force, or a complaint of the last week, or a notice whose dates cover today. One whose dates have not come
+# yet, or are over, is not happening now
+OPEN_SQL = ("((last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check') OR kind='service_issue' AND last_seen > service_since() "
+            "AND status != 'resolved' OR end_date IS NOT NULL AND status != 'resolved') "
+            "AND (start_date IS NULL OR start_date <= today_ist()) AND (end_date IS NULL OR end_date >= today_ist()))")
+
+def is_open(con, inc_id):
+    return bool(con.execute("SELECT 1 FROM incidents WHERE id=? AND " + OPEN_SQL, (inc_id, _since(hours=ACTIVE_HOURS))).fetchone())
 
 def is_closure(con, inc_id):
     """Closures, diversions and road works last until someone says they ended. A jam or a stalled lorry does not."""
@@ -906,7 +1022,7 @@ def is_closure(con, inc_id):
         "SELECT text FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)))
 
 def incident_status(con, inc_id, now=None):
-    """-> (status, note): ongoing | potentially_resolved | resolved | needs_check | unknown, from what the reports say, in time order.
+    """-> (status, note): planned | ongoing | potentially_resolved | resolved | needs_check | unknown, from what the reports say, in time order.
     One 'cleared' post is only 'potentially resolved'; two authors or an agency make it 'resolved'."""
     now = now or datetime.now(timezone.utc)
     stays, marks, seen, end = is_closure(con, inc_id), [], [], None
@@ -919,7 +1035,14 @@ def incident_status(con, inc_id, now=None):
             end = dates.stated_end(row["text"], t) or end                        # the latest report that gives an end date wins
         if st in ("ongoing", "resolved"):
             marks.append((t, st, "typed" if row["source"] in TYPED else row["author_hash"], row["source"]))      # typed reports count as one voice
-    if not marks and not stays:
+    inc = con.execute("SELECT kind, start_date, end_date FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    day, service = now.astimezone(dates.IST).date(), inc["kind"] == "service_issue"
+    say = lambda iso: (lambda d: f"{d.day} {d:%b %Y}")(datetime.strptime(iso, "%Y-%m-%d"))
+    if inc["start_date"] and day.isoformat() < inc["start_date"]:
+        return "planned", f"starts on {say(inc['start_date'])}"
+    if inc["end_date"] and day.isoformat() > inc["end_date"]:
+        return "resolved", f"the stated end date, {say(inc['end_date'])}, has passed"
+    if not marks and not stays and not service and not inc["end_date"]:
         return "unknown", ""
     marks.sort(key=lambda m: m[0])
     first_clear = next((m[0] for m in marks if m[1] == "resolved"), None)
@@ -932,6 +1055,11 @@ def incident_status(con, inc_id, now=None):
         who = len({m[2] for m in clear})
         sure = who >= 2 or any(m[3] == "official" for m in clear)
         return ("resolved" if sure else "potentially_resolved"), note or f"{who} report(s) say it has cleared"
+    if service and seen:
+        gap = now - max(seen)
+        return ("ongoing", note) if gap <= timedelta(days=SERVICE_DAYS) else ("potentially_resolved", f"no report for {gap.days} days")
+    if inc["end_date"]:
+        return "ongoing", note
     if stays:
         if end and now.astimezone(dates.IST).date() > end and max(seen).astimezone(dates.IST).date() <= end:
             return "resolved", f"the stated end date, {end.day} {end:%b %Y}, has passed"
@@ -960,7 +1088,7 @@ def refresh_status(con, inc_id):
 def refresh_statuses(con):
     """Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them."""
     since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
-    for row in con.execute("SELECT id FROM incidents WHERE (last_seen > ? OR status='ongoing' OR COALESCE(stays, 0)=1 AND status != 'resolved') "
+    for row in con.execute("SELECT id FROM incidents WHERE (last_seen > ? OR status IN ('ongoing', 'planned') OR (COALESCE(stays, 0)=1 OR start_date IS NOT NULL) AND status != 'resolved') "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') AND EXISTS (SELECT 1 FROM incident_reports r "
                            "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway'))", (since,)).fetchall():
         refresh_status(con, row["id"])
@@ -982,10 +1110,11 @@ def trend(con, inc_id, now=None):
 def emerging(con, now=None):
     """Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate."""
     now = now or datetime.now(timezone.utc)
-    rows = con.execute("SELECT i.place, r.posted_at, r.source FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+    rows = con.execute("SELECT i.place, i.scope, i.main_category, r.posted_at, r.source FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
                        "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' "
                        "AND i.last_seen > ?", ((now - timedelta(hours=48)).isoformat(),)).fetchall()
     now_n, base_n, typed = collections.Counter(), collections.Counter(), set()
+    rows = [{**dict(r), "place": r["place"] if r["scope"] != "network" else f"{r['place']} ({tx.MAIN_LABEL.get(r['main_category'], '')})"} for r in rows]
     for row in rows:
         t = parse_time(row["posted_at"])
         if row["source"] in TYPED and now - t <= timedelta(minutes=30):
@@ -1006,19 +1135,19 @@ def emerging(con, now=None):
 
 def recurrence(con, inc):
     """The same issue at the same place on different days over the last 30 days."""
-    rows = con.execute("SELECT first_seen FROM incidents WHERE place=? AND category=? AND first_seen > ?",
-                       (inc["place"], inc["category"],
+    rows = con.execute("SELECT first_seen FROM incidents WHERE place=? AND category=? AND COALESCE(main_category, '')=COALESCE(?, main_category, '') AND first_seen > ?",
+                       (inc["place"], inc["category"], inc["main_category"] if "main_category" in inc.keys() else None,
                         (datetime.now(timezone.utc) - timedelta(days=30)).isoformat())).fetchall()
     days = {str(x["first_seen"])[:10] for x in rows}
     return {"days": len(days), "incidents": len(rows)}
 
-def recirculated(con, post, lat, lon):
+def recirculated(con, post, lat, lon, place=None):
     """Same wording as a report of an incident that already expired nearby: possibly old news coming round again."""
     now = datetime.now(timezone.utc)
     lo, hi = (now - timedelta(hours=72)).isoformat(), (now - timedelta(hours=ACTIVE_HOURS)).isoformat()
-    for row in con.execute("SELECT r.text, i.lat, i.lon FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
+    for row in con.execute("SELECT r.text, i.lat, i.lon, i.place FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
                            "WHERE i.last_seen BETWEEN ? AND ? AND r.source NOT IN ('tomtom','railway')", (lo, hi)):
-        if haversine_m(lat, lon, row["lat"], row["lon"]) <= 1500 and similarity(post["text"], row["text"]) >= COPY_SIM:
+        if (haversine_m(lat, lon, row["lat"], row["lon"]) <= 1500 or lat is None and row["lat"] is None and row["place"] == place) and similarity(post["text"], row["text"]) >= COPY_SIM:
             return True
     return False
 
@@ -1055,7 +1184,7 @@ def _only(subs):
 def locality_stats(con, days=30, include_feed=False, subs=None):
     """Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days)."""
     rows = con.execute("SELECT place, category, sub_category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
-                       "FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                       "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
                        + ("" if include_feed else PEOPLE) + _only(subs), (_since(days),)).fetchall()
     by = collections.defaultdict(list)
     for r in rows:
@@ -1080,7 +1209,7 @@ def locality_stats(con, days=30, include_feed=False, subs=None):
 def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
     rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
-                       "WHERE " + OPEN_SQL + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
+                       "WHERE lat IS NOT NULL AND " + OPEN_SQL + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
                        + ("" if include_feed else PEOPLE) + _only(subs) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
     groups = []
     for r in rows:
@@ -1102,7 +1231,7 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None):
                    for g in groups), key=lambda x: -x["incidents"])
 
 def heat_points(con, days=7, category=None, include_feed=False):
-    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [_since(days)]
+    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [_since(days)]
     if category:
         q += " AND category=?"
         args.append(category)
@@ -1187,14 +1316,35 @@ def recount(con, inc_id):
     con.execute("UPDATE incidents SET n_reports=?, n_sources=?, n_independent=? WHERE id=?",
                 (len(rows), len({r["author_hash"] for r in rows}), max(free, min(1, len(rows))), inc_id))
 
-def fuse(con, post, ext, place, lat, lon, radius):
+def _day(iso):
+    return parse_time(iso).astimezone(IST).date().isoformat()
+
+def _same_days(inc, ext, t):
+    """Do an incident and a report cover a common day? Stated dates count first, else the days of the reports. A complaint has no last day:
+    a week of silence ends it."""
+    day = _day(t.isoformat())
+    if ext.get("kind") == "service_issue":
+        return abs((t - parse_time(inc["last_seen"])).total_seconds()) <= SERVICE_DAYS * 86400
+    a, b = ext.get("start_date") or min(day, ext.get("end_date") or day), ext.get("end_date") or max(day, ext.get("start_date") or day)
+    c, d = inc["start_date"] or min(_day(inc["first_seen"]), inc["end_date"] or "9"), inc["end_date"] or max(_day(inc["last_seen"]), inc["start_date"] or "")
+    return a <= d and c <= b
+
+def fuse(con, post, ext, place, lat, lon, radius, spot=None):
+    """`spot` (from transit.locate) says which line, route or network a bus or train problem is on. General problems merge by distance;
+    bus, metro and train problems by line, route, network or stop, and day."""
+    spot = {k: (spot or {}).get(k) for k in ("scope", "line_id", "route_no", "from_stop", "to_stop", "train_no")}
+    spot["scope"] = spot["scope"] or "point"
     t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
-    if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS):
+    if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS) and not ext.get("_any_age"):
         return None, False                              # old report: stored, never an incident
     if "sub_category" not in ext:                       # a caller that knows only the old names
         ext = {**ext, "sub_category": tx.FROM_OLD.get(ext["category"])}
     cat, sub, main, far = ext["category"], ext["sub_category"], tx.main_of(ext["sub_category"]), ext.get("long_distance") or 0
-    window = timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
+    kind = ext.get("kind") or tr.kind_of(sub, post["text"] or "")
+    ext = {**ext, "kind": kind}
+    transit = main not in (None, "general")
+    mine = tr.key({**spot, "sub_category": sub, "place": place})
+    window = timedelta(days=SERVICE_DAYS + 1) if transit else timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
     best = None
     # both ends of the window matter: a catch-up reads old posts late, and yesterday's accident is not part of today's jam
@@ -1202,7 +1352,7 @@ def fuse(con, post, ext, place, lat, lon, radius):
                            "AND r.source NOT IN ('tomtom','railway')) AS feed_only, "
                            "EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source='demo') AS simulated, "
                            "last_seen > ? AS recent FROM incidents "
-                           "WHERE (last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check')) AND first_seen < ? "
+                           "WHERE (last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check') OR end_date IS NOT NULL) AND first_seen < ? "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')",
                            ((t - window).isoformat(), (t - window).isoformat(), (t + window).isoformat())):
         inc_sub = inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"]))
@@ -1214,6 +1364,12 @@ def fuse(con, post, ext, place, lat, lon, radius):
             continue                                    # an old closure takes in news of the closure, not today's jam beside it
         if bool(inc["simulated"]) != (post["source"] == "demo"):
             continue                                    # simulated and real reports never share an incident
+        if transit:
+            if tr.key(dict(inc)) == mine and (inc["kind"] or "incident") == kind and _same_days(inc, ext, t):
+                rank = (abs((t - parse_time(inc["last_seen"])).total_seconds()),)
+                if best is None or rank < best[1]:
+                    best = (inc, rank)
+            continue
         d = haversine_m(lat, lon, inc["lat"], inc["lon"])
         # a person's report goes to the incident about the same problem first, then to one people reported, then to the nearest
         rank = (inc["category"] != cat, inc["feed_only"], d) if person else (d,)
@@ -1231,6 +1387,9 @@ def fuse(con, post, ext, place, lat, lon, radius):
             flags[k] = flags.get(k) or bool(v)
         con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
                     (t.isoformat(), t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
+        # a second notice may add dates: the incident covers all the days its reports name
+        first, last = (f(x for x in (inc[k], ext.get(k)) if x) if inc[k] or ext.get(k) else None for k, f in (("start_date", min), ("end_date", max)))
+        con.execute("UPDATE incidents SET start_date=?, end_date=? WHERE id=?", (first, last, inc["id"]))
         if person and inc["feed_only"] and inc["n_reports"] and base_severity(sub) >= base_severity(inc_sub):
             # the first person to report it says what it is: "Adyar flyover closed" must not stay filed as "[jam] stationary traffic"
             con.execute("UPDATE incidents SET category=?, sub_category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
@@ -1243,12 +1402,14 @@ def fuse(con, post, ext, place, lat, lon, radius):
     else:
         cur = con.execute(
             "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
-            "flags, summary, updated_at, main_category, sub_category, category_note, long_distance) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (cat, place, lat, lon, radius, t.isoformat(), t.isoformat(), authority_of(sub),
+            "flags, summary, updated_at, main_category, sub_category, category_note, long_distance, kind, scope, line_id, route_no, from_stop, to_stop, "
+            "train_no, start_date, end_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (cat, place, lat, lon, radius or 0, t.isoformat(), t.isoformat(), authority_of(sub),
              json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso(),
-             main, sub, ext.get("category_note"), far))
+             main, sub, ext.get("category_note"), far, kind, *(spot[k] for k in ("scope", "line_id", "route_no", "from_stop", "to_stop", "train_no")),
+             ext.get("start_date"), ext.get("end_date")))
         inc_id, created = cur.lastrowid, True
-        if recirculated(con, post, lat, lon):
+        if recirculated(con, post, lat, lon, place):
             con.execute("UPDATE incidents SET recirculated=1 WHERE id=?", (inc_id,))
     relation, sim = classify_report(con, inc_id, post)
     analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
@@ -1330,6 +1491,52 @@ def railway_sub(text):
     """A railway record says what happened in fixed words, so no AI is needed."""
     return "suburban_cancelled" if re.search(r"cancel|divert", text, re.I) else "suburban_delay"
 
+RAIL_RE = re.compile(r"Train (\d+) .*\(([^()]*?) to ([^()]*?)\):")          # the last brackets: a train's name may have its own
+
+def fuse_railway(con, p, any_age=False):
+    """One incident per train and date, with the train's number and route as its name and no pin: the record gives no position."""
+    text = p["text"] or ""
+    m = RAIL_RE.search(text)
+    d = re.match(r"exc:\d+:(\d{4}-\d{2}-\d{2})", p["source_id"] or "")
+    num, src, dst = (m[1], m[2].strip(), m[3].strip()) if m else (None, None, None)
+    ext = {"category": "train_disruption", "sub_category": railway_sub(text), "long_distance": int(tx.long_distance(text)), "kind": "incident",
+           "summary": re.sub(r"^\[.*?\] *", "", text)[:120], "evidence": {}, "start_date": d and d[1], "end_date": d and d[1], "_any_age": any_age}
+    inc_id, _ = fuse(con, p, ext, f"Train {num}, {src} to {dst}" if m else tr.NETWORK, None, None, 0,
+                     {"scope": "line" if m else "network", "train_no": num, "from_stop": src, "to_stop": dst})
+    if inc_id:
+        mark_feed_only(con, inc_id)
+    return inc_id
+
+def upgrade_transit(con):
+    """Incidents stored before kind, scope and line existed: fill them in from their report text by rules only (no AI), keep their pins, and
+    give every train in a railway record its own incident. Touches only what is not done yet, so it can run again."""
+    done = 0
+    for inc in con.execute("SELECT * FROM incidents WHERE scope IS NULL").fetchall():
+        done += 1
+        reports = con.execute("SELECT * FROM incident_reports WHERE incident_id=? AND source != 'tomtom' ORDER BY posted_at", (inc["id"],)).fetchall()
+        text = " ".join(r["text"] or "" for r in reports if r["source"] != "railway")
+        spot = tr.locate(text, inc["main_category"]) if text and inc["main_category"] in ("mtc_bus", "metro", "suburban") else None
+        when = [set_when({"sub_category": inc["sub_category"], "_fallback": True}, dict(r)) for r in reports if r["source"] != "railway"]
+        ends = [f((w[k] for w in when if w[k]), default=None) for k, f in (("start_date", min), ("end_date", max))]
+        con.execute("UPDATE incidents SET scope='point', kind=?, line_id=?, route_no=?, start_date=?, end_date=? WHERE id=?",
+                    (tr.kind_of(inc["sub_category"], text), (spot or {}).get("line_id"), (spot or {}).get("route_no"), *ends, inc["id"]))
+    for inc in con.execute("SELECT * FROM incidents WHERE train_no IS NULL AND COALESCE(review_status, 'pending')='pending' AND EXISTS "
+                           "(SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source='railway')").fetchall():
+        reports = con.execute("SELECT * FROM incident_reports WHERE incident_id=? ORDER BY posted_at", (inc["id"],)).fetchall()
+        if any(r["source"] != "railway" or not RAIL_RE.search(r["text"] or "") for r in reports):
+            continue
+        new = []
+        for r in reports:
+            con.execute("DELETE FROM incident_reports WHERE source=? AND source_id=?", (r["source"], r["source_id"]))      # fuse() stores it again under its train
+            new.append(fuse_railway(con, dict(r), any_age=True))
+        if new:
+            con.execute("UPDATE incidents SET review_status='merged', merged_into=?, updated_at=? WHERE id=?", (new[0], now_iso(), inc["id"]))
+            con.execute("INSERT INTO review_actions(incident_id, at, actor, action, old_state, new_state, reason, details) VALUES(?,?,?,?,?,?,?,?)",
+                        (inc["id"], now_iso(), "System", "merge", inc["review_status"] or "pending", "merged",
+                         "Railway records are now kept as one incident per train and date", json.dumps({"incidents": sorted(set(new))})))
+    con.commit()
+    return done
+
 # ---------------------------------------------------------------- worker
 SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption", "waterlogging", "accident", "road_damage"}
 SECOND_LOOK_MAX = 20                                     # extra AI requests per fetch (per day in live mode), so the free daily quota survives
@@ -1348,9 +1555,15 @@ def _extra_call(con):
 def second_look(con, p, ext):
     """In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when
     asked about it alone. When the keyword rules see one at a known Chennai place, ask once more. The AI still decides."""
-    if ext.get("is_mobility") or ext.get("_fallback") or datetime.now(timezone.utc) - parse_time(p["posted_at"]) > timedelta(hours=ACTIVE_HOURS):
+    if ext.get("is_mobility") or ext.get("_fallback"):
         return ext
-    if rule_extract(p["text"] or "")["category"] not in SECOND_LOOK or not GAZ.match(p["text"] or "", fuzzy=False):
+    text, age = p["text"] or "", datetime.now(timezone.utc) - parse_time(p["posted_at"])
+    seen = rule_extract(text)
+    main = tx.main_of(seen["sub_category"])
+    if main in ("mtc_bus", "metro", "suburban"):         # a line, a route or the Chennai network is enough of a place
+        if age > timedelta(hours=HISTORY_HOURS) or not tr.locate(text, main, GAZ.match(text, fuzzy=False), is_local(p)) or not tr.about_chennai(text, main, is_local(p)):
+            return ext
+    elif seen["category"] not in SECOND_LOOK or age > timedelta(hours=ACTIVE_HOURS) or not GAZ.match(text, fuzzy=False):
         return ext
     if not _extra_call(con):
         log.info("second look: limit of %d reached, not asked again: %s", SECOND_LOOK_MAX, (p["text"] or "")[:60])
@@ -1359,6 +1572,27 @@ def second_look(con, p, ext):
     again = extract_batch(con, [p])[0]
     log.info("second look: %s -> %s", (p["text"] or "")[:60], "accepted" if again.get("is_mobility") else "rejected again")
     return ext if again.get("_fallback") else again
+
+def place_transit(con, p, ext):
+    """Where a bus, metro or train problem is (see transit.locate): what the text names, helped by the places and line the AI read in it."""
+    text, main = p["text"] or "", ext["main_category"]
+    names = [str(m) for m in ext.get("location_mentions") or [] if m and str(m) != text]
+    place = GAZ.match(text, fuzzy=False) or next((g for g in (GAZ.match(m) for m in names) if g), None)
+    if main == "mtc_bus" and not place and not tr.OTHER_CITY.search(text):
+        for m in names:                                 # a bus stop our place list lacks
+            if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := nominatim(con, m)):
+                place = {"name": m[:40], "lat": hit[0], "lon": hit[1], "radius_m": 800}
+                break
+    spot = tr.locate(text, main, place, is_local(p))
+    if spot and spot["scope"] == "network" and main != "mtc_bus" and (said := tr.locate(str(ext.get("line") or ""), main)) and said["scope"] == "line" and said["from_stop"]:
+        # the AI sees through a misspelt station, but it also names lines nobody mentioned: both ends must be in the text
+        if all(fuzz.partial_ratio(s.lower(), text.lower()) >= 80 for s in (said["from_stop"], said["to_stop"])):
+            spot = said
+    if spot and not spot["route_no"] and main == "mtc_bus" and ext.get("route_no") and re.search(rf"\b{re.escape(str(ext['route_no']))}\b", text, re.I):
+        spot["route_no"] = str(ext["route_no"]).upper()       # the AI may only point at a number that is in the text
+        if spot["scope"] == "network":
+            spot.update(scope="route", place=f"Route {spot['route_no']}")
+    return spot
 
 def process_batch(con, limit=10):
     posts = con.execute("SELECT * FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?) "
@@ -1383,16 +1617,15 @@ def process_batch(con, limit=10):
             # structured train data (cancelled, diverted, rescheduled or badly delayed): no AI model needed, the station gives the place
             place = GAZ.match(p["text"] or "", fuzzy=False)
             if place:
-                ext = {"category": "train_disruption", "sub_category": railway_sub(p["text"]), "long_distance": int(tx.long_distance(p["text"])), "summary": (p["text"] or "")[:80], "evidence": {}}
-                inc_id, _ = fuse(con, p, ext, place["name"], place["lat"], place["lon"], place["radius_m"])
-                if inc_id:
-                    mark_feed_only(con, inc_id)
-                else:
+                if not fuse_railway(con, p):
                     reject(p, "Railway record too old")
             else:
                 reject(p, "No Chennai station found in the railway record")
+        elif p["source"] == "news" and tx.vehicles(p["text"] or "") and tr.OTHER_CITY.search(p["text"] or "") and not tr.CHENNAI.search(p["text"] or "") \
+                and not GAZ.match(p["text"] or "", fuzzy=False):
+            reject(p, "About another city's transport")       # the wider transport searches bring these in; no AI needed
         elif datetime.now(timezone.utc) - parse_time(p["posted_at"]) > timedelta(hours=HISTORY_HOURS):
-            reject(p, f"Older than {HISTORY_HOURS} hours when it was read")      # decided before the AI, to save its daily quota
+            reject(p, f"Older than {HISTORY_HOURS // 24} days when it was read")      # decided before the AI, to save its daily quota
         elif MOBILITY_RE.search(p["text"] or "") or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
             llm_posts.append(p)
         else:
@@ -1419,6 +1652,17 @@ def process_batch(con, limit=10):
             if not ext.get("is_mobility") or not ext.get("category") or ext["relevance"] < 0.5:
                 reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}")
                 continue                                # noise: not a genuine mobility report
+            if ext["main_category"] in ("mtc_bus", "metro", "suburban"):
+                spot = place_transit(con, p, ext)
+                if not spot:
+                    reject(p, f"No Chennai line, route or place found · {tx.label(ext['sub_category'])}")
+                    continue
+                inc_id, created = fuse(con, p, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"] or 0, spot)
+                if inc_id:
+                    to_verify.add(inc_id)
+                else:
+                    reject(p, f"Too old, or a 'cleared' report with nothing active · {tx.label(ext['sub_category'])}, {spot['place']}")
+                continue
             if ext["location_ambiguous"]:
                 reject(p, f"Location too vague to map · {ext['category']}")
                 continue                                # "near the station": too vague to put on a map
@@ -1444,7 +1688,7 @@ def process_batch(con, limit=10):
     con.commit()
     for inc_id in to_verify:
         inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
-        if datetime.now(timezone.utc) - parse_time(inc["last_seen"]) > timedelta(hours=ACTIVE_HOURS):
+        if not is_open(con, inc_id):
             continue                                    # history: today's live traffic must not "confirm" yesterday's report
         last = parse_time(inc["verified_at"]) if inc["verified_at"] else None
         new_reports = inc["n_reports"] != inc["verified_n"]      # fresh evidence can upgrade OR contradict a verdict
@@ -1458,11 +1702,19 @@ def reverify_pending(con):
     """Every few minutes, look again at unverified active incidents: new evidence may have arrived."""
     since = (datetime.now(timezone.utc) - timedelta(hours=ACTIVE_HOURS)).isoformat()
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-    for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? AND verification IN ('pending','unverified','conflicting') "
+    for inc in con.execute("SELECT * FROM incidents WHERE " + OPEN_SQL + " AND verification IN ('pending','unverified','conflicting') "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
                            "AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
                            "AND (verified_at IS NULL OR verified_at < ?)", (since, cutoff)).fetchall():
         verify(con, dict(inc)); con.commit()
+
+def verify_new(con):
+    """Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources."""
+    rows = con.execute("SELECT * FROM incidents WHERE verified_at IS NULL AND " + OPEN_SQL + " AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
+                       + PEOPLE + " LIMIT 5", (_since(hours=ACTIVE_HOURS),)).fetchall()
+    for inc in rows:
+        verify(con, dict(inc)); con.commit()
+    return len(rows)
 
 def last_fetch(con):
     """Unix time of the last completed daily fetch, or 0."""
@@ -1490,11 +1742,13 @@ def run_forever(stop=None):
     con = db()
     if (done := reclassify(con)):
         log.info("gave %d stored incident(s) a subcategory", len(done))
+    if (n := upgrade_transit(con)):
+        log.info("gave %d stored incident(s) a kind and scope", n)
     last_reverify = time.time() if DAILY else 0
     last_sweep = 0
     while not (stop and stop.is_set()):
         try:
-            n = process_batch(con)
+            n = process_batch(con) or verify_new(con)
             if time.time() - last_sweep > 300:
                 refresh_statuses(con); con.commit(); last_sweep = time.time()
             if reverify_due(con, last_reverify, time.time()):

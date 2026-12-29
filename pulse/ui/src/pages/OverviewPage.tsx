@@ -4,6 +4,8 @@ import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { CategoryFilter } from '../api/Categories';
 import { useLive } from '../api/LiveData';
+import { ReportProblem } from '../components/incidents/ReportProblem';
+import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
 import {
@@ -38,6 +40,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 }) => {
   const live = useLive();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
+  const [showReport, setShowReport] = useState(false);
+  // railway records of long-distance trains can be shown on request, but are never counted
+  const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
+  const complaints = counted.filter((i) => i.kind === 'service_issue').length;
+  const records = counted.filter((i) => i.feedOnly).length;
 
   const [activeLayers] = useState({
     incidents: true,
@@ -60,15 +67,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
       {/* 1. Heading */}
-      <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
+      <div className="pb-3 border-b border-[#DDE2E8] flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
-          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours, and closures still in force.</p>
+          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours, closures still in force, and service complaints of the last 7 days.</p>
         </div>
-        <button onClick={() => window.print()} className="no-print px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
+        <div className="no-print flex flex-wrap gap-2">
+        <button onClick={() => setShowReport((v) => !v)} className="px-3 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F]">
+          Report a problem
+        </button>
+        <button onClick={() => window.print()} className="px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
           Print summary
         </button>
+        </div>
       </div>
+
+      {showReport && <ReportProblem onClose={() => setShowReport(false)} />}
 
       <CategoryFilter items={all} />
 
@@ -87,22 +101,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]">
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Active incidents</span>
-          <span className="text-3xl font-bold text-[#14181F] leading-tight block">{incidents.length}</span>
+          <span className="text-3xl font-bold text-[#14181F] leading-tight block">{counted.length}</span>
           <span className="text-[11px] text-[#5A6472]">
-            {incidents.length === all.length ? `${incidents.filter((i) => !i.feedOnly).length} reported, ${live.incidents.filter((i) => i.feedOnly).length} more from railway records only` : `of ${all.length} in all categories`}
+            {counted.length - complaints} happening now, {complaints} service complaint{complaints === 1 ? '' : 's'}{records > 0 && ` · ${records} from railway records only`}{counted.length !== all.length && ` · of ${all.length} in all categories`}
           </span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Critical</span>
-          <span className="text-3xl font-bold text-[#D12B1F] leading-tight block">{incidents.filter((i) => i.severity === 'CRITICAL').length}</span>
-          <span className="text-[11px] text-[#5A6472]">{incidents.filter((i) => i.severity === 'HIGH').length} more at high</span>
+          <span className="text-3xl font-bold text-[#D12B1F] leading-tight block">{counted.filter((i) => i.severity === 'CRITICAL').length}</span>
+          <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.severity === 'HIGH').length} more at high</span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Corroborated or confirmed</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
-            {incidents.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
+            {counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length}
           </span>
-          <span className="text-[11px] text-[#5A6472]">{incidents.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
+          <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Waiting for a reviewer</span>
@@ -169,15 +183,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   onClick={onNavigateToIncidents}
                   className="text-xs font-semibold text-[#14181F] hover:underline"
                 >
-                  All ({incidents.length})
+                  All ({counted.length})
                 </button>
               </div>
 
               <div className="space-y-2">
                 {live.loaded && needsAttentionIncidents.length === 0 && (
                   <div className="p-4 border border-dashed border-[#DDE2E8] text-sm text-[#5A6472]">
-                    <p className="font-semibold text-[#14181F]">Nothing reported by people right now.</p>
-                    <p className="mt-1">Incidents appear here within a minute of a report that passes the checks.</p>
+                    <p className="font-semibold text-[#14181F]">No reports found today.</p>
+                    <div className="mt-1"><SourcesRead /></div>
                   </div>
                 )}
                 {!live.loaded && [0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
@@ -223,8 +237,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <p className="text-[11px] text-[#5A6472] mt-0.5">First reported {inc.firstDetected} · latest {inc.latestReport}</p>
 
                       <div className="mt-1.5 pt-1.5 border-t border-[#DDE2E8] flex items-center justify-between text-[11px] text-[#5A6472]">
-                        <span className="font-medium text-[#14181F]">{inc.category}</span>
-                        <span className={`font-semibold px-1.5 rounded-sm ${VERIFICATION_STYLE[inc.verificationStatus]}`}>
+                        <span className="font-medium text-[#14181F] min-w-0 mr-2">{inc.category}{inc.kind === 'service_issue' && ' · Service complaint'}{inc.feedOnly && ' · Railway record via RailRadar'}</span>
+                        <span className={`shrink-0 font-semibold px-1.5 rounded-sm ${VERIFICATION_STYLE[inc.verificationStatus]}`}>
                           {VERIFICATION_LABEL[inc.verificationStatus]}
                         </span>
                       </div>
@@ -322,12 +336,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             {top ? (
               <>
                 <p className="text-xs text-[#14181F] leading-relaxed">
-                  {incidents.length} active incident{incidents.length === 1 ? '' : 's'}. Highest priority: <strong>{top.title}</strong> (
+                  {counted.length} active incident{counted.length === 1 ? '' : 's'}. Highest priority: <strong>{top.title}</strong> (
                   {top.severity.toLowerCase()}, {top.relatedReportCount} report{top.relatedReportCount === 1 ? '' : 's'},{' '}
                   {VERIFICATION_LABEL[top.verificationStatus].toLowerCase()}).
                 </p>
                 <p className="text-xs text-[#5A6472] mt-1.5 leading-relaxed">
-                  {incidents.filter((i) => i.severity === 'CRITICAL' || i.severity === 'HIGH').length} are high or critical.{' '}
+                  {counted.filter((i) => i.severity === 'CRITICAL' || i.severity === 'HIGH').length} are high or critical.{' '}
                   {incidents.filter((i) => i.statusLabel === 'resolved').length} reported as cleared.
                 </p>
               </>

@@ -206,7 +206,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           <p className="text-[11px] text-[#5A6472] leading-snug">
-            Shows incidents active in the last 24 hours, and closures still in force. Older ones leave the map automatically.
+            Shows incidents active in the last 24 hours, closures still in force, and service complaints of the last 7 days. Older ones leave the map automatically.
           </p>
 
           <div className="pt-2 border-t border-[#DDE2E8] flex items-center justify-between text-[11px]">
@@ -349,7 +349,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           {/* Title Area */}
           <div className="p-4 border-b border-[#DDE2E8] bg-[#FFFFFF] shrink-0">
             <span className="text-xs font-semibold text-[#14181F] block mb-1">
-              {selectedIncident.category}
+              {selectedIncident.category}{selectedIncident.kind === 'service_issue' && ' · Service complaint'}{selectedIncident.feedOnly && ' · Railway record via RailRadar'}
             </span>
             <h2 className="text-base font-bold text-[#14181F] leading-snug">
               {selectedIncident.title}
@@ -420,9 +420,13 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 </div>
 
                 <SeverityAssessment id={selectedIncident.id} />
-                <RightNow id={selectedIncident.id} />
-                <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
-                <RainCheck id={selectedIncident.id} category={selectedIncident.categoryRaw} />
+                {selectedIncident.coordinates && (
+                  <>
+                    <RightNow id={selectedIncident.id} />
+                    <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
+                    <RainCheck id={selectedIncident.id} category={selectedIncident.categoryRaw} />
+                  </>
+                )}
 
                 {selectedIncident.impactMetrics && (
                   <div className="p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-1">

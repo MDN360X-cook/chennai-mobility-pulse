@@ -29,17 +29,26 @@ assert c.parse_rail_exceptions({}) == [] and c.parse_rail_board(None) == []
 os.environ.pop("RAILRADAR_API_KEY", None)
 assert c.poll_railways() is None
 
-# a saved railway record becomes a train_disruption incident at the station, as a data-feed incident
+# a saved railway record becomes an incident of its own train and date, without a pin, as a data-feed incident
 p.DB = os.path.join(tempfile.mkdtemp(), "t.db")
 con = p.db()
 now = datetime.now(timezone.utc).isoformat()
-con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at) VALUES('railway','exc:1',?,'railradar',?,'https://railradar.in/',?)",
+con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at) VALUES('railway','exc:12622:'||date('now','+330 minutes')||':CANCELLED',?,'railradar',?,'https://railradar.in/',?)",
             (e[0][1], now, now))
 con.commit()
 p.process_batch(con)
-i = con.execute("SELECT category, place, verification, verify_reason FROM incidents").fetchone()
-assert i["category"] == "train_disruption" and i["place"] == "Chennai Central" and i["verification"] == "unverified", dict(i)
-assert "data feed" in i["verify_reason"]
+i = con.execute("SELECT * FROM incidents").fetchone()
+assert i["category"] == "train_disruption" and i["place"] == "Train 12622, MGR Chennai Central to New Delhi" and i["lat"] is None and i["train_no"] == "12622" and i["verification"] == "unverified", dict(i)
+assert "RailRadar" in i["verify_reason"] and "not an official confirmation" in i["verify_reason"]
+# a second record of the same train and date joins it; another train, or the same train another day, is its own incident
+def rec(sid, num, day):
+    con.execute("INSERT INTO raw_posts(source, source_id, text, author_hash, posted_at, url, fetched_at) VALUES('railway',?,?,'railradar',?,'',?)",
+                (f"exc:{num}:{day}:{sid}", e[0][1].replace("12622", num), now, now)); con.commit(); p.process_batch(con)
+today, tomorrow = p.today().isoformat(), (p.today() + p.timedelta(days=1)).isoformat()
+rec("DIVERTED", "12622", today); assert con.execute("SELECT count(*), max(n_reports) FROM incidents").fetchone()[:] == (1, 2)
+rec("X", "66070", today); rec("X", "12622", tomorrow)
+assert [(r["train_no"], r["start_date"]) for r in con.execute("SELECT * FROM incidents ORDER BY id")] == [("12622", today), ("66070", today), ("12622", tomorrow)]
+assert {r[0] for r in con.execute("SELECT id FROM incidents WHERE " + p.OPEN_SQL, (p._since(hours=24),))} == {1, 2}        # tomorrow's is not active yet
 # the keyword rules (used when no AI model is available) know about trains too
 assert p.rule_extract("Chennai Egmore train delayed 2 hours")["category"] == "train_disruption"
 print("railways ok")
