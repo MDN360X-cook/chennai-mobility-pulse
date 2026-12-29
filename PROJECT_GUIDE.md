@@ -2,7 +2,7 @@
 
 Hackathon problem statement **PS5, Citizen Mobility Intelligence, Chennai**.
 This file explains what the project is, how every part works, every function, every database table, every HTTP endpoint and every outside API it uses.
-Facts here were read from the code on **29 Dec 2026** (branch `barath`). Where something is simulated, proposed or not built, it says so.
+Facts here were read from the code on **30 Dec 2026** (branch `barath`). Where something is simulated, proposed or not built, it says so.
 **Every change made so far is listed in [section 23](#23-change-history), newest first.**
 
 ---
@@ -38,7 +38,7 @@ Facts here were read from the code on **29 Dec 2026** (branch `barath`). Where s
 ## 0. At a glance: everything we use
 
 ### The product in one paragraph
-Public posts about Chennai traffic and transport are collected from many sources, read by an AI model (English, Tamil and Tanglish), turned into incidents, **verified claim by claim against other sources**, scored for severity, and shown on a live 2D map, a 3D density map, an incident table and a "case file" view for each pinned incident.
+Public posts about Chennai traffic and transport are collected from many sources, read by an AI model (English, Tamil and Tanglish), turned into incidents, **verified claim by claim against other sources**, scored for severity, and shown on a live 2D map, a 3D density map, an incident table and a "case file" view for each pinned incident. Every Chennai date keeps its own record, and announced closures are listed apart as upcoming.
 
 ### Technology
 | Layer | What we use |
@@ -54,7 +54,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Live updates | Server-Sent Events (`/events`), one push every 2 seconds when something changed |
 | Build and run | `ui_dist/` is committed, so Node 24 is only needed to change the dashboard |
 | Testing | Plain-Python assertion scripts (`test_*.py`) and browser checks with playwright-core on Edge (kept outside the repo) |
-| Hosting | Runs on your own computer. A read-only snapshot can be packaged for Vercel (section 21) |
+| Hosting | Runs on your own computer. It can also run on a small server with Docker (`pulse/DEPLOY.md`), and a read-only snapshot can be packaged for Vercel (section 21) |
 
 ### AI models (the order matters)
 1. **Groq `openai/gpt-oss-20b`** (main), then 2. **Groq `openai/gpt-oss-120b`** when the first is rate-limited, then 3. **Google Gemini `gemini-3.5-flash-lite`** if a key is set, then 4. **keyword rules** so the system never stops. Answers are cached by prompt hash.
@@ -62,26 +62,32 @@ Public posts about Chennai traffic and transport are collected from many sources
 ### Everything that feeds data in
 | Kind | Sources |
 |---|---|
-| Reports of problems | TomTom live incidents, Reddit (RSS plus the Arctic Shift archive), YouTube (5 TV news channels: headlines, comments and replies), News (Google News, The Hindu, Dinamani), Mastodon, Bluesky, Telegram channels, CMRL, MTC and Southern Railway official notices, Indian Railways via RailRadar, and typed dashboard reports |
-| Context looked up when needed | Open-Meteo (rain), TomTom Flow (speed, road class), Greater Chennai Corporation road map (ward, zone, road), Nominatim (place names) |
-| Verification evidence | Other platforms we already collected, live TomTom incidents nearby, a live news search of Chennai outlets, headlines of 7 TV channels on YouTube, and recorded rainfall for rain or water causes. Only items from around the time of the report count |
+| Reports of problems | Reddit (RSS plus the Arctic Shift archive), YouTube (5 TV news channels: headlines, comments and replies), News (Google News, The Hindu, Dinamani), Mastodon, Bluesky, Telegram channels, CMRL, MTC and Southern Railway official notices, Indian Railways via RailRadar, and reports from the "Report a problem" form |
+| Context looked up when needed | Open-Meteo (rain), TomTom (live traffic and speed, shown only and never stored), Greater Chennai Corporation road map (ward, zone, road), Nominatim (place names) |
+| Verification evidence | Other platforms we already collected, a live news search of Chennai outlets, headlines of 7 TV channels on YouTube, and recorded rainfall for rain or water causes. Only items from around the time of the report count |
 
 ### Keys and settings (`.env`)
 | Setting | Needed? | For |
 |---|---|---|
 | `GROQ_API_KEY` | Recommended | The AI model |
-| `TOMTOM_KEY` | Recommended | Live traffic and speed |
+| `TOMTOM_KEY` | Optional | The Live traffic view. Nothing from it is stored |
 | `YT_API_KEY` | Optional | YouTube |
 | `GEMINI_API_KEY` | Optional | AI backup |
 | `RAILRADAR_API_KEY` | Optional | Indian Railways data (free plan: 100 requests a month) |
 | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | Optional | Bluesky |
-| `FETCH_MODE`, `FETCH_HOUR`, `ACTIVE_HOURS`, `YT_SEARCH`, `TG_CHANNELS`, `RAILWAY_STATIONS`, `RAILWAY_MIN_DELAY`, `RAILWAY_POLL_MIN`, `ARCTIC_SHIFT`, `REVIEW_KEY`, `NO_COLLECTORS` | Optional | Tuning (see section 3) |
+| `FETCH_MODE`, `FETCH_HOUR`, `ACTIVE_HOURS`, `YT_SEARCH`, `TG_CHANNELS`, `RAILWAY_STATIONS`, `RAILWAY_MIN_DELAY`, `RAILWAY_POLL_MIN`, `ARCTIC_SHIFT`, `REVIEW_KEY`, `SYNC_KEY`, `TOMTOM_DAILY_CAP`, `ALLOW_SIMULATED`, `PULSE_HOST`, `PULSE_PORT`, `PULSE_DB`, `ALLOWED_ORIGINS`, `NO_COLLECTORS` | Optional | Tuning (see section 3) |
 
 ### Features
-- **Collection:** 13 collector jobs, run once a day at 9 AM or every few minutes in live mode, polite to the sites (robots.txt, rate limits and back-off).
+- **Collection:** 12 collector jobs, run once a day at 9 AM or every few minutes in live mode, polite to the sites (robots.txt, rate limits and back-off).
 - **Understanding:** Tamil and Tanglish reading, 91 known Chennai places with exact and fuzzy matching (Tamil names with case endings too), misspelling tolerance.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
+- **Categories:** 4 main categories (General Issues, MTC Bus, Metro, Suburban Train) with 33 subcategories, one shared filter with counts on every page.
+- **Lines and routes:** a bus, metro or suburban problem can belong to a stop, a line, a route or the whole network. A problem without one place gets no pin.
+- **Daily records:** a date bar on every page; each date is closed after the next morning's fetch and changes later only with a trace.
+- **Upcoming:** announced closures and cancellations, kept apart from incidents until a report of the day confirms them.
+- **Sync now:** fetch at once, at most every 10 minutes and 6 times a day.
+- **Report a problem:** a form in English and Tamil.
 - **Live map:** category icons, severity colours, filters, incident panel, and **Review pins** with a **Case file** for each.
 - **3D density map:** hexagon columns with a fly-in, rising animation, pulsing hottest areas, slow rotation and a **Replay** of incidents building up over time.
 - **Human review:** confirm, reject, resolve, correct, merge, with an audit log.
@@ -93,14 +99,14 @@ Public posts about Chennai traffic and transport are collected from many sources
 ### By the numbers
 | | |
 |---|---|
-| Python code | about 4,900 lines in 30 files (including tests) |
-| Dashboard code | 26 TypeScript files |
-| Web routes | 37 (pages and API) |
-| Database tables | 14 |
+| Python code | about 8,400 lines in 48 files (including tests) |
+| Dashboard code | 36 TypeScript files |
+| Web routes | 51 (pages and API) |
+| Database tables | 21 |
 | Known places | 91 |
-| Problem categories | 11 (grouped into 6 on the dashboard) |
+| Problem categories | 4 main, 33 subcategories |
 | Verification statuses | 5 |
-| Tests | 17 test scripts |
+| Tests | 25 test scripts |
 
 ---
 
@@ -108,38 +114,42 @@ Public posts about Chennai traffic and transport are collected from many sources
 
 **Chennai Mobility Pulse** collects public posts about Chennai traffic and transport problems, reads them with an AI model, **checks each claim against other sources**, scores how serious the problem is, and shows the result on a live map for authorities.
 
-The short version for a jury: *a post is not a fact.* The system **reads** posts (extraction) and then **verifies** them (claim by claim, against traffic sensors, other platforms and news), and it does not count a copied post as extra confirmation.
+The short version for a jury: *a post is not a fact.* The system **reads** posts (extraction) and then **verifies** them (claim by claim, against other platforms, news and official notices), and it does not count a copied post as extra confirmation.
 
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
-- **Eleven problem categories** (`congestion, accident, road_blocked, bus_delay, bus_breakdown, metro_disruption, train_disruption, overcrowding, waterlogging, road_damage, pedestrian`), grouped into **six dashboard categories** (Traffic congestion, Waterlogging & drainage, Road damage, Road closures, Accidents & hazards, Public transport).
+- **Four main categories with 33 subcategories** (`taxonomy.py`): General Issues (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
+- **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and stays for 7 days after its latest report.
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
 ## 2. The big picture
 
 ```
   SOURCES (collectors.py: once a day at 9 AM, or every 1 to 180 min in live mode)
-  TomTom incidents | Reddit RSS + Arctic Shift | YouTube (news channels, comments)
+  Reddit RSS + Arctic Shift | YouTube (news channels, comments)
   News RSS (Google News, The Hindu, Dinamani) | Mastodon | Bluesky | Telegram channels
-  Official notices (CMRL, MTC, Southern Railway) | RailRadar trains | typed reports (/report)
+  Official notices (CMRL, MTC, Southern Railway) | RailRadar trains | typed reports
                          |
                          v
                   raw_posts table  (one row per post, processed=0)
                          |
                          v   pipeline.py  process_batch (10 posts at a time)
-        TomTom, train rows -> straight to fuse   other posts -> keyword prefilter
+        train rows -> straight to fuse           other posts -> keyword prefilter
                                                       |
                                                       v
                                    AI extraction (Groq, Gemini backup, rules fallback)
-                                   category, place, time, status, claims, flags
+                                   subcategory, place, dates, status, claims, flags
                                                       |
                                    place -> gazetteer (91 places) -> Nominatim fallback
+                                   bus, metro, train -> also line, route or network (transit.py)
+                                                      |
+                                   a coming day? -> planned_events (planned.py), not an incident
                                                       |
                                                       v
                               fuse: join an open incident or create one
                                                       |
                                                       v
-                       verify: claim-by-claim against TomTom, other platforms, news outlets,
+                       verify: claim-by-claim against other platforms, news outlets,
                        TV headlines and rainfall, all from around the same time
                                                       |
                                                       v
@@ -149,7 +159,7 @@ What it handles:
         app.py (FastAPI)  ->  /events (live stream, 2 s)  ->  React dashboard
                                                                map, 3D map, incidents, analytics,
                                                                review, commitments, pins
-        Context lookups on demand: rain (Open-Meteo), ward/road (GCC GIS), speed (TomTom Flow)
+        Context lookups on demand: rain (Open-Meteo), ward/road (GCC GIS), live speed (TomTom, shown only)
 ```
 
 One process runs everything: `uvicorn app:app` starts the web server, the collectors (a background scheduler) and the pipeline worker (a background thread).
@@ -172,9 +182,9 @@ Only one server can use port 8000 at a time. Open http://localhost:8000. The Rea
 Without any key it still runs: a rule-based extractor replaces the AI model.
 
 ### When data is fetched
-`FETCH_MODE=daily` (default): every source is read once a day at 9 AM Chennai time (`FETCH_HOUR`). If the app was off at 9, it fetches when it next starts. The "how often" columns below apply only to `FETCH_MODE=live`, meant for a live demo.
+`FETCH_MODE=daily` (default): every source is read once a day at 9 AM Chennai time (`FETCH_HOUR`). If the app was off at 9, it fetches when it next starts or wakes, and reads back over the missed days (up to 7). The "how often" columns below apply only to `FETCH_MODE=live`, meant for a live demo.
 
-Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOURS`). Reports 24 to 48 hours old go to history and analytics only. `python collectors.py --fetch-now` fetches from yesterday until now and re-reads posts that were rejected.
+Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOURS`). Closures stay until a report says they ended, a stated end date passes, or a week goes by without a word (then a person is asked). Reports up to 7 days old go to history and analytics only. `python collectors.py --fetch-now` fetches from yesterday until now and re-reads posts that were rejected.
 
 ### Environment variables (`.env`)
 | Variable | Needed? | Purpose |
@@ -184,7 +194,8 @@ Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOU
 | `GROQ_FALLBACK_MODEL` | No | Default `openai/gpt-oss-120b`, used when the first model is rate-limited. Set empty to turn off |
 | `GEMINI_API_KEY` | No | Safety net used only when Groq has nothing left. Not benchmarked on Tanglish |
 | `GEMINI_MODEL` | No | Default `gemini-3.5-flash-lite` |
-| `TOMTOM_KEY` | Recommended | Live traffic incidents (collector) and live speed (severity assessment) |
+| `TOMTOM_KEY` | No | The Live traffic layer and the live speed of a pinned incident. Shown only: its terms forbid storing it |
+| `TOMTOM_DAILY_CAP` | No | TomTom requests a day (default 80; the free plan allows 2,500 a month) |
 | `YT_API_KEY` | Optional | YouTube news channels and comments |
 | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | Optional | Bluesky search. Off if empty |
 | `RAILRADAR_API_KEY` | Optional | Indian Railways data via RailRadar (third party). Free plan: 100 requests a month |
@@ -197,6 +208,11 @@ Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOU
 | `FETCH_HOUR` | No | Hour of the daily fetch, Chennai time (default 9) |
 | `ACTIVE_HOURS` | No | Hours an incident stays on the live map after its last report (default 24) |
 | `YT_SEARCH` | No | Set `1` to also search all of YouTube by keyword. Off by default |
+| `SYNC_KEY` | Optional | A secret word that "Sync now" must send |
+| `ALLOW_SIMULATED` | No | `1` lets the report form send a labelled, made-up agency advisory (demo only) |
+| `PULSE_HOST`, `PULSE_PORT` | No | Address used by `serve.py`, default `127.0.0.1` and `8000`. On any other host the server starts only when `REVIEW_KEY` and `SYNC_KEY` are both set |
+| `PULSE_DB` | No | Path of the database, default `pulse/pulse.db`. Daily backups go to `backups/` beside it |
+| `ALLOWED_ORIGINS` | No | Web addresses whose pages may use this server, default the local ones |
 | `NO_COLLECTORS` | Optional | Set `1` to run only the API and pipeline (used for tests and demos) |
 
 The keys are free-tier. Never share a screenshot of `.env`; rotate keys after the hackathon.
@@ -217,6 +233,19 @@ chennai-mobility-pulse\
     commitments.py       official commitments register
     weather.py           rain lookup (Open-Meteo)
     roads.py             ward/zone/road lookup (GCC road GIS)
+    taxonomy.py          the 4 main categories and 33 subcategories, with labels, severity, authority and icons
+    transit.py           bus routes, metro and suburban lines and stations; what two reports must share
+    dates.py             dates in English and Tamil text, counted from the posting day
+    days.py              one record per Chennai date
+    planned.py           upcoming closures and cancellations
+    livetraffic.py       TomTom, live view only, nothing stored
+    retention.py         removes YouTube texts after 30 days
+    settings.py          host, port, database path, keys check, one-process lock, daily backup
+    serve.py             starts the server from those settings
+    purge_tomtom.py      removes old TomTom data from the database (dry run unless --delete)
+    data\transit_lines.json  lines, stations and shapes from OpenStreetMap
+    tools\trace_cma.py   traces the CMA boundary from the CMDA map (boundary not in use yet, section 20)
+    Dockerfile, DEPLOY.md  running it on a server
     seed_demo.py         SYNTHETIC history for Analytics (not real data)
     recent.py            prints the latest collected posts and what became of them
     demo_ctx.py          support for the read-only hosted snapshot
@@ -243,24 +272,23 @@ All collectors live in `collectors.py` and write rows into the `raw_posts` table
 
 | Source (`source` value) | Function | What it reads | Key | How often | Filter before saving |
 |---|---|---|---|---|---|
-| **TomTom** (`tomtom`) | `poll_tomtom` | TomTom Traffic Incident Details API over the Chennai bounding box: jams, closures, road works, accidents, delay seconds | `TOMTOM_KEY` | 10 min | None. Structured and located already, so it skips the AI model |
 | **Reddit RSS** (`reddit`) | `poll_reddit`, `_poll_reddit` | One combined feed of r/chennai_greivance (own test group, every post taken), r/Chennai, r/chennaicity, r/tamilnadu, plus site-wide search for Chennai mobility posts | none | 1 min (one request; two on every 5th minute) | Posts from other subreddits must match the mobility keyword filter. Handles HTTP 429 with a back-off. Reddit's announced end date for RSS was 13 Nov 2026 |
 | **Arctic Shift** (`reddit`) | `poll_arctic` | An archive of Reddit posts, used as a backup so nothing is lost if RSS is rate-limited | none | 5 min | Same mobility filter. Turn off with `ARCTIC_SHIFT=0` |
 | **YouTube news headlines** (`news`, id `yt:...`) | `find_yt_news_videos` | Latest mobility videos and live streams from Puthiya Thalaimurai TV, Polimer News, Thanthi TV, News7 Tamil and Sun News (`NEWS_CHANNELS`), through each channel's uploads playlist (1 quota unit) | `YT_API_KEY` | 30 min | Title must look mobility-related. Stored as `title (Channel)`. Shown as YouTube in the UI. All recent headlines, plus those of News18 Tamil Nadu and ABP Nadu (`VERIFY_CHANNELS`), are kept in `yt_videos` and used only as evidence |
 | **YouTube comments** (`youtube`) | `poll_yt_comments` | Comments and replies on tracked videos, saved with the video title as context | `YT_API_KEY` | 10 min | Mobility-related comments only. Community posts are not collected: the official API does not offer them |
 | **YouTube search** (`news`, id `yt:...`) | `find_yt_videos` | Keyword search for other Chennai videos (100 quota units a call) | `YT_API_KEY` | 3 h | **Off** unless `YT_SEARCH=1`, so only the channels above are used |
-| **News** (`news`) | `poll_rss` | Google News RSS searches (English and Tamil: traffic, roads and potholes, Metro and trains, waterlogging, DT Next by site), plus The Hindu (Chennai) and Dinamani (Chennai edition) feeds | none | 10 min | Direct feeds keep only mobility-looking headlines. Full article text is fetched for relevant headlines, respecting robots.txt |
+| **News** (`news`) | `poll_rss` | Google News RSS searches (English and Tamil: traffic, roads and potholes, Metro and trains, waterlogging, DT Next by site), plus seven searches for bus, metro and suburban problems, and The Hindu (Chennai) and Dinamani (Chennai edition) feeds | none | 10 min | Direct feeds keep only mobility-looking headlines. Full article text is fetched for relevant headlines, respecting robots.txt |
 | **Mastodon** (`mastodon`) | `poll_mastodon` | mastodon.social hashtag timelines: chennai, chennairains, chennaitraffic, chennaimetro | none | 10 min | Stored; the pipeline filters |
 | **Bluesky** (`bluesky`) | `poll_bluesky` | Search for Chennai places | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | 10 min | Off without a login |
 | **Telegram** (`telegram`) | `poll_tg_web`, `parse_tg` | Public channel web preview `t.me/s/<channel>`; no login, no private chats | none | 5 min | Last 3 days and mobility keywords only. No active public Chennai traffic channel was found, so it yields little |
 | **Official notices** (`official`) | `poll_official`, `parse_cmrl_press`, `parse_mtc` | CMRL press-release page and MTC news and notices pages | none | 30 min | Last 45 days and service-related words. MTC needs an extra certificate (`certs/`) |
 | **Southern Railway notices** (`official`) | `poll_southern_railway`, `parse_sr_list`, `parse_sr_notice`, `sr_active` | Chennai Division press-release page and its PDFs: suburban EMU line blocks | none | 30 min | Train-service notices from the last 45 days. A block goes on the map only on its dates and during its hours; withdrawn notices are dropped |
-| **Indian Railways** (`railway`) | `poll_railways`, `parse_rail_exceptions`, `parse_rail_board` | RailRadar API (third party, not affiliated with Indian Railways): cancelled, diverted and rescheduled trains touching Chennai, and optionally late or cancelled trains on station boards | `RAILRADAR_API_KEY` | 8 h by default (`RAILWAY_POLL_MIN`); free plan is 100 requests a month, non-commercial | Chennai stations only. Becomes a `train_disruption` incident, shown as a data-feed incident. Off without a key |
-| **Typed reports** (`citizen`, `official`) | `POST /report` (app.py) | Reports typed into the dashboard. `[SIMULATED agency advisory]` text is the simulated agency source | none | on demand | Goes through the same pipeline |
+| **Indian Railways** (`railway`) | `poll_railways`, `parse_rail_exceptions`, `parse_rail_board` | RailRadar API (third party, not affiliated with Indian Railways): cancelled, diverted and rescheduled trains touching Chennai, and optionally late or cancelled trains on station boards | `RAILRADAR_API_KEY` | 8 h by default (`RAILWAY_POLL_MIN`); free plan is 100 requests a month, non-commercial | Chennai stations only. One incident per train and date, without a pin, labelled "Railway record via RailRadar". Suburban trains are shown by default, long-distance ones on request. A record for a coming day goes to Upcoming. Off without a key |
+| **Typed reports** (`citizen`, `demo`) | `POST /report`, `POST /api/problem` (app.py) | Text typed into the dashboard, and the "Report a problem" form | none | on demand | Always stored as a citizen's word: a `source` sent by the caller is ignored. It can never confirm another report. `demo` is a labelled simulated advisory and needs `ALLOW_SIMULATED=1`. 5 reports in 10 minutes for each sender |
 
 Other collector helpers: `db()` (opens SQLite with WAL and a 60 s timeout), `get_cursor`/`set_cursor` (remember where each source stopped), `iso()`, `allowed(url)` (robots.txt check), `article_text(url)`, `reddit_image(entry)`, `_verify_for(url)` (certificate bundle for MTC), `_add_jobs`, `start_background`.
 
-**Not collected:** Instagram, Facebook, X (Twitter), WhatsApp. Reasons: no free public access, or terms that forbid it.
+**Not collected:** TomTom (its terms forbid storing the results; it is a live view only), Instagram, Facebook, X (Twitter), WhatsApp. Reasons: no free public access, or terms that forbid it.
 
 ## 6. The pipeline, step by step
 
@@ -269,20 +297,20 @@ The worker (`pipeline.run_forever`) loops: take up to 10 unprocessed posts, proc
 ### Step 1: Pick up posts (`process_batch`)
 Selects `raw_posts` with `processed=0` (and not waiting for a retry), oldest first, 10 at a time.
 
-Text from Google News is first cleaned of link markup (`clean_text`). Posts older than 48 hours are dropped here, before the AI, to save its quota.
+Text from Google News is first cleaned of link markup (`clean_text`). Posts older than 7 days are dropped here, before the AI, to save its quota.
 
 ### Step 2: Route each post
-- **TomTom row** (already structured): category comes from the TomTom label (`jam` to `congestion`, `road closed` to `road_blocked`, and so on); the place is the nearest gazetteer place; evidence is marked as an official source. It goes straight to `fuse`, and the resulting incident is marked **feed-only** (a sensor saw it; no person reported it yet).
-- **Railway row** (structured train data): becomes a `train_disruption` at the station it names, also feed-only.
+- **Railway row** (structured train data): becomes one incident per train and date, marked **feed-only**. If its date is still to come, it goes to Upcoming.
 - **Any other post:** passes the **keyword prefilter** (`MOBILITY_RE`, which includes Tamil and Tanglish words and common misspellings like "plot hole", "trafic", "acident"), or the **place-plus-cue tier** (`PLACE_CUE_RE` together with a strict gazetteer place match). Posts that fail are marked processed with the reason "No mobility keywords (prefilter)". This saves AI quota.
 
 ### Step 3: AI extraction (`extract_batch`, `llm_json`)
-The posts that passed go to the AI model in one prompt (`EXTRACT_PROMPT`). For each post it returns: `is_mobility`, `relevance`, `category`, `language`, `sentiment`, `location_mentions`, `location_confidence`, `location_ambiguous`, `minutes_ago`, `status` (ongoing / resolved / unknown), `direction`, `cause`, the five **claims** (issue, location, time, cause, service impact), `evidence_spans` (exact phrases), `evidence` flags (`road_blocked`, `vehicles_stuck`, `injury`, `official_source`) and a 12-word `summary`. The prompt contains a Tamil and Tanglish glossary and rules such as "an angry complaint about a concrete road problem is still a report".
-`normalize()` repairs the output. If every AI model is unavailable, `rule_extract()` (regex rules) takes over so the system never stops, and posts the rules cannot judge are retried up to 3 times (45 s, 90 s, 135 s).
-**Second look** (`second_look`): in a batch of ten, the AI sometimes drops a plain closure or cancellation that it accepts when asked about it alone. When the keyword rules see one at a known place, the AI is asked once more about that post only. The AI still decides.
+The posts that passed go to the AI model in one prompt (`EXTRACT_PROMPT`). For each post it returns: `is_mobility`, `relevance`, `sub_category`, `kind`, `scope`, `line`, `route_no`, `start_date`, `end_date`, `language`, `sentiment`, `location_mentions`, `location_confidence`, `location_ambiguous`, `minutes_ago`, `status` (ongoing / resolved / unknown), `direction`, `cause`, the five **claims** (issue, location, time, cause, service impact), `evidence_spans` (exact phrases), `evidence` flags (`road_blocked`, `vehicles_stuck`, `injury`, `official_source`) and a 12-word `summary`. The prompt contains a Tamil and Tanglish glossary and rules such as "an angry complaint about a concrete road problem is still a report".
+`normalize()` repairs the output. If every AI model is unavailable, `rule_extract()` (regex rules) takes over so the system never stops, and posts the rules cannot judge are retried up to 3 times (45 s, 90 s, 135 s). When the free daily limit is used up, posts wait for it instead (24 hours at most). `set_when` settles the dates: dates written in the text win over the AI's reading.
+**Second look** (`second_look`): in a batch of ten, the AI sometimes drops a plain closure or cancellation that it accepts when asked about it alone. When the keyword rules see one at a known place, the AI is asked once more about that post only. The AI still decides. At most 20 such extra calls are made per fetch.
 
 ### Step 4: Rejection checks
-A post is dropped, with a stored reason, if: it is not mobility or relevance is under 0.5; its place is too vague ("near the station"); or no Chennai place is found.
+A post is dropped, with a stored reason, if: it is not mobility or relevance is under 0.5; its place is too vague ("near the station"); or no Chennai place is found. A bus, metro or suburban post is also accepted when a line, a route or Chennai's whole network is clear.
+**Notices about a coming day** (`planned.read`) go to `planned_events` instead of step 6 (see section 10).
 
 ### Step 5: Find the place
 1. `Gazetteer.match()` against 91 places (`gazetteer.csv`), first by exact alias, then fuzzy (whole-word spans, `ratio >= 85`, so "velachary" matches but "Nanganallur" does not match "Sholinganallur", and "Thillai Ganga Nagar" is not read as "Anna Nagar"). Tamil names match with their case endings (போரூரில், தாம்பரத்தில்).
@@ -294,7 +322,7 @@ A report joins an existing incident if all three hold:
 - **Kind:** the category is compatible (`COMPATIBLE` table, e.g. a bus delay can join a waterlogging incident).
 - **Distance:** within the largest of **500 m**, the place's radius and the incident's radius.
 
-Otherwise a new incident is created. A person's report goes first to an incident about the same problem, then to one that people reported, then to the nearest. When it is the first human report on a sensor-only incident, it can rename it, so "Adyar flyover closed" is not filed as a jam. Reports 24 to 48 hours old go to history only; older ones never become incidents. A "cleared" report with nothing active to clear is dropped.
+Otherwise a new incident is created. A person's report goes first to an incident about the same problem, then to one that people reported, then to the nearest. When it is the first human report on a sensor-only incident, it can rename it, so "Adyar flyover closed" is not filed as a jam. Bus, metro and suburban problems never merge by distance: they must share the line, route, stop or network, the subcategory and the day. Incidents of two main categories are linked as cause and effect, never merged. Reports up to 7 days old go to history; older ones never become incidents. A "cleared" report with nothing active to clear is dropped.
 `classify_report` labels each report: `copy` (wording at least 85% similar by token-sort ratio, or the same image, so a repost and not new evidence), `update` (the same author again, counted as one source) or `original` (a different author in their own words). Only `original` reports count as independent evidence. Similarity is by wording, not meaning.
 New worse details (road blocked, injury) trigger an `escalation` note.
 
@@ -309,8 +337,7 @@ See sections 7, 8 and 9.
 `verify(con, inc)` runs after new evidence arrives. Unverified incidents are also looked at again: every 5 minutes in live mode, or once, 10 minutes after the fetch, in daily mode. A person's decision (reject or merge) is never overridden by automation.
 
 1. **Gather outside evidence** from plug-in sources (`SOURCES` list, each a subclass of `EvidenceSource`):
-   - `LocalCorpus`: posts from other platforms near the incident, published in its time window.
-   - `TomTomNearby`: live TomTom incidents within about 1.5 km, linked to the TomTom map. Only the same kind of problem counts for issue and place.
+   - `LocalCorpus`: posts from other platforms near the incident, published in its time window. Typed reports are left out: they never confirm anything.
    - `NewsSearch`: a Google News search for this place and issue, limited to its dates and to Chennai outlets (The Hindu, DT Next, The News Minute, Citizen Matters, ABP, Thanthi, News18, Puthiya Thalaimurai, Sun News, Polimer, News7), plus one general search. The outlet that reported the incident is left out.
    - `YouTubeNews`: stored headlines of the 7 TV channels that name the place and the problem.
    - `WeatherRain`: the Open-Meteo rainfall at the place, for the 6 hours before the first report, only for a rain or water cause, and only when rain was recorded (a dry model never contradicts a person).
@@ -318,7 +345,7 @@ See sections 7, 8 and 9.
 2. **Remove copies:** evidence that is a copy of the incident's own posts does not count.
 3. **Split into claims** (`incident_claims`): issue, location, time (every incident has one), cause, service impact, with who asserted each.
 4. **Check each claim** (`check_claims`): the AI model judges `supported`, `contradicted` or `unverified`, and must cite items and quote exact words. The quote is checked to really appear in a cited item (fuzzy match at least 85), or the claim falls back to `unverified`. The quote is shown only beside the item it was copied from. A jam or rainfall can never support a different problem or its place. **A post never supports its own claim.**
-5. **Deterministic floors (they hold even when the AI model is unavailable):** if TomTom recorded the same kind of problem within 1.5 km and in the time window, for a traffic-type issue, issue and location are `supported` (confidence 0.8). If two or more different authors assert the same claim, it is supported (0.5 to 0.75). If the cause claim mentions rain or water and the weather model recorded rain, the cause is `supported` (0.7). The time is `supported` when another source that supports the issue is within 3 hours of the first report (12 for long-lasting problems).
+5. **Deterministic floors (they hold even when the AI model is unavailable):** if two or more different authors (typed reports count as one voice and cannot support each other) assert the same claim, it is supported (0.5 to 0.75). If the cause claim mentions rain or water and the weather model recorded rain, the cause is `supported` (0.7). The time is `supported` when another source that supports the issue is within 3 hours of the first report (12 for long-lasting problems).
 6. **Roll up** (`overall_status`):
    - issue contradicted at confidence 0.7 or more gives `rejected`;
    - any contradicted claim gives `conflicting`;
@@ -335,7 +362,7 @@ Adding a new evidence source: subclass `EvidenceSource`, implement `search(con, 
 `rescore()` computes a 0 to 100 score:
 
 ```
-score = BASE[category]
+score = BASE[subcategory]
       + 10 * log2(1 + independent reports)
       + 15 if road blocked + 15 if injury + 5 if vehicles stuck
       + 20 if corroborated, or 25 if agency confirmed
@@ -343,7 +370,7 @@ score = BASE[category]
 clamp to 0..100  (this value is remembered as peak_severity)
 minus 40 if resolved, minus 15 if potentially resolved
 ```
-Base values: accident 40, road_blocked 40, waterlogging 30, metro_disruption 30, train_disruption 30, congestion 25, bus_breakdown 20, bus_delay 15, overcrowding 15, road_damage 15, pedestrian 10.
+Base values are in `taxonomy.py`, for example: accident, bus accident, derailment, closure and road works 40; waterlogging, stopped metro, cancelled or late trains 30; congestion 25; bus delay, pothole, low frequency 15; footpath, ticket and station faults 10.
 Bands: **Critical** 75 and above, **High** 55, **Medium** 30, **Low** below 30.
 Weakness: this formula is driven mostly by the category and by how many reports there are, not by measured conditions.
 
@@ -359,7 +386,7 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 | Accidents & hazards | Injuries or deaths 40, Road obstruction 20, Official confirmation 15, Vehicles stuck 10, Reports 10, Duration 5 |
 | Public transport | Service affected and officially confirmed 30, Delay length 25 (unknown), Overcrowding or impact 20, Reports 15, Duration 10 |
 
-- Live inputs: TomTom Flow (current vs normal speed, road class), Open-Meteo (rain), the incident's flags, its age, and its count of separate reports.
+- Inputs: Open-Meteo (rain), the incident's flags, its age, and its count of separate reports. Live TomTom speed is shown beside the assessment but never enters it, so the speed, delay and road-class factors are "Unknown".
 - **Confidence** is separate: `0.6 * verification confidence + 0.4 * share of evidence available`.
 - **Provisional** if under half the evidence is available. **Needs human review** if level 4 or 5 and not verified.
 - Injuries are never assumed and are never inferred from tone.
@@ -368,7 +395,8 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 ## 9. Incident lifecycle, ranking and analytics
 
 - **Freshness** (`freshness`): current, ageing, stale by time since the last report; incidents drop off the active list after **24 hours** (`ACTIVE_HOURS`). Pinned incidents never drop off.
-- **Status** (`incident_status`, `refresh_status`, `refresh_statuses`): `ongoing`, `potentially_resolved` (nothing said for a third of the active time, so 8 hours: `QUIET_MIN`), `resolved` (a report says it cleared), `unknown`. Changes are logged in `status_log`.
+- **Status** (`incident_status`, `refresh_status`, `refresh_statuses`): `ongoing`, `potentially_resolved` (one report says it cleared, or nothing said for 8 hours although the sources were read), `resolved` (two people or an agency say it cleared, or the stated end date passed), `needs_check` (a closure without a word for 7 days), `unknown`. Changes are logged in `status_log`.
+- **Daily records** (`days.py`): `incident_days` keeps how each incident looked on every Chennai date it was active (New, Continuing day N, Resolved). A date closes after the next morning's fetch has been read; a late report is then marked "Added later" and a reviewer's correction is logged in `day_log`. A date whose sources were not read shows "Not recorded", never 0.
 - **Trend** (`trend`): report rate in the last 30 minutes vs the 30 before: rising, steady, fading, quiet.
 - **Emerging** (`emerging`): a place with 3 or more reports in 30 minutes and at least twice its usual rate.
 - **Recurrence** (`recurrence`): the same issue at the same place on different days in 30 days.
@@ -376,17 +404,24 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 - **Impact** (`impact_of`): low, moderate or high, from flags (road blocked, injury, vehicles stuck, service affected).
 - **Priority rank** (`rank_score`): `0.35 * severity + 0.25 * freshness + 0.25 * verification confidence + 0.15 * impact`, plus 0.10 if a reviewer confirmed it; multiplied by 0.3 if resolved and 0.7 if potentially resolved.
 - **Analytics:** `locality_stats` (hotspot = 3 or more incidents, or seen on 2 or more different days), `clusters` (nearby open incidents grouped; a cluster is an area, not one event), `heat_points`, `trends_over_time`.
-- **Feed-only** incidents (only TomTom saw them) are hidden by default in the dashboard; a header toggle shows them.
+- **Feed-only** incidents (known only from a railway record): suburban trains are shown and counted; long-distance trains only on request.
 - Honest note: analytics counts reports and incidents, not traffic. A rise in posts is not a measured rise in congestion.
 
 ## 10. Human review, citizen messages, commitments, pins
 
 ### Review (`review.py`)
 `act()` applies one reviewer action, always with a typed reviewer name, and logs it in `review_actions`:
-`confirm`, `reject` (reason required), `resolve`, `keep_pending`, `correct` (new category and/or place), `merge` (moves the reports into another incident and re-verifies it). A rejected or merged incident can no longer be changed by automation. `queue_ids` and `why` build the review queue with the reason each incident is there. An optional `REVIEW_KEY` protects the actions. Real user accounts are future work.
+`confirm`, `reject` (reason required), `resolve`, `keep_pending`, `correct` (new category and/or place), `merge` (moves the reports into another incident and re-verifies it). A rejected or merged incident can no longer be changed by automation. `queue_ids` and `why` build the review queue with the reason each incident is there. `REVIEW_KEY` protects the actions; it is optional on your own computer and required on any other host. Real user accounts are future work.
 
 ### Citizen follow-up messages (`interact.py`): drafted and reviewed by a person, **sending is simulated**
 `draft_for_incident` writes one draft per individual reporter, in the reporter's language (English, Tamil, Tanglish). Two kinds: a "cleared" notice and a one-question follow-up (direction or status). A person approves, edits or rejects each. `eligibility` blocks reporters who opted out and non-individuals (feeds, publishers, agencies). Nothing is really sent, and replies are not processed. Reddit prohibits unsolicited automated messages.
+
+### Upcoming closures and cancellations (`planned.py`)
+A notice such as "Adyar flyover to be closed on 29 December" is a plan, not an incident. It is stored in `planned_events` and shown in the **Upcoming** section of Overview and Briefing, sorted by date, with source links. It is in no incident count.
+- **Dates** are read from English and Tamil text ("tomorrow", "Sunday", "டிச. 29"), counted from the posting day. If a date leaves doubt ("next week", or "Sunday" written on a Sunday), it is not guessed: the notice waits on the review page, where a person sets the date.
+- **Merging:** notices about the same place, line or route and overlapping dates are one event. A postponed or called-off plan updates the event; `planned_history` keeps every earlier state. Two notices with different dates and no word of a change stay two events, with a note.
+- **On the day** it reads "Planned for today, not yet confirmed". Only a report or notice of that day makes a normal incident, and the two are linked. Without one it leaves the list after its last day (7 days after the start when no end was given).
+- Typed notices wait for a person and cannot call a plan off.
 
 ### Official commitments (`commitments.py`)
 Finds public promises with a deadline in news and official posts ("expected by January 2027", "within 10 days") that name a known Chennai place, or takes hand-added ones. Each is compared with incidents reported nearby (within 1.5 km or twice the place radius):
@@ -396,7 +431,7 @@ Finds public promises with a deadline in news and official posts ("expected by J
 It never marks a commitment complete; only an official source could, and none is connected.
 
 ### Pins (`/api/pins`, `ReviewPins.tsx`)
-A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 24-hour window and the 16-incident cap), with a numbered badge and a compact always-visible card: title, severity, verification status, source chips (repeats grouped, such as `TomTom x3`, with links and a play icon for YouTube), one line for rain and ward/road, and a **Case file** button. Toggle with **Pin on map** in an incident panel.
+A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 24-hour window), with a numbered badge and a compact always-visible card: title, severity, verification status, source chips (repeats grouped, with links and a play icon for YouTube), one line for rain and ward/road, and a **Case file** button. Toggle with **Pin on map** in an incident panel.
 
 **Case file** (`CaseFile.tsx`, fed by `/api/pins`): the verdict banner, **what was checked** claim by claim (tick, question mark or cross, the reason, and which source confirmed it), **reported by** (every report with its link), **checked against** (the outside evidence), **right now at this spot** (rain, TomTom speed against normal, ward/road/GPS, severity assessment) and a timeline. The pin with the most real, different-kind evidence gets a **Best evidence** star (`strength` = 10 per confirmed claim + 4 per kind of source + 5 if ongoing, minus 15 if it includes demonstration posts).
 
@@ -406,7 +441,7 @@ A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 
 |---|---|---|
 | `weather.py` | `GET /api/incidents/{id}/rain` | Open-Meteo hourly precipitation for the 6 hours before the first report, with a link to the reading; cached 15 min per ~1 km. Level: rain (6 h total 1 mm or more), light (0.1 mm or more), none. A **model estimate, not a rain gauge**; context only |
 | `roads.py` | `GET /api/incidents/{id}/location` | Greater Chennai Corporation road layer: ward, zone, nearest road within 150 m (800 m search for locality centres). The road name is shown **only when coordinates are exact**, because most incidents sit at a locality's centre. Tambaram is outside the GCC map |
-| `assess.py` `tomtom_flow` | (inside `/assessment`) | TomTom Flow Segment: current speed, normal speed, road class (FRC0 motorway to FRC6 local), road closed flag; cached 5 min |
+| `livetraffic.py` | `GET /api/live/traffic`, `GET /api/incidents/{id}/live` | TomTom incidents and speed, passed straight to the browser with TomTom's own caching header and attribution. Kept in memory only, capped at 80 requests a day (`TOMTOM_DAILY_CAP`), never stored, verified against or scored |
 
 ## 12. The AI model layer
 
@@ -421,12 +456,12 @@ A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 
 
 ## 13. Database
 
-SQLite (`pulse.db`), WAL mode, 30 to 60 s timeouts. Tables (created in `pipeline.db()`; `commitments` in `commitments.init`):
+SQLite (`pulse.db`, or the path in `PULSE_DB`), WAL mode, 30 to 60 s timeouts. Tables (created in `pipeline.db()`; `commitments` in `commitments.init`):
 
 | Table | Purpose and key columns |
 |---|---|
 | `raw_posts` | Every collected post. `source, source_id` (primary key), `text, author_hash, posted_at, url, fetched_at, processed, lat, lon, image_url, reject_reason, llm_tries, next_try`. Authors are stored only as a hash |
-| `incidents` | One row per incident. `category, place, lat, lon, radius_m, first_seen, last_seen, n_reports, n_sources, n_independent, severity, severity_band, peak_severity, authority, verification, verify_reason, verify_confidence, verified_at, evidence (JSON), flags (JSON), summary, status, status_note, resolved_at, direction, cause, language, completeness, verified_n, escalation, escalated_at, recirculated, review_status, reviewed_by, reviewed_at, review_note, merged_into, pinned, updated_at` |
+| `incidents` | One row per incident. `category, place, lat, lon, radius_m, first_seen, last_seen, n_reports, n_sources, n_independent, severity, severity_band, peak_severity, authority, verification, verify_reason, verify_confidence, verified_at, evidence (JSON), flags (JSON), summary, status, status_note, resolved_at, direction, cause, language, completeness, verified_n, escalation, escalated_at, recirculated, review_status, reviewed_by, reviewed_at, review_note, merged_into, pinned, updated_at`. Added later: `main_category, sub_category, category_note, kind, scope, line_id, route_no, from_stop, to_stop, train_no, start_date, end_date, stays, long_distance` |
 | `incident_reports` | Reports attached to an incident. `incident_id, source, source_id, text, url, author_hash, posted_at, image_url, analysis (JSON), relation (original/copy/update), similarity`. A post belongs to one incident |
 | `claim_checks` | One row per claim per incident: `claim, claimed, status, confidence, supporting, contradicting, note` |
 | `evidence_log` | History of evidence: `n_reports, n_independent, verification, confidence` over time |
@@ -438,13 +473,22 @@ SQLite (`pulse.db`), WAL mode, 30 to 60 s timeouts. Tables (created in `pipeline
 | `llm_cache` | Cached AI answers by prompt hash |
 | `geo_cache` | Cached Nominatim lookups |
 | `yt_videos` | Headlines of the 7 TV channels, kept 7 days, used as evidence: `video_id, channel, title, intro, published_at` |
+| `related` | Cause and effect links between incidents: `cause_id, effect_id` |
+| `incident_days` | One row per incident per Chennai date: `date, first_report, last_report, n_reports, state, day_no, severity, verification, status, added_at` and more |
+| `day_records` | One row per date: `state (open/final), totals, sources, closed_at, rebuilt` |
+| `day_log` | What changed in a date after it was closed |
+| `planned_events` | Announced closures: place, line or route, `start_date, end_date, status (planned/review/cancelled/happened/dismissed), note, incident_id` |
+| `planned_sources` | The posts behind each planned event (links only; the text stays in `raw_posts`) |
+| `planned_history` | One row per change of a planned event, with its dates and status after the change |
 | `cursors` | Where each collector stopped (created by the collectors) |
 
-Known scale limits: no indexes yet, and `incident_rows` makes several queries per incident. Fine at demo size; add indexes before a large dataset.
+New columns and tables are only ever added, and the setup is safe to run twice. Once a day the database is copied to `backups/daily_<date>.db`; the newest 7 are kept, and copies with other names are never deleted.
+
+Known scale limits: few indexes, and `incident_rows` makes several queries per incident. Fine at demo size; add indexes before a large dataset.
 
 ## 14. HTTP API reference
 
-All served by `app.py` on port 8000. `feed=1` includes TomTom-only incidents.
+All served by `app.py` on port 8000. `feed=1` includes incidents known only from a railway record. Most read endpoints take `date=YYYY-MM-DD` for an earlier day's record. Every endpoint that changes data asks for `REVIEW_KEY` (or `SYNC_KEY`) when it is set, except the two report forms, which have a limit for each sender.
 
 **Pages**
 | Route | Returns |
@@ -461,7 +505,16 @@ All served by `app.py` on port 8000. `feed=1` includes TomTom-only incidents.
 |---|---|
 | `GET /incidents` | Every active incident (and pinned) with reports, claims, evidence log, freshness, impact, trend, recurrence, rank |
 | `GET /events` | Server-Sent Events: changed incidents pushed every 2 s |
-| `POST /report` `{text, source}` | Queue a typed report; it goes through the full pipeline |
+| `POST /report` `{text, simulated}` | Queue a typed report; it goes through the full pipeline as a citizen's word |
+| `POST /api/problem` | The "Report a problem" form: subcategory, route or line, stop, minutes, note |
+| `GET /api/planned` | Upcoming closures and cancellations |
+| `POST /api/planned/{id}/action` `{actor, action, start, end, reason, key}` | `set_dates`, `cancel` or `dismiss` a notice |
+| `GET /api/days`, `GET /api/days/{date}` | The daily records |
+| `GET /api/export?date=&subs=` | One date's record as CSV |
+| `GET /api/sync`, `POST /api/sync` `{key}` | State of the fetch, and "Sync now" |
+| `GET /api/live/traffic`, `/api/live/attribution`, `/api/incidents/{id}/live` | TomTom, live only |
+| `GET /api/taxonomy`, `GET /api/transit` | Categories; lines, stations and shapes |
+| `GET /healthz` | 200 while the database and the worker run, else 503 |
 
 **Evidence and sources**
 | Route | Purpose |
@@ -479,7 +532,7 @@ All served by `app.py` on port 8000. `feed=1` includes TomTom-only incidents.
 |---|---|
 | `GET /api/map/heatmap?days=7&category=&feed=0` | Heat points |
 | `GET /api/map/points?hours=168&feed=0` | Incident points for the 3D map |
-| `GET /api/map/clusters?hours=6&radius=1500&feed=0` | Grouped nearby incidents |
+| `GET /api/map/clusters?hours=6&radius=1500&feed=0&subs=` | Grouped nearby incidents |
 | `GET /api/analytics/localities?days=30&feed=0` | Per-locality statistics and hotspots |
 | `GET /api/analytics/trends?days=14&feed=0` | Incidents and reports per day, category change |
 | `GET /api/trends` | Emerging bursts, recurring problems, recent status changes |
@@ -502,7 +555,7 @@ All served by `app.py` on port 8000. `feed=1` includes TomTom-only incidents.
 | `POST /api/interactions/draft` | Draft citizen messages for an incident |
 | `GET /api/interactions?status=&limit=100` | List drafts |
 | `POST /api/interactions/{id}/approve` / `/reject` | Approve (simulated send) or reject a draft |
-| `POST /api/interactions/opt-out?author_ref=` | Simulate a STOP reply |
+| `POST /api/interactions/opt-out` `{author_ref, key}` | Simulate a STOP reply |
 
 **Commitments**
 | Route | Purpose |
@@ -516,9 +569,9 @@ Interactive docs: http://localhost:8000/docs
 
 | Service | Used in | Key | Purpose | Limits and notes |
 |---|---|---|---|---|
-| TomTom Traffic Incident Details | `collectors.poll_tomtom`, `pipeline.TomTomNearby` | `TOMTOM_KEY` | Live incidents | Free tier |
-| TomTom Flow Segment Data | `assess.tomtom_flow` | `TOMTOM_KEY` | Current vs normal speed, road class | Free tier (daily limit applies); cached 5 min |
-| YouTube Data API v3 | `collectors` | `YT_API_KEY` | News videos, comments | 10,000 units a day |
+| TomTom Traffic Incident Details | `livetraffic` | `TOMTOM_KEY` | Live traffic layer, shown only | Free plan 2,500 requests a month; capped at 80 a day; never stored |
+| TomTom Flow Segment Data | `livetraffic` | `TOMTOM_KEY` | Current speed at a pinned incident, shown only | Same daily cap |
+| YouTube Data API v3 | `collectors` | `YT_API_KEY` | News videos, comments | 10,000 units a day. Texts and comment authors are deleted after 30 days, as its policy asks; the link stays |
 | Groq chat completions | `pipeline._groq` | `GROQ_API_KEY` | Main AI model | Free tier 200,000 tokens a day |
 | Google Gemini | `pipeline._gemini` | `GEMINI_API_KEY` | Backup AI model | Optional |
 | Open-Meteo | `weather.rain` | none | Rain | Modelled data |
@@ -549,7 +602,6 @@ Interactive docs: http://localhost:8000/docs
 | `poll_reddit` | 1 min |
 | `poll_tg_web` | 5 min |
 | `poll_arctic` | 5 min (starts 2 min after launch) |
-| `poll_tomtom` | 10 min |
 | `poll_rss` | 10 min |
 | `poll_bluesky` | 10 min |
 | `poll_mastodon` | 10 min |
@@ -559,6 +611,8 @@ Interactive docs: http://localhost:8000/docs
 | `poll_railways` | 8 h (`RAILWAY_POLL_MIN`; does nothing without `RAILRADAR_API_KEY`) |
 | `find_yt_news_videos` | 30 min |
 | `find_yt_videos` | 180 min (does nothing unless `YT_SEARCH=1`) |
+
+A missed 9 AM fetch is caught up within 15 minutes of the next start or wake-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
 
 The pipeline worker is separate (a thread, always looping). The reverify and status sweeps run inside it.
 
@@ -570,12 +624,12 @@ Stack: React 19, Vite, TypeScript, Tailwind v4, Leaflet (2D map), MapLibre GL (3
 
 | Page | What it shows |
 |---|---|
-| Overview | A small map, headline counts and a "Needs attention" list |
+| Overview | A small map, headline counts, a "Needs attention" list, **Upcoming** and the "Report a problem" button |
 | Live Map | 2D Leaflet map with category icons coloured by severity, the Chennai boundary, filters, a side panel, and the **Review pins** panel |
 | 3D Density Map | MapLibre hex columns by incident density and peak severity, with category and time filters |
 | Incidents | Table with search, filters, CSV export and the incident drawer |
 | Analytics | Charts: incidents vs reports per day, hotspots, verification mix |
-| Briefing | Sudden increases (emerging bursts), recurring problems, recent status changes |
+| Briefing | **Upcoming**, sudden increases (emerging bursts), recurring problems, recent status changes |
 | Commitments | The commitments register and the add form |
 | Sources & Evidence | Per-source health and evidence |
 
@@ -587,218 +641,242 @@ Other parts: `IncidentDetailDrawer` (tabs Overview, Verification, Automated read
 
 **Times and links:** each incident shows when it was first reported and its latest report. Sources, evidence and verification items show their time and an "Open source" link. Typed reports have no link, and train records link to RailRadar's home page. When two incidents share a spot, the more severe pin is on top.
 
-Behaviours: loading placeholders, an error banner if the server is unreachable, keyboard shortcut `/` for search, Esc to close the panel, and a cap of 16 incidents shown (pinned ones always shown).
+Behaviours: loading placeholders, an error banner if the server is unreachable, keyboard shortcut `/` for search, and Esc to close the panel. The category filter and the date are kept in the page address (`?cat=…&date=…`), so a link shows the same view.
+
+**Date bar** (`DateBar.tsx`): its own slim row under the header, with previous, next, Today and a calendar. A past date is a recording; only today updates live. **Sync now** is `SyncButton.tsx`.
 
 ## 18. Function reference (every function)
 
-Generated from the code (`ast`), so it is complete. Line numbers are from 29 Dec 2026.
+Generated from the code (`ast`), so it is complete. Line numbers are from 30 Dec 2026. Tests are left out.
 
-### `pipeline.py`  (1379 lines)
-
-_Chennai Mobility Pulse - intelligence pipeline._
-
-| Line | Function | What it does |
-|---|---|---|
-| 70 | `db()` |  |
-| 133 | `now_iso()` |  |
-| 136 | `parse_time(s)` |  |
-| 149 | `ist(t)` | '29 Dec, 07:23 am', Chennai time, for text a person reads. |
-| 154 | `apart(a, b)` | '2 h 20 min after' / 'before': how far item time a is from report time b. |
-| 162 | `haversine_m(lat1, lon1, lat2, lon2)` |  |
-| 169 | `alias_rx(alias)` | Whole-word search for a place name. \b cannot be used for Tamil: it does not count vowel signs as letters, so a Tamil name |
-| 177 | `class Gazetteer` |  |
-| 178 | &nbsp;&nbsp;`Gazetteer.__init__(self, path)` |  |
-| 188 | &nbsp;&nbsp;`Gazetteer.match(self, mention, fuzzy)` | Exact alias inside the mention first, then (unless fuzzy=False) fuzzy match. |
-| 216 | &nbsp;&nbsp;`Gazetteer.find_in_text(self, text)` |  |
-| 219 | &nbsp;&nbsp;`Gazetteer.nearest(self, lat, lon)` |  |
-| 224 | `nominatim(con, q)` | Fallback geocoder. 1 request/second policy, results cached forever. |
-| 244 | `_gemini(prompt)` |  |
-| 257 | `_groq(prompt)` |  |
-| 279 | `llm_json(con, prompt)` | Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash. |
-| 377 | `detect_language(t)` |  |
-| 382 | `normalize(ext, text)` | Fill/repair the analysis fields so downstream code can rely on them (LLM output or rules). |
-| 418 | `rule_extract(text)` | No-LLM fallback so the system never stops. |
-| 432 | `clean_text(t)` | Remove HTML from a feed item. Google News adds a long link that only repeats the headline: it tripled the AI tokens per post |
-| 439 | `extract_batch(con, posts)` |  |
-| 461 | `_norm(t)` |  |
-| 464 | `similarity(a, b)` |  |
-| 468 | `classify_report(con, inc_id, post)` | How a new report relates to what the incident already holds: |
-| 486 | `log_evidence(con, inc_id)` | Append a point to the incident's corroboration history whenever evidence or verdict changes. |
-| 498 | `evidence_window(inc)` | The times an outside item must carry to say anything about this incident: a closure is written about for a day before and |
-| 505 | `in_window(inc, item)` |  |
-| 515 | `tomtom_cat(text)` | Category of a TomTom record from its "[jam] ..." tag, or None. |
-| 520 | `author_ref(name)` |  |
-| 523 | `own_authors(con, inc)` |  |
-| 526 | `class EvidenceSource` | Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...). |
-| 529 | &nbsp;&nbsp;`EvidenceSource.search(self, con, inc)` |  |
-| 532 | `class LocalCorpus` | Everything the collectors already gathered from OTHER platforms, published around the time of the incident. |
-| 535 | &nbsp;&nbsp;`LocalCorpus.search(self, con, inc)` |  |
-| 558 | `class TomTomNearby` | Live TomTom incidents within ~1.5 km (free key). |
-| 561 | &nbsp;&nbsp;`TomTomNearby.search(self, con, inc)` |  |
-| 587 | `class NewsSearch` | Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the |
-| 598 | &nbsp;&nbsp;`NewsSearch.search(self, con, inc)` |  |
-| 627 | `class YouTubeNews` | Headlines of the Tamil news channels, stored by the daily fetch (no request here). A channel never confirms its own report. |
-| 630 | &nbsp;&nbsp;`YouTubeNews.search(self, con, inc)` |  |
-| 648 | `class WeatherRain` | Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause: |
-| 653 | &nbsp;&nbsp;`WeatherRain.search(self, con, inc)` |  |
-| 698 | `incident_claims(con, inc)` | What the incident's reports assert, claim by claim, and who asserted it (copies add nothing). |
-| 722 | `_claim(status, conf, note, sup, con_)` |  |
-| 725 | `outlet(x)` | Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article. |
-| 733 | `check_claims(con, inc, claims, reports, evidence)` | -> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}} |
-| 821 | `overall_status(claims)` | Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified, |
-| 837 | `verify(con, inc)` |  |
-| 889 | `mark_feed_only(con, inc_id)` | TomTom-only incident: a sensor feed detected it, nobody independent has reported it yet. |
-| 902 | `freshness(last_seen, now)` | Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS). |
-| 908 | `incident_status(con, inc_id, now)` | -> (status, note): ongoing \| potentially_resolved \| resolved \| unknown, from what the reports say, in time order. |
-| 936 | `refresh_status(con, inc_id)` |  |
-| 952 | `refresh_statuses(con)` | Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them. |
-| 959 | `_report_times(con, inc_id)` |  |
-| 964 | `trend(con, inc_id, now)` | Is the report rate rising, steady, fading or quiet? Last 30 min vs the 30 before. |
-| 973 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
-| 994 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
-| 1002 | `recirculated(con, post, lat, lon)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
-| 1012 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
-| 1034 | `_since(days, hours)` |  |
-| 1037 | `locality_stats(con, days, include_feed)` | Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days). |
-| 1061 | `clusters(con, hours, radius_m, include_feed)` | Group nearby open incidents. A cluster is an area with several problems, NOT one event. |
-| 1084 | `heat_points(con, days, category, include_feed)` |  |
-| 1093 | `trends_over_time(con, days, include_feed)` | Incidents and reports per day, plus per-category change between the two halves of the window. |
-| 1121 | `rank_score(inc, impact_level, fresh_score)` | Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink. |
-| 1132 | `band(score)` |  |
-| 1135 | `rescore(con, inc_id)` |  |
-| 1149 | `fuse(con, post, ext, place, lat, lon, radius)` |  |
-| 1225 | `second_look(con, p, ext)` | In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when |
-| 1236 | `process_batch(con, limit)` |  |
-| 1337 | `reverify_pending(con)` | Every few minutes, look again at unverified active incidents: new evidence may have arrived. |
-| 1347 | `last_fetch(con)` | Unix time of the last completed daily fetch, or 0. |
-| 1355 | `reverify_due(con, last_reverify, now)` | Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between. |
-| 1362 | `run_forever(stop)` |  |
-
-### `collectors.py`  (892 lines)
-
-_Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC)._
-
-| Line | Function | What it does |
-|---|---|---|
-| 39 | `db()` |  |
-| 56 | `get_cursor(con, src)` |  |
-| 60 | `set_cursor(con, src, val)` |  |
-| 63 | `save(con, source, sid, text, author, posted_at, url, lat, lon, image)` |  |
-| 71 | `iso(dt)` |  |
-| 75 | `allowed(url)` | Respect robots.txt for every site we scrape. |
-| 92 | `poll_tomtom()` |  |
-| 122 | `parse_tg(html)` | -> [(message id, text, ISO time or None)] from a t.me/s/<channel> page. |
-| 131 | `poll_tg_web()` |  |
-| 175 | `article_text(url)` | Full article body (embedded X/IG/FB posts inside articles come through as text). |
-| 186 | `poll_rss()` |  |
-| 225 | `reddit_image(entry)` | Post image from the RSS entry: media thumbnail, else the first i.redd.it / preview.redd.it link. |
-| 236 | `_poll_reddit(feeds)` |  |
-| 276 | `poll_reddit()` | Runs every minute. Normally exactly one request; two on every 5th minute. |
-| 294 | `poll_arctic()` |  |
-| 350 | `_clean_title(t)` |  |
-| 354 | `parse_cmrl_press(html, base)` | Press-release list: each row links to a PDF whose name carries the date (Press-Release-02.11.2026-English.pdf). |
-| 365 | `parse_mtc(html, base)` | MTC news and notices: blocks of <h3>title</h3><li>text <h6>Date: dd/mm/yyyy</h6></li>. |
-| 393 | `_verify_for(url)` |  |
-| 404 | `poll_official()` |  |
-| 434 | `parse_sr_list(html, base)` | -> [(title, "", date, PDF link)] for train-service notices. The date and title are in the PDF's file name. |
-| 450 | `_sr_dates(s, year)` | '26th, 28th & 30th November, 1st December 2026' -> ISO dates. A month without a year takes the next year named, else `year`. |
-| 467 | `parse_sr_notice(text, year)` | -> {ref, place, start, end, dates, trains, revoked: {ref: [dates]}} or None when the notice gives no place, hours and dates. |
-| 483 | `_pdf_text(data)` |  |
-| 488 | `sr_active(notices, now)` | Notices for a block later today or running now: -> [(id, text, posted_at, link)]. The text states the hours. |
-| 506 | `poll_southern_railway()` |  |
-| 554 | `parse_rail_exceptions(data)` | -> [(source id, text)] for cancelled / diverted / rescheduled trains that start or end in Chennai. |
-| 570 | `parse_rail_board(data, min_delay)` | -> [(source id, text)] for trains on a station board that are cancelled or at least `min_delay` minutes late. |
-| 588 | `poll_railways()` |  |
-| 617 | `poll_bluesky()` |  |
-| 651 | `poll_mastodon()` |  |
-| 672 | `_yt_get(path)` | One YouTube Data API call. The key goes in a header, never in the URL: requests copies the full URL into its error |
-| 691 | `_yt_local(text)` | Does the text name Chennai or one of its known places? |
-| 696 | `_yt_rank(title, desc)` | 0 = a transport problem in Chennai, 1 = other Chennai video, None = not wanted. The place may be in the description only. |
-| 707 | `_yt_intro(desc)` | The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate. |
-| 711 | `_yt_videos(con)` |  |
-| 714 | `_yt_uploads(name, cid, since)` | The channel's uploads since `since` (newest first), a page of 50 at a time. |
-| 733 | `find_yt_news_videos()` | Latest mobility-related videos (incl. live streams) from the news channels. The title itself is a news report. |
-| 769 | `find_yt_videos()` | Keyword search for other Chennai videos. Costs 100 units a call, so it runs rarely. Only with YT_SEARCH=1. |
-| 786 | `poll_yt_comments()` | Comments that look mobility-related are saved with the video title as context, so 'stuck here 2 hours' under a |
-| 820 | `requeue(con, since)` | Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved). |
-| 828 | `yesterday()` | Start of yesterday, Chennai time, as a UTC ISO string. |
-| 833 | `fetch_all(catch_up)` | Every source once, one after another. One source failing never stops the rest. |
-| 853 | `fetch_due(last, now)` | Has today's fetch been missed (laptop off or asleep at the fetch hour)? |
-| 859 | `_add_daily(s)` |  |
-| 868 | `_add_jobs(s)` |  |
-| 878 | `start_background()` | Used by app.py so one command runs collectors + pipeline + map. |
-
-### `app.py`  (674 lines)
+### `app.py`  (1024 lines)
 
 _Chennai Mobility Pulse - API + live map._
 
 | Line | Function | What it does |
 |---|---|---|
-| 30 | `read_only_demo(request, call_next)` `MIDDLEWARE http` | In the hosted snapshot nothing can be changed: every write is refused with a clear message. |
-| 37 | `api_mode()` `GET /api/mode` |  |
-| 41 | `startup()` `ON_EVENT startup` |  |
-| 51 | `shutdown()` `ON_EVENT shutdown` |  |
-| 54 | `incident_rows(con, since_updated, ids)` |  |
-| 93 | `index()` `GET /` |  |
-| 99 | `classic()` `GET /classic` | The original single-file map, kept as a fallback. |
-| 109 | `data_page()` `GET /data` |  |
-| 117 | `api_reports(limit)` `GET /api/reports` | One row per report: what happened, where, and which platform it came from. |
-| 135 | `api_rejected(limit)` `GET /api/rejected` | Posts that were collected and read but never became an incident, with the reason. |
-| 166 | `api_sources()` `GET /api/sources` | Per-source collection: how much came in, how much became incidents, and when the last NEW item arrived. |
-| 205 | `api_youtube(limit)` `GET /api/youtube` | Everything collected from YouTube (news-video headlines and comments), what became of each, and the videos tracked. |
-| 240 | `news_channels_page()` `GET /news-channels` |  |
-| 244 | `api_news_channels(limit)` `GET /api/news-channels` | Headlines collected through the YouTube API from the TV news channels, per channel, and what became of each. |
-| 276 | `review_page()` `GET /review` |  |
-| 279 | `class ReviewAction` |  |
-| 289 | `api_review_queue(hours)` `GET /api/review/queue` | Incidents a person should look at, most important first, each with the reason it is here. |
-| 307 | `api_review_action(inc_id, a)` `POST /api/review/{inc_id}/action` |  |
-| 319 | `_check_key(key)` |  |
-| 324 | `class DraftReq` |  |
-| 330 | `class MsgAction` |  |
-| 337 | `api_draft(r)` `POST /api/interactions/draft` | Draft messages to the incident's individual reporters. Nothing is sent; a person must approve each one. |
-| 349 | `api_interactions(status, limit)` `GET /api/interactions` |  |
-| 353 | `_msg(fn, inter_id, body)` |  |
-| 364 | `api_approve(inter_id, a)` `POST /api/interactions/{inter_id}/approve` |  |
-| 368 | `api_msg_reject(inter_id, a)` `POST /api/interactions/{inter_id}/reject` |  |
-| 372 | `api_opt_out(author_ref)` `POST /api/interactions/opt-out` | Simulates the reporter replying STOP. |
-| 377 | `api_review_log(incident_id, limit)` `GET /api/review/log` |  |
-| 381 | `analytics_page()` `GET /analytics` |  |
-| 384 | `_with_db(fn)` |  |
-| 392 | `api_localities(days, feed)` `GET /api/analytics/localities` |  |
-| 396 | `api_trend_series(days, feed)` `GET /api/analytics/trends` |  |
-| 404 | `api_heatmap(days, category, feed)` `GET /api/map/heatmap` |  |
-| 408 | `api_map_points(hours, feed)` `GET /api/map/points` | Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours`. |
-| 421 | `api_clusters(hours, radius, feed)` `GET /api/map/clusters` |  |
-| 425 | `api_trends()` `GET /api/trends` | Emerging bursts, recurring problems and recent status changes (resolution tracking). |
-| 443 | `api_evidence()` `GET /api/evidence` | Raw posts vs independent evidence: the numbers behind 'N posts are not N confirmations'. |
-| 467 | `class CommitmentIn` |  |
-| 476 | `api_commitments()` `GET /api/commitments` |  |
-| 480 | `api_commitment_add(b)` `POST /api/commitments` |  |
-| 493 | `api_rain(inc_id)` `GET /api/incidents/{inc_id}/rain` | Modelled rainfall at an incident's location in the 6 hours before its first report, with the hours covered and a link to the reading. |
-| 507 | `class PinReq` |  |
-| 512 | `api_pin(inc_id, b)` `POST /api/incidents/{inc_id}/pin` | Pin an incident so it stays on the map with a permanent label (for the jury and reviewers). |
-| 525 | `_pin_card(inc)` | Everything a reviewer needs to read one pinned incident without clicking: sources, rain, road, assessment. |
-| 588 | `api_pins()` `GET /api/pins` |  |
-| 604 | `api_assessment(inc_id)` `GET /api/incidents/{inc_id}/assessment` | Category-specific severity assessment from reports plus live outside data. Beside, not instead of, the stored severity. |
-| 618 | `api_location(inc_id)` `GET /api/incidents/{inc_id}/location` | Ward, zone and (when the coordinates are exact) nearest road, from the GCC road GIS layer. |
-| 633 | `incidents()` `GET /incidents` |  |
-| 643 | `events()` `GET /events` |  |
-| 662 | `class Report` |  |
-| 667 | `report(r)` `POST /report` | Manual / citizen report - goes through exactly the same pipeline. |
+| 31 | `read_only_demo(request, call_next)` | In the hosted snapshot nothing can be changed: every write is refused with a clear message. |
+| 44 | `api_mode()` `GET /api/mode` |  |
+| 48 | `startup()` |  |
+| 62 | `shutdown()` |  |
+| 66 | `healthz()` `GET /healthz` | For a server's health check: 200 while the database answers and the analysis worker runs, else 503. |
+| 83 | `_date(text)` | '2026-12-29' -> itself, '' -> None. A date that is not a date, or has not come yet, is refused. |
+| 95 | `incident_rows(con, since_updated, ids, on)` | The incidents of one date's record (`on`), or of today's. `ids` asks for exactly those instead. |
+| 157 | `index()` `GET /` |  |
+| 163 | `classic()` `GET /classic` | The original single-file map, kept as a fallback. |
+| 173 | `data_page()` `GET /data` |  |
+| 181 | `api_reports(limit)` `GET /api/reports` | One row per report: what happened, where, and which platform it came from. |
+| 199 | `api_rejected(limit)` `GET /api/rejected` | Posts that were collected and read but never became an incident, with the reason. |
+| 230 | `api_sources()` `GET /api/sources` | Per-source collection: how much came in, how much became incidents, and when the last NEW item arrived. |
+| 269 | `api_youtube(limit)` `GET /api/youtube` | Everything collected from YouTube (news-video headlines and comments), what became of each, and the videos tracked. |
+| 304 | `news_channels_page()` `GET /news-channels` |  |
+| 308 | `api_news_channels(limit)` `GET /api/news-channels` | Headlines collected through the YouTube API from the TV news channels, per channel, and what became of each. |
+| 340 | `review_page()` `GET /review` |  |
+| 343 | `class ReviewAction` |  |
+| 353 | `api_review_queue(hours)` `GET /api/review/queue` | Incidents a person should look at, most important first, each with the reason it is here. |
+| 371 | `api_review_action(inc_id, a)` `POST /api/review/{inc_id}/action` |  |
+| 386 | `class PlannedAction` |  |
+| 395 | `api_planned(date)` `GET /api/planned` | Announced closures and cancellations, soonest first. They are plans, never counted as incidents. |
+| 401 | `api_planned_action(event_id, a)` `POST /api/planned/{event_id}/action` |  |
+| 408 | `_check_key(key)` |  |
+| 413 | `class DraftReq` |  |
+| 419 | `class MsgAction` |  |
+| 426 | `api_draft(r)` `POST /api/interactions/draft` | Draft messages to the incident's individual reporters. Nothing is sent; a person must approve each one. |
+| 438 | `api_interactions(status, limit)` `GET /api/interactions` |  |
+| 442 | `_msg(fn, inter_id, body)` |  |
+| 453 | `api_approve(inter_id, a)` `POST /api/interactions/{inter_id}/approve` |  |
+| 457 | `api_msg_reject(inter_id, a)` `POST /api/interactions/{inter_id}/reject` |  |
+| 460 | `class OptOut` |  |
+| 465 | `api_opt_out(b)` `POST /api/interactions/opt-out` | Simulates the reporter replying STOP. |
+| 472 | `api_review_log(incident_id, limit)` `GET /api/review/log` |  |
+| 476 | `analytics_page()` `GET /analytics` |  |
+| 479 | `_with_db(fn)` |  |
+| 491 | `sources_read(con)` | How each source's latest fetch went: [{name, state, at}]. Empty when no fetch has recorded it yet, which is not the same as failed. |
+| 501 | `api_transit()` `GET /api/transit` | The metro and suburban lines with their stations and shapes (OpenStreetMap), for the map highlight and the report form. |
+| 507 | `api_taxonomy()` `GET /api/taxonomy` | The 4 main categories and 33 subcategories with labels, severity, authority and icons. |
+| 511 | `_subs(text)` | 'waterlogging,metro_delay' -> the list to keep, or None for no filter. |
+| 516 | `api_localities(days, feed, subs, date)` `GET /api/analytics/localities` |  |
+| 521 | `api_trend_series(days, feed, subs, date)` `GET /api/analytics/trends` |  |
+| 530 | `api_heatmap(days, category, feed, date)` `GET /api/map/heatmap` |  |
+| 535 | `api_map_points(hours, feed, date)` `GET /api/map/points` | Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours` (up to the end of `date`). |
+| 549 | `api_clusters(hours, radius, feed, subs, date)` `GET /api/map/clusters` |  |
+| 554 | `api_trends(date)` `GET /api/trends` | Emerging bursts (now only), recurring problems of the 30 days up to `date`, and status changes (resolution tracking). |
+| 576 | `api_evidence()` `GET /api/evidence` | Raw posts vs independent evidence: the numbers behind 'N posts are not N confirmations'. |
+| 600 | `class CommitmentIn` |  |
+| 609 | `api_commitments(date)` `GET /api/commitments` |  |
+| 614 | `api_commitment_add(b)` `POST /api/commitments` |  |
+| 627 | `api_rain(inc_id)` `GET /api/incidents/{inc_id}/rain` | Modelled rainfall at an incident's location in the 6 hours before its first report, with the hours covered and a link to the reading. |
+| 641 | `class PinReq` |  |
+| 646 | `api_pin(inc_id, b)` `POST /api/incidents/{inc_id}/pin` | Pin an incident so it stays on the map with a permanent label (for the jury and reviewers). |
+| 659 | `_pin_card(inc)` | Everything a reviewer needs to read one pinned incident without clicking: sources, rain, road, assessment. |
+| 719 | `api_pins()` `GET /api/pins` |  |
+| 735 | `api_assessment(inc_id)` `GET /api/incidents/{inc_id}/assessment` | Category-specific severity assessment from reports plus live outside data. Beside, not instead of, the stored severity. |
+| 748 | `_live(fn)` |  |
+| 756 | `api_live_traffic()` `GET /api/live/traffic` | TomTom's incidents right now, passed straight through. No copy is kept. |
+| 761 | `api_live_attribution()` `GET /api/live/attribution` |  |
+| 765 | `api_live_spot(inc_id)` `GET /api/incidents/{inc_id}/live` | TomTom's speed at an incident's position right now, for "Right now at this spot". Shown, never stored or used in a verdict. |
+| 777 | `api_location(inc_id)` `GET /api/incidents/{inc_id}/location` | Ward, zone and (when the coordinates are exact) nearest road, from the GCC road GIS layer. |
+| 793 | `api_days()` `GET /api/days` | Every Chennai date from the first record to today, each with its state, totals and sources. |
+| 798 | `api_day(date)` `GET /api/days/{date}` | One date's record: totals, what was read, what changed after it was closed, and its incidents. |
+| 806 | `api_export(date, subs)` `GET /api/export` | One date's record as a CSV file. |
+| 823 | `class SyncReq` |  |
+| 826 | `sync_state(con)` |  |
+| 850 | `api_sync_state()` `GET /api/sync` |  |
+| 854 | `api_sync(b)` `POST /api/sync` | Fetch new data from the sources now. It adds to today's record and never closes a day. |
+| 871 | `incidents(date)` `GET /incidents` |  |
+| 885 | `events()` `GET /events` |  |
+| 904 | `class Report` |  |
+| 908 | `class Problem` | The "Report a problem" form: the person picks the category, so no AI reads it. |
+| 920 | `_sender(request)` | A code for the sender that cannot be turned back into an address: the key exists only in memory and changes at every start. |
+| 924 | `_allow_report(who, now)` |  |
+| 938 | `report(r, request)` `POST /report` | A typed report. It goes through the same pipeline as every other post, always as a citizen's word. |
+| 959 | `_problem_place(con, b, main)` | -> where the form says the problem is, in the shape transit.locate() gives. Raises a 400 with plain words when it says too little. |
+| 990 | `report_problem(b, request)` `POST /api/problem` | Store a problem filed through the form, with the category the person chose. It is a typed report: same limits, never official, |
 
-### `review.py`  (148 lines)
+### `assess.py`  (119 lines)
 
-_Authority review: a human confirms, rejects, resolves, merges or corrects an incident, or keeps it pending._
+_Evidence-based severity assessment, one engine per dashboard category group._
 
 | Line | Function | What it does |
 |---|---|---|
-| 14 | `class ReviewError` |  |
-| 18 | `_log(con, inc_id, actor, action, old, new, reason, details)` |  |
-| 23 | `act(con, inc_id, action, actor, reason, category, place, merge_into)` | Apply one reviewer action. Returns the incident's review fields. Raises ReviewError on invalid requests. |
-| 89 | `_merge(con, src, dst_id)` | Fold incident `src` into `dst_id`: its reports move over and the survivor is re-scored and re-verified. |
-| 118 | `why(d)` | Why this incident is in the queue (d is an incident row as built by app.incident_rows). |
-| 134 | `queue_ids(con, hours)` | Incidents a person should look at: reported by people, recent, and not yet decided. |
-| 142 | `history(con, inc_id, limit)` |  |
+| 31 | `level_of(score)` |  |
+| 34 | `_f(name, score, note, source)` |  |
+| 37 | `factors_for(group, inc, ctx)` | ctx: minutes (active), flow (dict\|None), rain (dict\|None), delay_s (TomTom reported delay\|None), independent (int), reports (int). |
+| 92 | `assess(inc, ctx)` | -> the assessment dict. Pure: all outside data arrives through ctx. |
+| 111 | `context_for(con, inc)` | Gathers the outside data an engine needs for one incident row. Live TomTom values are left out on purpose: they may be shown, never used. |
+
+### `collectors.py`  (1065 lines)
+
+_Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC)._
+
+| Line | Function | What it does |
+|---|---|---|
+| 40 | `db()` |  |
+| 57 | `get_cursor(con, src)` |  |
+| 61 | `set_cursor(con, src, val)` |  |
+| 64 | `save(con, source, sid, text, author, posted_at, url, lat, lon, image)` |  |
+| 79 | `_counted(self)` |  |
+| 91 | `run_job(fn)` | Run one collector. -> 'ok', 'partly' (some requests failed), 'failed' or 'skipped' (nothing to ask, for example no key). |
+| 103 | `note_result(con, job, state)` | Remember how each source's last poll went, so the dashboard can say which sources were really read. |
+| 118 | `live_job(fn)` | Live mode: a poll that got an answer moves the 'last fetched' time shown in the dashboard. |
+| 134 | `look_back(con, job, now)` | How many days back to read a source: since it last answered, at least 2 days (sites list some items late) and at most 7. |
+| 142 | `iso(dt)` |  |
+| 146 | `allowed(url)` | Respect robots.txt for every site we scrape. |
+| 164 | `parse_tg(html)` | -> [(message id, text, ISO time or None)] from a t.me/s/<channel> page. |
+| 173 | `poll_tg_web()` |  |
+| 221 | `transit_feeds(last, now)` | The search addresses. `last` is the ISO time of the last good read of them, or None. A few hours of overlap, because Google lists |
+| 235 | `article_text(url)` | Full article body (embedded X/IG/FB posts inside articles come through as text). |
+| 246 | `poll_rss()` |  |
+| 302 | `reddit_image(entry)` | Post image from the RSS entry: media thumbnail, else the first i.redd.it / preview.redd.it link. |
+| 313 | `_poll_reddit(feeds)` |  |
+| 353 | `poll_reddit()` | Runs every minute. Normally exactly one request; two on every 5th minute. |
+| 371 | `poll_arctic()` |  |
+| 427 | `_clean_title(t)` |  |
+| 431 | `parse_cmrl_press(html, base)` | Press-release list: each row links to a PDF whose name carries the date (Press-Release-02.11.2026-English.pdf). |
+| 442 | `parse_mtc(html, base)` | MTC news and notices: blocks of <h3>title</h3><li>text <h6>Date: dd/mm/yyyy</h6></li>. |
+| 470 | `_verify_for(url)` |  |
+| 481 | `poll_official()` |  |
+| 511 | `parse_sr_list(html, base)` | -> [(title, "", date, PDF link)] for train-service notices. The date and title are in the PDF's file name. |
+| 527 | `_sr_dates(s, year)` | '26th, 28th & 30th November, 1st December 2026' -> ISO dates. A month without a year takes the next year named, else `year`. |
+| 544 | `parse_sr_notice(text, year)` | -> {ref, place, start, end, dates, trains, revoked: {ref: [dates]}} or None when the notice gives no place, hours and dates. |
+| 560 | `_pdf_text(data)` |  |
+| 565 | `sr_active(notices, now)` | Notices for a block later today or running now: -> [(id, text, posted_at, link)]. The text states the hours. |
+| 583 | `poll_southern_railway()` |  |
+| 631 | `parse_rail_exceptions(data)` | -> [(source id, text)] for cancelled / diverted / rescheduled trains that start or end in Chennai. |
+| 647 | `parse_rail_board(data, min_delay)` | -> [(source id, text)] for trains on a station board that are cancelled or at least `min_delay` minutes late. |
+| 665 | `poll_railways()` |  |
+| 702 | `poll_bluesky()` |  |
+| 736 | `poll_mastodon()` |  |
+| 757 | `_yt_get(path)` | One YouTube Data API call. The key goes in a header, never in the URL: requests copies the full URL into its error |
+| 776 | `_yt_local(text)` | Does the text name Chennai or one of its known places? |
+| 781 | `_yt_rank(title, desc)` | 0 = a transport problem in Chennai, 1 = other Chennai video, None = not wanted. The place may be in the description only. |
+| 800 | `_yt_intro(desc)` | The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate. |
+| 804 | `_yt_videos(con)` |  |
+| 807 | `_yt_uploads(name, cid, since, pages)` | The channel's uploads since `since` (newest first), a page of 50 at a time. |
+| 826 | `find_yt_news_videos()` | Latest mobility-related videos (incl. live streams) from the news channels. The title itself is a news report. |
+| 863 | `find_yt_videos()` | Keyword search for other Chennai videos. Costs 100 units a call, so it runs rarely. Only with YT_SEARCH=1. |
+| 880 | `poll_yt_comments()` | Comments that look mobility-related are saved with the video title as context, so 'stuck here 2 hours' under a |
+| 914 | `requeue(con, since)` | Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved). |
+| 922 | `yesterday()` | Start of yesterday, Chennai time, as a UTC ISO string. |
+| 927 | `_read_sources()` | Every source once, one after another. One source failing never stops the rest. -> {job: state} |
+| 937 | `fetch_all(catch_up)` | The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due). |
+| 967 | `_start_run(kind)` |  |
+| 978 | `sync_wait(con, now)` | -> (when the next sync may start or None for now, how many are left today). |
+| 990 | `start_sync()` | Start one sync in the background. -> 'started', 'running' (a sync or the daily fetch is at work) or 'wait'. |
+| 1008 | `_sync()` | Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set. |
+| 1019 | `fetch_if_due()` | Every 15 minutes: a fetch that was missed (laptop off or asleep), or that got no answer, is done now. |
+| 1025 | `fetch_due(last, now)` | Has today's fetch been missed (laptop off or asleep at the fetch hour)? |
+| 1033 | `_add_daily(s)` |  |
+| 1041 | `_add_jobs(s)` |  |
+| 1051 | `start_background()` | Used by app.py so one command runs collectors + pipeline + map. |
+
+### `commitments.py`  (125 lines)
+
+_Official commitments register._
+
+| Line | Function | What it does |
+|---|---|---|
+| 25 | `_deadline(text, posted)` | -> ISO date (end of the promised month, or posted + N) or None. |
+| 40 | `_clean(raw)` |  |
+| 48 | `_dept(text)` |  |
+| 52 | `init(con)` |  |
+| 59 | `extract(con, days)` | Scan recent news/official posts; add the ones that make a promise about a place we know. |
+| 78 | `add(con, title, place, deadline, department, actor)` |  |
+| 92 | `listing(con, on)` | The register, as of today or of an earlier Chennai date: only what was announced by then, with its state on that day. |
+
+### `dates.py`  (147 lines)
+
+_Reads a stated end date ("until 3 January", "Dec 29 to Jan 3", "ஜன. 3 வரை") from a report. Dates are Chennai calendar dates._
+
+| Line | Function | What it does |
+|---|---|---|
+| 20 | `month_no(s)` |  |
+| 25 | `day_near(month, day, year, posted)` | The date meant by "3 January" in a post: without a year, the one nearest to (and not long before) the posting day. |
+| 37 | `stated_end(text, posted_at)` | The last day the report says the problem will last, or None when it gives no end date. |
+| 59 | `stated_range(text, posted_at, weekdays)` | -> (first day, last day) a notice says it applies to: "today", "from today until January 3", "on Sunday", "December 30, 31". Either |
+| 104 | `plan_range(text, posted_at)` |  |
+| 111 | `_plan_range(text, posted_at)` | -> (first day, last day, why not clear) of a notice about the future. The first day is None when the text leaves room for doubt: it is |
+| 138 | `after_move(text)` | The part of "closure on 29 December postponed to 5 January" that holds the new date. |
+| 146 | `today()` |  |
+
+### `days.py`  (283 lines)
+
+_Daily records, like CCTV recordings: every Chennai calendar date keeps its own list of incidents._
+
+| Line | Function | What it does |
+|---|---|---|
+| 22 | `init(con)` |  |
+| 35 | `ist_date(iso)` |  |
+| 38 | `_dates(a, b)` |  |
+| 43 | `_counts(con, inc_id)` | People's and railway reports only: an incident made of test reports or old TomTom records is in no daily record. |
+| 48 | `active_dates(inc, reports, today)` | -> [date, ...] up to today: the days with a report, every day a notice covers, a closure until it reopens, and a complaint for a week |
+| 73 | `rows_for(con, inc, today)` | What incident_days should hold for one incident. |
+| 93 | `_log(con, d, inc_id, what, note)` |  |
+| 96 | `_put(con, inc_id, d, row, added_at)` |  |
+| 101 | `_reviewed_after(con, inc_id, closed_at)` |  |
+| 105 | `update_incident(con, inc_id, today)` | Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave |
+| 149 | `retotal(con, d)` |  |
+| 157 | `update(con, everything)` | After new posts were read, and every few minutes: rows for whatever changed since the last time, and for what is still going on. |
+| 173 | `rebuild(con)` | Once, for the dates before daily records existed: made from the saved reports and marked so. Which sources were read on those dates was |
+| 196 | `note_source(con, d, job, state, rebuilt)` | Remember that a source was read, or failed, for a date. Once read, a later failure the same day only makes it 'partly'. |
+| 208 | `note_fetch(con, results, since)` | A fetch reads backwards from now to the last good one, so it also fills the gaps of the days in between. |
+| 222 | `close_due(con)` | Close every open date before today, oldest first. Called only when a morning fetch is done and everything it brought was read. |
+| 244 | `_public(r, names, today)` |  |
+| 261 | `_missing(d, today)` |  |
+| 265 | `listing(con, names)` | Every date from the first record to today; a date without a record is in the list and says so. |
+| 274 | `one(con, d, names)` |  |
+| 281 | `ON(d)` | SQL that keeps the incidents of one date's record. `d` has been checked to be a date. |
+
+### `demo_ctx.py`  (49 lines)
+
+_Hosted read-only demo support (Vercel). Normal runs on your own machine never use any of this._
+
+| Line | Function | What it does |
+|---|---|---|
+| 19 | `rain_key(lat, lon)` |  |
+| 23 | `road_key(lat, lon, reach)` |  |
+| 27 | `get(kind, key)` | The value saved for this lookup when the snapshot was made, or None. |
+| 39 | `freeze_clock()` | Make datetime.now() inside the given modules return the snapshot moment, so 'active in the last 3 hours' means as of then. |
 
 ### `interact.py`  (181 lines)
 
@@ -817,41 +895,209 @@ _Citizen follow-up messages: draft -> authority review -> SIMULATED send.   (Pha
 | 166 | `opt_out(con, author_ref)` | The reporter replied STOP: never draft for them again and cancel anything still waiting. |
 | 175 | `listing(con, status, limit)` |  |
 
-### `assess.py`  (150 lines)
+### `livetraffic.py`  (61 lines)
 
-_Evidence-based severity assessment, one engine per dashboard category group._
-
-| Line | Function | What it does |
-|---|---|---|
-| 37 | `tomtom_flow(lat, lon)` | Current vs normal speed and road class at a point (TomTom Flow Segment, same key as the incident feed). None if unavailable. |
-| 60 | `level_of(score)` |  |
-| 63 | `_f(name, score, note, source)` |  |
-| 66 | `factors_for(group, inc, ctx)` | ctx: minutes (active), flow (dict\|None), rain (dict\|None), delay_s (TomTom reported delay\|None), independent (int), reports (int). |
-| 117 | `assess(inc, ctx)` | -> the assessment dict. Pure: all outside data arrives through ctx. |
-| 135 | `context_for(con, inc)` | Gathers the outside data an engine needs for one incident row. |
-
-### `commitments.py`  (122 lines)
-
-_Official commitments register._
+_TomTom, live view only. TomTom's terms (11.4 and 11.6.1, December 2026) forbid storing its results or filling a database with them, so_
 
 | Line | Function | What it does |
 |---|---|---|
-| 25 | `_deadline(text, posted)` | -> ISO date (end of the promised month, or posted + N) or None. |
-| 40 | `_clean(raw)` |  |
-| 48 | `_dept(text)` |  |
-| 52 | `init(con)` |  |
-| 59 | `extract(con, days)` | Scan recent news/official posts; add the ones that make a promise about a place we know. |
-| 78 | `add(con, title, place, deadline, department, actor)` |  |
-| 92 | `listing(con)` |  |
+| 19 | `class Unavailable` | The message is shown to the user; it never holds an address or a key. |
+| 21 | &nbsp;&nbsp;`Unavailable.__init__(self, status, message)` |  |
+| 25 | `_take()` |  |
+| 35 | `_ask(url)` | -> (the body exactly as TomTom sent it, the Cache-Control value to send on) |
+| 52 | `traffic()` |  |
+| 56 | `spot(lat, lon)` |  |
+| 60 | `caption()` |  |
 
-### `weather.py`  (40 lines)
+### `make_vercel_demo.py`  (124 lines)
 
-_Rain check. Open-Meteo (no key): modelled hourly precipitation at a point for the 6 hours before a given moment (the time of the_
+_Build a read-only demo package for Vercel from the current database._
 
 | Line | Function | What it does |
 |---|---|---|
-| 10 | `rain(lat, lon, at)` | at: ISO time or datetime; None = now. |
-| 37 | `verdict(mm)` |  |
+| 32 | `drop_tomtom(dst)` | TomTom's terms forbid publishing its data. It is removed from the copy only; your own database is not changed. |
+| 48 | `snapshot(now)` | A clean copy of the database: no AI cache, no message drafts, no opt-outs; one table for the saved lookups. |
+| 68 | `shown_points(dst, now)` | Where the dashboard will show an incident: active in the last 3 hours at the snapshot moment, plus pinned. |
+| 75 | `save_lookups(dst, points)` | Run each live lookup once, now, and keep the answer. Failures are stored as null so the page says 'not available'. |
+| 102 | `package(now)` |  |
+
+### `pipeline.py`  (1830 lines)
+
+_Chennai Mobility Pulse - intelligence pipeline._
+
+| Line | Function | What it does |
+|---|---|---|
+| 72 | `today()` | The Chennai calendar date. |
+| 76 | `_clock(con)` | Dates used by OPEN_SQL, read from this module's clock so a frozen snapshot and the tests see the same day everywhere. |
+| 81 | `db()` |  |
+| 161 | `now_iso()` |  |
+| 164 | `parse_time(s)` |  |
+| 177 | `ist(t)` | '29 Dec, 07:23 am', Chennai time, for text a person reads. |
+| 182 | `apart(a, b)` | '2 h 20 min after' / 'before': how far item time a is from report time b. |
+| 190 | `haversine_m(lat1, lon1, lat2, lon2)` |  |
+| 199 | `alias_rx(alias)` | Whole-word search for a place name. \b cannot be used for Tamil: it does not count vowel signs as letters, so a Tamil name |
+| 207 | `class Gazetteer` |  |
+| 208 | &nbsp;&nbsp;`Gazetteer.__init__(self, path)` |  |
+| 218 | &nbsp;&nbsp;`Gazetteer.match(self, mention, fuzzy)` | Exact alias inside the mention first, then (unless fuzzy=False) fuzzy match. |
+| 246 | &nbsp;&nbsp;`Gazetteer.find_in_text(self, text)` |  |
+| 249 | &nbsp;&nbsp;`Gazetteer.nearest(self, lat, lon)` |  |
+| 255 | `nominatim(con, q)` | Fallback geocoder. 1 request/second policy, results cached forever. |
+| 275 | `_gemini(prompt)` |  |
+| 288 | `_groq(prompt)` |  |
+| 312 | `_ai_limited(e)` |  |
+| 319 | `llm_json(con, prompt)` | Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash. |
+| 441 | `detect_language(t)` |  |
+| 446 | `normalize(ext, text)` | Fill/repair the analysis fields so downstream code can rely on them (LLM output or rules). |
+| 470 | `rule_extract(text)` | No-LLM fallback so the system never stops. |
+| 485 | `set_type(ext, text)` | Settle the subcategory: the AI's ID if it is on the list, else the keyword rules; then the fixed rules. The main category and the |
+| 499 | `clean_text(t)` | Remove HTML from a feed item. Google News adds a long link that only repeats the headline: it tripled the AI tokens per post |
+| 508 | `is_local(p)` |  |
+| 511 | `posted_note(p)` | When a post was written, in Chennai time, so the AI can work out "today" and "Sunday". |
+| 519 | `set_when(ext, post)` | kind, start_date and end_date. Dates written in the text win over the AI's reading; the AI's are used for looser wording. |
+| 555 | `extract_batch(con, posts)` |  |
+| 579 | `_norm(t)` |  |
+| 582 | `similarity(a, b)` |  |
+| 586 | `classify_report(con, inc_id, post)` | How a new report relates to what the incident already holds: |
+| 604 | `log_evidence(con, inc_id)` | Append a point to the incident's corroboration history whenever evidence or verdict changes. |
+| 616 | `evidence_window(inc)` | The times an outside item must carry to say anything about this incident: a closure is written about for a day before and |
+| 623 | `in_window(inc, item)` |  |
+| 631 | `author_ref(name)` |  |
+| 634 | `own_authors(con, inc)` |  |
+| 637 | `class EvidenceSource` | Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...). |
+| 640 | &nbsp;&nbsp;`EvidenceSource.search(self, con, inc)` |  |
+| 643 | `about_same_service(inc, text)` | For a problem without one place (a line, a route, the network): is this text about the same service, and the same line or route? |
+| 653 | `has_place(inc)` |  |
+| 656 | `where(inc)` | The place as the AI judge and a reader should see it: "Whole network" alone does not say whose. |
+| 660 | `class LocalCorpus` | Everything the collectors already gathered from OTHER platforms, published around the time of the incident. |
+| 663 | &nbsp;&nbsp;`LocalCorpus.search(self, con, inc)` |  |
+| 686 | `class NewsSearch` | Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the |
+| 699 | &nbsp;&nbsp;`NewsSearch.search(self, con, inc)` |  |
+| 732 | `class YouTubeNews` | Headlines of the Tamil news channels, stored by the daily fetch (no request here). A channel never confirms its own report. |
+| 735 | &nbsp;&nbsp;`YouTubeNews.search(self, con, inc)` |  |
+| 754 | `class WeatherRain` | Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause: |
+| 759 | &nbsp;&nbsp;`WeatherRain.search(self, con, inc)` |  |
+| 805 | `incident_claims(con, inc)` | What the incident's reports assert, claim by claim, and who asserted it (copies add nothing). |
+| 827 | `_claim(status, conf, note, sup, con_)` |  |
+| 830 | `outlet(x)` | Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article. |
+| 838 | `check_claims(con, inc, claims, reports, evidence)` | -> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}} |
+| 932 | `overall_status(claims)` | Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified, |
+| 948 | `verify(con, inc)` |  |
+| 1007 | `mark_feed_only(con, inc_id)` | Feed-only incident: a railway record shows it, nobody independent has reported it yet. |
+| 1020 | `freshness(last_seen, now)` | Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS). |
+| 1036 | `is_open(con, inc_id)` |  |
+| 1039 | `is_closure(con, inc_id)` | Closures, diversions and road works last until someone says they ended. A jam or a stalled lorry does not. |
+| 1045 | `incident_status(con, inc_id, now)` | -> (status, note): planned \| ongoing \| potentially_resolved \| resolved \| needs_check \| unknown, from what the reports say, in time order. |
+| 1095 | `refresh_status(con, inc_id)` |  |
+| 1109 | `refresh_statuses(con)` | Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them. |
+| 1117 | `_report_times(con, inc_id)` |  |
+| 1122 | `trend(con, inc_id, now)` | Is the report rate rising, steady, fading or quiet? Last 30 min vs the 30 before. |
+| 1131 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
+| 1157 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
+| 1165 | `recirculated(con, post, lat, lon, place)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
+| 1175 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
+| 1197 | `_since(days, hours)` |  |
+| 1200 | `_until(on)` | The last moment of a Chennai date, or now. Statistics for a past date look back from there. |
+| 1205 | `_only(subs)` | SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query. |
+| 1210 | `locality_stats(con, days, include_feed, subs, on)` | Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days). |
+| 1235 | `clusters(con, hours, radius_m, include_feed, subs, on)` | Group nearby open incidents. A cluster is an area with several problems, NOT one event. |
+| 1259 | `heat_points(con, days, category, include_feed, on)` |  |
+| 1268 | `trends_over_time(con, days, include_feed, subs, on)` | Incidents and reports per day, plus per-category change between the two halves of the window. |
+| 1299 | `days_on(on)` |  |
+| 1305 | `rank_score(inc, impact_level, fresh_score)` | Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink. |
+| 1316 | `band(score)` |  |
+| 1319 | `base_severity(x)` | Starting severity of a subcategory ID or an old category name. |
+| 1324 | `authority_of(sub)` |  |
+| 1327 | `rescore(con, inc_id)` |  |
+| 1341 | `recount(con, inc_id)` | Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports |
+| 1351 | `_day(iso)` |  |
+| 1354 | `_same_days(inc, ext, t)` | Do an incident and a report cover a common day? Stated dates count first, else the days of the reports. A complaint has no last day: |
+| 1364 | `fuse(con, post, ext, place, lat, lon, radius, spot)` | `spot` (from transit.locate) says which line, route or network a bus or train problem is on. General problems merge by distance; |
+| 1464 | `link_related(con, inc_id)` | Link this incident with those of another main category that it probably caused, or was caused by: a kind of problem that often leads |
+| 1482 | `reclassify(con)` | Give incidents stored before the subcategories existed their main and subcategory, from their report text by rules only (no AI). |
+| 1522 | `railway_sub(text)` | A railway record says what happened in fixed words, so no AI is needed. |
+| 1528 | `fuse_railway(con, p, any_age)` | One incident per train and date, with the train's number and route as its name and no pin: the record gives no position. |
+| 1546 | `upgrade_transit(con)` | Incidents stored before kind, scope and line existed: fill them in from their report text by rules only (no AI), keep their pins, and |
+| 1580 | `_extra_call(con)` | Take one of the extra AI requests of this fetch. False when they are used up. Kept in the database, so a restart does not reset it. |
+| 1591 | `second_look(con, p, ext)` | In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when |
+| 1612 | `place_transit(con, p, ext)` | Where a bus, metro or train problem is (see transit.locate): what the text names, helped by the places and line the AI read in it. |
+| 1633 | `file(con, p, ext, name, lat, lon, radius, spot)` | Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident. |
+| 1649 | `process_batch(con, limit)` |  |
+| 1758 | `reverify_pending(con)` | Every few minutes, look again at unverified active incidents: new evidence may have arrived. |
+| 1768 | `nothing_waiting(con)` | Has everything that was fetched been read? Posts that wait for the AI count as waiting, so a day is not closed without them. |
+| 1772 | `verify_new(con)` | Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources. |
+| 1780 | `last_fetch(con)` | Unix time of the last completed daily fetch, or 0. |
+| 1788 | `last_success(con)` | Unix time when a source last answered: the daily fetch, or any single poll in live mode. 0 when none has. |
+| 1795 | `reverify_due(con, last_reverify, now)` | Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between. |
+| 1802 | `run_forever(stop)` |  |
+
+### `planned.py`  (344 lines)
+
+_Upcoming closures and cancellations: notices about a day that has not come yet, such as "Adyar flyover to be closed on 29 December"._
+
+| Line | Function | What it does |
+|---|---|---|
+| 35 | `init(con)` |  |
+| 51 | `read(ext, post)` | Is this post a notice about a day that has not come yet, or a change to one? -> None for an ordinary report, else |
+| 82 | `_same_problem(ev, sub, spot)` | The same kind of plan at the same place, line, route or network. |
+| 97 | `_overlap(ev, start, end)` |  |
+| 102 | `in_force(con, sub, spot, start)` | Is an incident of the same kind already running through the day this notice names? Then the notice is one more report of it. |
+| 111 | `_write(con, ev, at, what, post, actor)` | Change an event and keep how it looked: one history row per change. |
+| 122 | `_add_source(con, event_id, post, says)` |  |
+| 128 | `_say(iso)` |  |
+| 133 | `save(con, post, ext, plan, spot)` | Store a notice, or apply it to the event it is about. -> (event id or None, reason when nothing was stored) |
+| 201 | `_last_at(con, event_id)` |  |
+| 205 | `_span(a, b)` |  |
+| 209 | `confirm(con, inc_id, post)` | A report of the day itself made or joined incident `inc_id`: if it had been announced, link the two. -> event id or None |
+| 226 | `follow(con, inc_id, merged_into)` | A reviewer merged or rejected an incident that had been announced: the link follows the merge; a rejected one did not happen. |
+| 236 | `_until(ev)` |  |
+| 240 | `relisted(con, source_id)` | The railway record of a day lists again, on that day, a train announced earlier: read it once more, now as something that happened. |
+| 249 | `_label(ev, today)` |  |
+| 263 | `_full(con, ev, until)` |  |
+| 272 | `listing(con, on)` | The upcoming events, soonest first, as they stood on Chennai date `on` (default today). Never incidents, never counted as such. |
+| 298 | `for_incident(con, inc_id)` | The plan an incident was announced as, for its details; None when nobody announced it. |
+| 307 | `queue(con)` | What a person must settle: notices with an unclear date, and typed ones. |
+| 314 | `act(con, event_id, action, actor, start, end, reason)` | A reviewer sets the dates, calls the plan off, or removes a notice that is none. |
+
+### `purge_tomtom.py`  (109 lines)
+
+_Remove everything that came from TomTom from the database. Its terms (11.4, 11.6.1) forbid keeping it._
+
+| Line | Function | What it does |
+|---|---|---|
+| 18 | `find(con)` |  |
+| 36 | `show(con, f)` |  |
+| 47 | `rebuild(con, i)` | Work an incident out again from the reports that are left. |
+| 68 | `delete(con, f, verify)` |  |
+| 94 | `backup()` |  |
+
+### `recent.py`  (19 lines)
+
+_Show the latest collected posts and what became of them.   Run:  python recent.py   (optionally: python recent.py 30)_
+
+A script; it has no functions.
+
+### `retention.py`  (45 lines)
+
+_YouTube's API policy: data read without the user's own sign-in must be refreshed or deleted within 30 days. After 30 days this removes the_
+
+| Line | Function | What it does |
+|---|---|---|
+| 13 | `_is_yt(x)` |  |
+| 17 | `clean_youtube(con, now)` | Safe to run every day. -> number of reports cleaned. |
+
+### `review.py`  (158 lines)
+
+_Authority review: a human confirms, rejects, resolves, merges or corrects an incident, or keeps it pending._
+
+| Line | Function | What it does |
+|---|---|---|
+| 16 | `class ReviewError` |  |
+| 20 | `_log(con, inc_id, actor, action, old, new, reason, details)` |  |
+| 25 | `act(con, inc_id, action, actor, reason, category, place, merge_into)` | Apply one reviewer action. Returns the incident's review fields. Raises ReviewError on invalid requests. |
+| 98 | `_merge(con, src, dst_id)` | Fold incident `src` into `dst_id`: its reports move over and the survivor is re-scored and re-verified. |
+| 124 | `why(d)` | Why this incident is in the queue (d is an incident row as built by app.incident_rows). |
+| 144 | `queue_ids(con, hours)` | Incidents a person should look at: reported by people, recent, and not yet decided. |
+| 152 | `history(con, inc_id, limit)` |  |
 
 ### `roads.py`  (56 lines)
 
@@ -873,36 +1119,70 @@ _SYNTHETIC demo history for the Analytics page, heatmap and hotspots.   NOT real
 | 49 | `clear(con)` |  |
 | 60 | `seed(con, days, seed_value)` |  |
 
-### `recent.py`  (19 lines)
+### `serve.py`  (7 lines)
 
-_Show the latest collected posts and what became of them.   Run:  python recent.py   (optionally: python recent.py 30)_
+_Starts the server with the address from PULSE_HOST and PULSE_PORT (default 127.0.0.1:8000). On a laptop, start.bat does the same._
 
 A script; it has no functions.
 
-### `demo_ctx.py`  (53 lines)
+### `settings.py`  (105 lines)
 
-_Hosted read-only demo support (Vercel). Normal runs on your own machine never use any of this._
-
-| Line | Function | What it does |
-|---|---|---|
-| 19 | `rain_key(lat, lon)` |  |
-| 23 | `flow_key(lat, lon)` |  |
-| 27 | `road_key(lat, lon, reach)` |  |
-| 31 | `get(kind, key)` | The value saved for this lookup when the snapshot was made, or None. |
-| 43 | `freeze_clock()` | Make datetime.now() inside the given modules return the snapshot moment, so 'active in the last 3 hours' means as of then. |
-
-### `make_vercel_demo.py`  (106 lines)
-
-_Build a read-only demo package for Vercel from the current database._
+_Where the server listens and where it keeps its data, from environment variables or .env. Without any of them everything is as on a_
 
 | Line | Function | What it does |
 |---|---|---|
-| 31 | `snapshot(now)` | A clean copy of the database: no AI cache, no message drafts, no opt-outs; one table for the saved lookups. |
-| 50 | `shown_points(dst, now)` | Where the dashboard will show an incident: active in the last 3 hours at the snapshot moment, plus pinned. |
-| 57 | `save_lookups(dst, points)` | Run each live lookup once, now, and keep the answer. Failures are stored as null so the page says 'not available'. |
-| 85 | `package(now)` |  |
+| 25 | `is_local(host)` |  |
+| 29 | `listening_on(argv)` | The address uvicorn was told to use: its own --host option, else our setting. |
+| 40 | `check(host)` | Refuse to open the dashboard to other computers while anyone could change its data. |
+| 49 | `origin_ok(origin, host)` | May a page from `origin` change data here? Pages served by this server itself may, and those listed in ALLOWED_ORIGINS. |
+| 56 | `only_one(db)` | The scheduler and SQLite live inside the server process, so a second one on the same database would fetch and count everything twice. |
+| 73 | `daily_backup(db, now)` | One copy a day in backups/, the newest 7 kept. Copies made by hand, under other names, are never touched. -> path, or None when today's exists |
+| 98 | `backup_forever(stop)` |  |
 
-**Front-end functions** are React components and helpers in `ui/src` (see section 17); the key ones are `toIncident`, `withRelated`, `toHotspots`, `noIndependent` and `uiCategory` in `adapter.ts`, and `reviewAction`, `sendTestReport`, `pinIncident`, `getJSON` in `LiveData.tsx`.
+### `taxonomy.py`  (242 lines)
+
+_The one list of problem types: 4 main categories and 33 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI_
+
+| Line | Function | What it does |
+|---|---|---|
+| 83 | `main_of(x)` | Main category of a subcategory ID, or of an old category name. None when it cannot be told. |
+| 88 | `label(x)` | 'General Issues › Waterlogging' |
+| 93 | `public()` | What GET /api/taxonomy returns. |
+| 133 | `prep(text)` | The words a reporter wrote: a YouTube comment without the video's title, no newspaper names ("Indian Express" is not a train). |
+| 139 | `vehicles(text)` | Which services a text names. Metro construction, the water board and a railway station used as a landmark do not count. |
+| 146 | `long_distance(text)` | A long-distance train rather than a suburban or MRTS one. |
+| 151 | `_crowd(text)` | Overcrowding belongs to the one vehicle or station the text names. |
+| 158 | `_transit(t, v)` | The service problem of the one vehicle a text names, or None when it names no problem of that service. |
+| 176 | `classify(text)` | -> (subcategory ID or None, True when a problem is there but its type cannot be told). Used when no AI answer is available, to |
+| 213 | `settle(sub, text)` | The fixed rules that hold whoever chose the subcategory. -> (subcategory or None, note for the reviewer or None). |
+
+### `transit.py`  (180 lines)
+
+_Where a bus, metro or suburban train problem is, when it is not one spot: a line, an MTC route, or the whole network._
+
+| Line | Function | What it does |
+|---|---|---|
+| 37 | `tidy(text)` | One spelling for the same Tamil letters: vowel signs may come in one piece or two (ோ), and Dinamani writes ர் as ா + ். Without |
+| 42 | `_names()` |  |
+| 53 | `setup(alias_rx, places)` | Compile the station names. Tamil names OpenStreetMap lacks are taken from our own place list when it has the same name. |
+| 65 | `stations_in(text, main)` | -> [(start, end, {line id: (where, station)})] in reading order: the stations of this service the text names. |
+| 96 | `route_no(text)` |  |
+| 104 | `about_chennai(text, main, local)` | A transit post is about Chennai when it says so, comes from a Chennai city feed, or names something only Chennai has. In Tamil, |
+| 116 | `_short(s)` |  |
+| 119 | `locate(text, main, place, local)` | -> {scope, line_id, route_no, from_stop, to_stop, place, lat, lon, radius_m}, or None when neither a place, a line, a route nor |
+| 159 | `key(inc)` | What two reports must share to be about the same transit problem: the train, the route, the line, the network or the stop. |
+| 174 | `kind_of(sub, text, said)` | 'service_issue' for a continuing complaint, else 'incident'. The AI's word is used when it gives a valid one. |
+
+### `weather.py`  (40 lines)
+
+_Rain check. Open-Meteo (no key): modelled hourly precipitation at a point for the 6 hours before a given moment (the time of the_
+
+| Line | Function | What it does |
+|---|---|---|
+| 10 | `rain(lat, lon, at)` | at: ISO time or datetime; None = now. |
+| 37 | `verdict(mm)` |  |
+
+**Front-end functions** are React components and helpers in `ui/src` (see section 17); the key ones are `toIncident`, `withRelated` and `toHotspots` in `adapter.ts`, `reviewAction`, `pinIncident`, `postChange` and `getJSON` in `LiveData.tsx`, `useCategories` in `Categories.tsx`, and `useDay` in `Day.tsx`.
 
 ## 19. Tests and benchmarks
 
@@ -925,14 +1205,22 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_weather.py`, `test_roads.py` | Rain levels, road distance maths |
 | `test_official.py` | CMRL and MTC page readers |
 | `test_telegram.py` | Telegram page reader |
-| `test_railways.py` | RailRadar readers (using the shapes from its docs) and the path from a railway record to a `train_disruption` incident |
+| `test_railways.py` | RailRadar readers (using the shapes from its docs) and the path from a railway record to an incident or a planned event |
+| `test_reports.py` | Typed reports are citizens' words, never confirm each other, limits |
+| `test_closures.py` | Closures stay open, end dates, last-fetch time |
+| `test_live_traffic.py` | TomTom is never stored; the clean-up; YouTube's 30 days |
+| `test_taxonomy.py` | The 33 subcategories, the sorting rules, headline tests |
+| `test_transit.py` | Lines, routes, dates, service complaints, merging, the form |
+| `test_days.py` | Daily records, closing, late reports, catch-up with a fake clock, Sync now |
+| `test_planned.py` | Upcoming notices: dates, changes, confirmation, review |
+| `test_server.py` | Starts a real server: keys, protected endpoints, `/healthz`, one process, backups |
 | `benchmark/evaluate.py`, `benchmark/tanglish_eval.py` | Accuracy benchmarks |
 
 **Benchmark honesty:** the datasets are **synthetic and team-labelled** (64 posts, plus a Tanglish set with a dev and a held-out split). Results (for example relevance F1 100% for the AI model vs 86.0% for rules, and Tanglish held-out recall 100%, junk 0%) show improvement over baselines on these sets. They are **not** city-wide accuracy. A benchmark on about 100 real, hand-labelled posts is future work.
 
 ## 20. What is real, simulated, proposed or missing
 
-**Real:** TomTom incidents and flow, Reddit, YouTube, news and Mastodon collection; recorded rainfall as evidence; AI extraction; claim verification; fusion; the severity formula; rain and ward lookups; CMRL, MTC and Southern Railway notice reading (few notices fall in the window); Indian Railways data through RailRadar.
+**Real:** the live TomTom view, Reddit, YouTube, news and Mastodon collection; recorded rainfall as evidence; AI extraction; claim verification; fusion; the severity formula; rain and ward lookups; CMRL, MTC and Southern Railway notice reading (few notices fall in the window); Indian Railways data through RailRadar.
 
 **Simulated:**
 - **Agency confirmation.** Three "simulated agency advisories" exist; real agency feeds are not connected. Real CMRL and MTC notices are collected, but they rarely describe incidents.
@@ -942,6 +1230,11 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 **Proposed, not validated:** the evidence-based severity weights and thresholds (section 8.2).
 
+**Waiting for a decision:**
+- **The Chennai Metropolitan Area boundary.** `tools/trace_cma.py` traces it from the CMDA map: 5,919 sq km against the official 5,904, all test points within 0.14 km, and all named towns on the right side. One check still fails: 99.5% of the Greater Chennai Corporation is inside, not all of it (up to 0.53 km sticks out at the coast near Tiruvottiyur). So the boundary is **not saved or used**. Collection, place search and both maps still use the old Chennai box and city boundary, and a report from Kancheepuram does not appear on the map yet.
+- **Old TomTom records** are still in the local database and its backups. They are hidden, never counted and never published; `purge_tomtom.py --delete` removes them.
+- **Authority names outside Chennai city** wait for confirmation from CUMTA.
+
 **Not built:** water-depth input, flood history, pothole size from photos, alternative routes, transit delay times, CUMTA bus routes, citizen reply processing, semantic (meaning-based) duplicate detection (only wording similarity), user accounts, full-scale indexing.
 
 **Known limits:** YouTube community posts and video captions are not available through the official API, so they are not collected; Open-Meteo is a model, and even light rain supports a rain cause (never the waterlogging itself); Reddit RSS had an announced end date of 13 Nov 2026 (Arctic Shift is the backup); the Groq daily budget can run out; locality-centre positions are approximate; Tambaram is outside the GCC road map; some junk can slip in from site-wide Reddit search (for example an unrelated subreddit post once became an "ECR waterlogging" incident).
@@ -949,7 +1242,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 21. Operations: checking, troubleshooting, git
 
 **Is it working?**
-- Log lines to look for: `news: +N`, `tomtom: +N`, `official: +N`, `telegram web: +N`, `arctic shift: ...`.
+- Log lines to look for: `news: +N`, `official: +N`, `telegram web: +N`, `arctic shift: ...`.
 - `GET /api/sources` shows each source as active, quiet, none yet or on demand.
 - `/data` shows incident reports, rejected posts (with reasons) and YouTube items.
 - `python recent.py` prints the latest posts and what became of them.
@@ -964,7 +1257,9 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | New code not showing | Restart the server and press Ctrl+F5 |
 | Telegram `not a channel username` | Use the part after `t.me/`, with no spaces |
 
-**Hosted snapshot:** Vercel cannot run the collectors or a writable database, so `python make_vercel_demo.py` builds a read-only package instead: a copy of the database, a frozen clock and saved rain, speed and road lookups. Every change is refused in that mode. See the top of `make_vercel_demo.py` for the deploy commands.
+**Hosted snapshot:** Vercel cannot run the collectors or a writable database, so `python make_vercel_demo.py` builds a read-only package instead, with all TomTom data removed from the copy: a copy of the database, a frozen clock and saved rain and road lookups. Every change is refused in that mode. See the top of `make_vercel_demo.py` for the deploy commands.
+
+**On a server:** see `pulse/DEPLOY.md`. The Docker image has not been built or run yet, because Docker is not installed on the development computer.
 
 **Git:** current work is on `barath`. `main` is the default branch; `feature/new-ui` and `feature/arctic-shift` are earlier work.
 
@@ -979,16 +1274,47 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 - **Independent report:** a report that is `original` (not a copy of another).
 - **Claim:** one thing a report asserts (issue, place, time, cause, impact).
 - **Corroborated:** issue and place both supported by something other than the post itself.
-- **Feed-only:** seen only by the TomTom feed; no person reported it.
+- **Feed-only:** known only from a railway record; no person reported it.
 - **Prefilter:** the keyword check that saves AI quota.
 - **Peak severity:** the highest severity an incident reached.
 - **Pinned:** kept permanently on the map with an always-visible label.
-- **FRC:** TomTom functional road class (0 motorway, 6 local street).
+- **Service complaint:** a continuing problem such as too few buses, not a live breakdown.
+- **Planned event:** an announced closure or cancellation that nobody has confirmed yet.
 - **GCC, GCTP, MTC, CMRL, CUMTA:** Greater Chennai Corporation, Greater Chennai Traffic Police, Metropolitan Transport Corporation, Chennai Metro Rail Limited, Chennai Unified Metropolitan Transport Authority.
 
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change.
+
+### 30 Dec 2026: Preparing for a server, Phase 8 (`2173344`)
+- Host, port, database path and allowed web addresses are settings. On a host other than this computer the server refuses to start without `REVIEW_KEY` and `SYNC_KEY`. `start.bat` works as before.
+- The simulated STOP reply was the one change that asked for no key; it does now. The dashboard asks for the key when the server needs one.
+- `/healthz`, a Dockerfile, a daily backup (7 kept), a lock that allows one process only, and `DEPLOY.md`. Nothing was deployed.
+- The demo package includes the new modules and tables, and TomTom data is removed from its copy.
+- Fixed: the TomTom clean-up stopped on incidents that had been merged, and the classic map broke on problems without a position.
+
+### 30 Dec 2026: Upcoming closures and cancellations, Phase 7 (`12b5011`)
+- Notices about a coming day were rejected or shown as planned incidents. They now have their own list, history and review step, and become incidents only when the day's reports say so.
+- Fixed: "2 January 2027" was read as 20 January.
+
+### 30 Dec 2026: Chennai Metropolitan Area boundary, Phase 6, not finished (`27d8ae2`)
+- A tool that traces the boundary from the CMDA map and saves nothing until every check passes. One check fails, so nothing changed in the app (section 20).
+
+### 30 Dec 2026: Daily records, Phase 5 (`5c500e6`)
+- A record for every Chennai date, a date bar on every page, closing after the 9 AM fetch, catch-up of missed fetches, and Sync now.
+
+### 30 Dec 2026: Bus, metro and suburban problems, Phase 4 (`3d2c618`, `caf8a87`)
+- They were collected and then lost, mostly for having no single place. They now belong to a line, route, stop or network. Service complaints, stated dates, seven new searches, Tamil bus words and the "Report a problem" form were added.
+- When the free AI limit is used up, posts wait instead of being judged by keyword rules.
+
+### 30 Dec 2026: Four main categories, Phase 3 (`2eed91e`)
+- 33 subcategories with one shared filter and counts on every page, instead of 11 categories in 6 groups.
+
+### 30 Dec 2026: TomTom live only, Phase 2 (`e45d314`)
+- TomTom's terms forbid storing its results, so it is a live layer and nothing else. YouTube texts are removed after 30 days. The old TomTom rows were not deleted.
+
+### 30 Dec 2026: Trust fixes, Phase 1 (`88bb91c`)
+- A typed report can no longer pose as official or confirm another one. Closures stay open until they end. The page shows when the sources were really last read.
 
 ### 29 Dec 2026: Chennai One text style (`2933864`)
 - The dashboard and the older pages (data tables, review queue, classic map, news channels, analytics) use Chennai One's text style: Inter for text and an extra-bold sans font for titles and big numbers.

@@ -102,6 +102,7 @@ function upsert(inc) {
                  fillOpacity: done ? .2 : fadeOpacity(inc), weight: solid(inc.verification) ? 3 : 1,
                  dashArray: done ? '2 4' : solid(inc.verification) ? null : '4 3'};
   let m = markers.get(inc.id);
+  if (inc.lat == null) return;                               // a line or network problem has no pin
   if (!m) { m = L.circleMarker([inc.lat, inc.lon], style).on('click', () => show(inc.id)); markers.set(inc.id, m); }
   else { m.setStyle(style); m.setRadius(style.radius); m.setLatLng([inc.lat, inc.lon]); }
   m.bindTooltip(`${label(inc.category)} · ${esc(inc.place)}`);
@@ -133,7 +134,7 @@ function render() {
 function show(id, pan = true) {
   const i = incidents.get(id); if (!i) return;
   selected = id;
-  if (pan) map.setView([i.lat, i.lon], 15);
+  if (pan && i.lat != null) map.setView([i.lat, i.lon], 15);
   const d = document.getElementById('detail');
   d.style.display = 'block';
   d.innerHTML = `<span class="close" onclick="this.parentElement.style.display='none';selected=null;render()">✕</span>
