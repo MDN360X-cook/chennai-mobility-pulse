@@ -22,9 +22,6 @@ interface OverviewPageProps {
   onNavigateToMap: () => void;
   onNavigateToIncidents: () => void;
   onNavigateToCommitments?: () => void;
-  /** how many incidents come only from the TomTom feed, and a way to show them */
-  feedCount?: number;
-  onShowFeed?: () => void;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -34,8 +31,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigateToMap,
   onNavigateToIncidents,
   onNavigateToCommitments,
-  feedCount = 0,
-  onShowFeed,
 }) => {
   const live = useLive();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -98,7 +93,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <span className="text-xs text-[#5A6472] block">Active incidents</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">{incidents.length}</span>
           <span className="text-[11px] text-[#5A6472]">
-            {live.incidents.filter((i) => !i.feedOnly).length} reported, {live.incidents.filter((i) => i.feedOnly).length} TomTom only
+            {live.incidents.filter((i) => !i.feedOnly).length} reported, {live.incidents.filter((i) => i.feedOnly).length} from railway records only
           </span>
         </div>
         <div className="px-4 py-3">
@@ -210,11 +205,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <div className="p-4 border border-dashed border-[#DDE2E8] text-sm text-[#5A6472]">
                     <p className="font-semibold text-[#14181F]">Nothing reported by people right now.</p>
                     <p className="mt-1">Incidents appear here within a minute of a report that passes the checks.</p>
-                    {feedCount > 0 && onShowFeed && (
-                      <button onClick={onShowFeed} className="mt-3 px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold text-[#14181F]">
-                        Show {feedCount} detected by the TomTom feed
-                      </button>
-                    )}
                   </div>
                 )}
                 {!live.loaded && [0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
@@ -292,7 +282,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 Last 7 days
               </span>
             </div>
-            <p className="text-[11px] text-[#5A6472] mb-2">Incidents that people reported, per day (TomTom-only excluded)</p>
+            <p className="text-[11px] text-[#5A6472] mb-2">Incidents that people reported, per day (railway records excluded)</p>
             <div className="h-24 flex items-end gap-1.5 pt-1 border-b border-[#DDE2E8]">
               {week.map((d, i, arr) => {
                 const max = Math.max(1, ...arr.map((x) => x.incidents));

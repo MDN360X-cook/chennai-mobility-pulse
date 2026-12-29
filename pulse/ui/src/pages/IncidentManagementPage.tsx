@@ -13,8 +13,6 @@ interface IncidentManagementPageProps {
   /** opens the incident panel (the address changes to #/incident/<id>) */
   onOpen: (incident: Incident) => void;
   loading?: boolean;
-  feedCount?: number;
-  onShowFeed?: () => void;
 }
 
 export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
@@ -23,8 +21,6 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   onSelectIncident,
   onOpen,
   loading = false,
-  feedCount = 0,
-  onShowFeed,
 }) => {
   const toast = useToast();
   const { allowSimulated } = useLive();
@@ -160,13 +156,6 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         onSelectIncident={handleRowClick}
         selectedIncidentId={selectedIncident?.id}
         loading={loading}
-        emptyHint={
-          feedCount > 0 && onShowFeed ? (
-            <button onClick={onShowFeed} className="px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold">
-              Show {feedCount} incident{feedCount === 1 ? '' : 's'} detected only by the TomTom feed
-            </button>
-          ) : null
-        }
       />
 
     </div>

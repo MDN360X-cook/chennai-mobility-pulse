@@ -21,7 +21,6 @@ export interface PinCard {
   outside: { source: string; name?: string | null; text: string; url?: string | null; time?: string | null }[];
   all_reports: { kind: string; name: string; title: string; time: string; relation: string; url: string | null; demo: boolean }[];
   timeline: { first_seen: string; last_seen: string; status: string | null; status_note: string | null; cause: string | null; verified_at: string | null };
-  flow: { current: number; free: number; frc?: string; closed: boolean } | null;
 }
 
 export const BAND_COLOUR: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
@@ -66,7 +65,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
         <div className="overflow-y-auto divide-y divide-[#EEF1F4]">
           {pins.map((p) => {
             const col = BAND_COLOUR[p.band] ?? '#14181F';
-            // the same source repeated (three TomTom records, two Reddit posts) becomes one chip with a count
+            // the same source repeated (three railway records, two Reddit posts) becomes one chip with a count
             const chips = [...p.sources.reduce((m, s) => {
               const key = s.kind === 'YouTube' || s.kind === 'News' ? `${s.kind} · ${s.name}` : s.kind;
               const c = m.get(key) ?? { label: key, n: 0, url: null as string | null, title: s.title, video: s.kind === 'YouTube' };

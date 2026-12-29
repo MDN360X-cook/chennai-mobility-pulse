@@ -111,7 +111,6 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
   weather: { label: 'Rainfall (Open-Meteo)', platform: 'Open-Meteo', type: 'Traffic Feed' },
   news: { label: 'News', platform: 'Google News', type: 'News Wire' },
-  tomtom: { label: 'TomTom live traffic feed', platform: 'TomTom', type: 'Traffic Feed' },
   railway: { label: 'Indian Railways data (via RailRadar)', platform: 'Indian Railways', type: 'Traffic Feed' },
   mastodon: { label: 'Mastodon post', platform: 'Mastodon', type: 'Social Discussion' },
   bluesky: { label: 'Bluesky post', platform: 'Bluesky', type: 'Social Discussion' },
@@ -149,7 +148,7 @@ export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
   REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',
 };
 
-/** Readable name for a backend source id, e.g. "tomtom" -> "TomTom". */
+/** Readable name for a backend source id, e.g. "railway" -> its label. */
 export const sourceName = (raw: string) => {
   const p = PLATFORM[raw];
   return p ? p.platform : raw;
@@ -221,9 +220,7 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
     sourceUrl: r.url || '',
     language: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : 'Tanglish',
     verificationStatus:
-      r.source === 'tomtom'
-        ? 'Traffic sensor feed'
-        : r.source === 'railway'
+      r.source === 'railway'
         ? 'Rail data feed'
         : copy
           ? `Copy of an earlier post (${Math.round(r.similarity ?? 0)}% similar)`

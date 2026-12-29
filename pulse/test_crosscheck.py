@@ -10,27 +10,23 @@ W = lambda cat, src, h: p.in_window({**base, "category": cat}, {"source": src, "
 assert W("waterlogging", "news", 2) and not W("waterlogging", "news", -5) and not W("waterlogging", "news", 13)
 assert W("congestion", "news", 2) and not W("congestion", "news", 5)
 assert W("road_blocked", "news", -20) and not W("road_blocked", "news", -30)            # closures are announced a day ahead
-assert W("congestion", "tomtom", 0.5) and not W("congestion", "tomtom", 2)              # a jam that began later
 assert not p.in_window(base, {"source": "news", "time": None}) and p.in_window(base, {"source": "weather"})
 assert p.ist("2026-12-29T01:53:40+00:00") == "29 Dec, 07:23 am"
 t = datetime(2026, 12, 29, 2, tzinfo=timezone.utc)
 assert p.apart(t + timedelta(minutes=140), t) == "2 h 20 min after" and p.apart(t - timedelta(hours=1), t) == "1 h before"
 
-# a jam nearby does not confirm a flooded road; a flooding record does. The AI is not needed, and cannot overrule it
+# rainfall does not confirm a flooded road, whatever the AI says; a news item about it does, and gives the time
 rep = [{"source": "news", "author_hash": "a", "text": "Water on the road in T Nagar", "time": at(0)}]
 who = [{"source": "news", "author": "a", "text": "x"}]
 claims = {"issue": who, "location": who, "time": [{**who[0], "stamp": True}]}
-tt = lambda tag, h=0: {"source": "tomtom", "text": f"[{tag}] something", "distance_m": 300, "url": "u", "time": at(h)}
+ev = lambda src, h=0: {"source": src, "text": "T Nagar something", "url": "u", "time": at(h)}
 yes = {"status": "supported", "confidence": 0.9, "supporting": ["E1"], "contradicting": [], "quote": "something", "note": "n"}
-p.llm_json = lambda con, prompt: {"claims": {"issue": yes, "location": yes}}
-r = p.check_claims(None, base, claims, rep, [tt("jam")])
+seen = []; p.llm_json = lambda con, prompt: seen.append(prompt) or {"claims": {"issue": yes, "location": yes}}
+r = p.check_claims(None, base, claims, rep, [ev("weather")])
 assert p.overall_status(r)[0] == "unverified" and r["time"]["status"] == "unverified", r
-p.llm_json = lambda con, prompt: None
-r = p.check_claims(None, base, claims, rep, [tt("flooding", -1)])
-assert p.overall_status(r)[0] == "corroborated" and r["time"]["status"] == "supported" and "1 h before the first report" in r["time"]["note"], r
-seen = []; p.llm_json = lambda con, prompt: seen.append(prompt)
-p.check_claims(None, base, claims, rep, [tt("flooding", -1)])
-assert p.ist(at(-1)) in seen[0] and "- time:" not in seen[0]                            # the AI sees the times; our own stamp is not a claim
+r = p.check_claims(None, base, claims, rep, [ev("official", -1)])
+assert p.overall_status(r)[0] == "agency_confirmed" and r["time"]["status"] == "supported" and "1 h before the first report" in r["time"]["note"], r
+assert p.ist(at(-1)) in seen[-1] and "- time:" not in seen[-1]                          # the AI sees the times; our own stamp is not a claim
 
 # YouTube headlines: right place, right time, not the channel that reported it; every stored quote has a link and a time
 p.DB = c.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); c.db().close()

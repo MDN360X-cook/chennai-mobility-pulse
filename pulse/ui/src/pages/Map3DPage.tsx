@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 runs its tile processing in a separate worker file; tell it where the bundled copy is
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { RotateCcw, Rotate3d, Play, Square } from 'lucide-react';
+import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
 import { getJSON } from '../api/LiveData';
 import { uiCategory } from '../api/adapter';
 
@@ -30,7 +31,7 @@ type Metric = 'heat' | 'count' | 'reports';
 const METRICS: { id: Metric; label: string; note: string }[] = [
   { id: 'heat', label: 'Severity-weighted', note: 'Each incident counts by its severity (0 to 1), so one critical incident outweighs a minor one.' },
   { id: 'count', label: 'Incidents', note: 'Number of separate incidents in the area.' },
-  { id: 'reports', label: 'Reports', note: 'Number of public reports and feed records behind those incidents.' },
+  { id: 'reports', label: 'Reports', note: 'Number of public reports behind those incidents.' },
 ];
 
 const KINDS: { id: string; label: string }[] = [
@@ -192,7 +193,7 @@ export const Map3DPage: React.FC = () => {
   const markers = useRef<maplibregl.Marker[]>([]);
   const [points, setPoints] = useState<Point[]>([]);
   const [hours, setHours] = useState(168);
-  const [feed, setFeed] = useState(true);
+  const traffic = useLiveTraffic();
   const [metric, setMetric] = useState<Metric>('heat');
   const [size, setSize] = useState(900);
   const [kind, setKind] = useState('ALL');
@@ -215,13 +216,13 @@ export const Map3DPage: React.FC = () => {
   useEffect(() => {
     let off = false;
     setError('');
-    getJSON<{ points: Point[] }>(`/api/map/points?hours=${hours}&feed=${feed ? 1 : 0}`)
+    getJSON<{ points: Point[] }>(`/api/map/points?hours=${hours}`)
       .then((j) => !off && setPoints(j.points))
       .catch((e) => !off && setError(String(e)));
     return () => {
       off = true;
     };
-  }, [hours, feed]);
+  }, [hours]);
 
   // new targets: columns that are new start at zero (staggered outwards from the hottest area) and grow; others ease to their new height
   useEffect(() => {
@@ -365,6 +366,31 @@ export const Map3DPage: React.FC = () => {
     };
   }, []);
 
+  // live traffic lines, on the ground under the columns
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const data: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: traffic.items.filter((t) => t.line.length > 1).map((t) => ({
+        type: 'Feature', properties: { c: t.colour }, geometry: { type: 'LineString', coordinates: t.line.map(([lat, lon]) => [lon, lat]) },
+      })),
+    };
+    const draw = () => {
+      const src = m.getSource('live-traffic') as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(data);
+      else if (ready.current && traffic.on) {
+        m.addSource('live-traffic', { type: 'geojson', data });
+        m.addLayer({ id: 'live-traffic', type: 'line', source: 'live-traffic', paint: { 'line-color': ['get', 'c'], 'line-width': 4, 'line-opacity': 0.85 } }, 'cells-line');
+      }
+    };
+    draw();
+    m.on('style.load', draw);
+    return () => {
+      m.off('style.load', draw);
+    };
+  }, [traffic.on, traffic.items]);
+
   // a pinging badge on each of the hottest areas
   useEffect(() => {
     const m = map.current;
@@ -429,6 +455,7 @@ export const Map3DPage: React.FC = () => {
   return (
     <div className="relative w-full h-[calc(100vh-4rem)] overflow-hidden bg-[#E6EBF1]">
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
+      <LiveTrafficLabel className="absolute bottom-8 right-4 z-10 max-w-[260px]" />
 
       <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">
         <div>
@@ -481,10 +508,10 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         <label className="flex items-start gap-2 text-[#14181F] cursor-pointer">
-          <input type="checkbox" checked={feed} onChange={(e) => setFeed(e.target.checked)} className="mt-0.5" />
+          <input type="checkbox" checked={traffic.on} onChange={traffic.toggle} className="mt-0.5" />
           <span>
-            Include TomTom traffic-feed incidents
-            <span className="block text-[11px] text-[#5A6472]">Off shows only incidents that people reported.</span>
+            Live traffic
+            <span className="block text-[11px] text-[#5A6472]">From TomTom, not recorded. Drawn as lines, never part of the columns.</span>
           </span>
         </label>
 

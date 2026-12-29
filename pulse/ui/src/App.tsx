@@ -11,6 +11,7 @@ import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
+import { LiveTrafficProvider } from './api/LiveTraffic';
 import { Incident } from './types/mobility';
 
 // the 3D map brings its own library, so it loads only when someone opens it
@@ -54,9 +55,6 @@ function Dashboard() {
   const [route, setRoute] = useState<Route>(parseHash);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Most incidents come from the TomTom traffic feed alone (nobody has reported them). They are hidden by default so
-  // that incidents people actually reported stand out; the header switch shows them.
-  const [showFeed, setShowFeed] = useState(false);
   const [onlyYouTube, setOnlyYouTube] = useState(false);
   const under = useRef<NavigationPage | null>(null);          // the page shown behind an open incident panel
 
@@ -104,9 +102,9 @@ function Dashboard() {
   const incidents = useMemo(() => {
     // pinned incidents are always shown; the cap applies to the rest
     const pinned = live.incidents.filter((i) => i.pinned);
-    const rest = live.incidents.filter((i) => !i.pinned && (showFeed || !i.feedOnly) && (!onlyYouTube || i.fromYouTube));
+    const rest = live.incidents.filter((i) => !i.pinned && !i.feedOnly && (!onlyYouTube || i.fromYouTube));
     return [...pinned, ...rest.slice(0, Math.max(0, MAX_SHOWN - pinned.length))];
-  }, [live.incidents, showFeed, onlyYouTube]);
+  }, [live.incidents, onlyYouTube]);
   const openId = route.incident ?? selectedId;
   const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
 
@@ -127,9 +125,9 @@ function Dashboard() {
   };
   const closeIncident = () => go(under.current ?? 'incidents');
 
-  const feedCount = live.incidents.filter((i) => i.feedOnly).length;
 
   return (
+    <LiveTrafficProvider mapShown={currentPage === 'overview' || currentPage === 'map' || currentPage === 'heat3d'} isToday>
     <div className="flex h-screen w-screen overflow-hidden bg-[#F3F5F8] text-[#14181F]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#FFC20E] focus:text-[#14181F] focus:px-3 focus:py-2">
         Skip to content
@@ -148,11 +146,8 @@ function Dashboard() {
           incidents={live.incidents}
           connection={live.connection}
           lastFetch={live.lastFetch}
-          showFeed={showFeed}
-          onToggleFeed={() => setShowFeed((v) => !v)}
           onlyYouTube={onlyYouTube}
           onToggleYouTube={() => setOnlyYouTube((v) => !v)}
-          feedCount={feedCount}
           onNavigateToIncident={openIncident}
           onRefreshData={live.refresh}
         />
@@ -186,8 +181,6 @@ function Dashboard() {
               onNavigateToMap={() => go('map')}
               onNavigateToIncidents={() => go('incidents')}
               onNavigateToCommitments={() => go('commitments')}
-              feedCount={feedCount}
-              onShowFeed={() => setShowFeed(true)}
             />
           )}
 
@@ -214,8 +207,6 @@ function Dashboard() {
               onSelectIncident={select}
               onOpen={(inc) => openIncident(inc.id)}
               loading={!live.loaded}
-              feedCount={feedCount}
-              onShowFeed={() => setShowFeed(true)}
             />
           )}
 
@@ -230,6 +221,7 @@ function Dashboard() {
         <IncidentDetailDrawer incident={selectedIncident} onClose={closeIncident} onSelectRelatedIncident={openIncident} onChanged={live.refresh} />
       )}
     </div>
+    </LiveTrafficProvider>
   );
 }
 

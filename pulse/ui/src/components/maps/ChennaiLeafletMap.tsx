@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Incident, Hotspot, IncidentCategory } from '../../types/mobility';
 import { CHENNAI_GCC_BOUNDARY, CHENNAI_OUTSIDE_MASK_GEOJSON } from '../../data/chennaiBoundary';
+import { LiveTrafficLabel, useLiveTraffic } from '../../api/LiveTraffic';
 import { ZoomIn, ZoomOut, RotateCcw, Layers, MapPin } from 'lucide-react';
 
 interface ChennaiLeafletMapProps {
@@ -165,7 +166,24 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     };
   }, []);
 
-  // Update Markers & Hotspots
+  // live traffic: drawn under the markers, removed the moment the layer is switched off
+  const traffic = useLiveTraffic();
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !traffic.on || !traffic.items.length) return;
+    const layer = L.layerGroup();
+    traffic.items.forEach((t) => {
+      const tip = document.createElement('span');
+      tip.textContent = t.text;                            // text only: it comes from outside
+      const shape = t.line.length > 1 ? L.polyline(t.line, { color: t.colour, weight: 5, opacity: 0.8 }) : L.circleMarker(t.line[0], { radius: 6, color: t.colour, fillOpacity: 0.8 });
+      layer.addLayer(shape.bindTooltip(tip, { sticky: true }));
+    });
+    layer.addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [traffic.on, traffic.items]);
+
   // Leaflet does not notice when its box changes size (sidebar folding, columns stacking): tell it, or part of the map stays grey
   useEffect(() => {
     const box = mapContainerRef.current;
@@ -175,6 +193,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  // Update Markers & Hotspots
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;
@@ -320,6 +339,8 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     >
       {/* Real Map Canvas */}
       <div ref={mapContainerRef} className="w-full h-full z-0" />
+
+      <LiveTrafficLabel className="absolute top-[160px] right-4 z-[400] max-w-[220px]" />
 
       {/* Floating Apple/ArcGIS Style Controls (Top Right) */}
       <div className="absolute top-4 right-4 z-[400] flex flex-col gap-1.5">

@@ -2,7 +2,7 @@
 Build a read-only demo package for Vercel from the current database.
 
 Vercel runs short-lived functions, so it cannot run the collectors, the analysis worker or a writable database. What it can host is
-a finished snapshot: this script copies the database (without logs or message drafts), saves the rain, traffic-speed and ward/road
+a finished snapshot: this script copies the database (without logs or message drafts), saves the rain and ward/road
 lookups for every incident the dashboard will show, and writes a package folder that the app recognises as demo mode.
 
     python make_vercel_demo.py [output folder]        default: ..\\vercel_demo
@@ -18,7 +18,7 @@ import pipeline, weather, roads, assess, demo_ctx            # normal mode: thes
 
 OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "..", "vercel_demo")
 OUT = os.path.abspath(OUT)
-CODE = ["app.py", "pipeline.py", "collectors.py", "review.py", "interact.py", "assess.py", "commitments.py", "weather.py", "roads.py", "demo_ctx.py"]
+CODE = ["app.py", "pipeline.py", "collectors.py", "review.py", "interact.py", "assess.py", "commitments.py", "weather.py", "roads.py", "demo_ctx.py", "dates.py", "livetraffic.py", "retention.py"]
 PAGES = ["index.html", "data.html", "review.html", "analytics.html", "news_channels.html", "gazetteer.csv"]
 REQUIREMENTS = "fastapi\nrequests\nfeedparser\nbeautifulsoup4\napscheduler\npython-dotenv\nrapidfuzz\ncertifi\n"
 VERCEL_JSON = {
@@ -35,6 +35,8 @@ def snapshot(now):
     os.makedirs(OUT)
     src = sqlite3.connect(pipeline.DB, timeout=60)
     dst = sqlite3.connect(os.path.join(OUT, "demo.db"))
+    if src.execute("SELECT 1 FROM raw_posts WHERE source='tomtom' UNION SELECT 1 FROM incident_reports WHERE source='tomtom'").fetchone():
+        sys.exit("The database still holds TomTom data, which must not be published. Run purge_tomtom.py first.")
     src.backup(dst)
     src.close()
     for t in ("llm_cache", "geo_cache", "interactions", "opt_outs"):
@@ -60,7 +62,6 @@ def save_lookups(dst, points):
     first = {(round(r[0], 4), round(r[1], 4)): r[2] for r in dst.execute("SELECT lat, lon, first_seen FROM incidents ORDER BY last_seen")}
     for lat, lon in points:
         jobs += [("rain", demo_ctx.rain_key(lat, lon), lambda la=lat, lo=lon, at=first.get((lat, lon)): weather.rain(la, lo, at)),
-                 ("flow", demo_ctx.flow_key(lat, lon), lambda la=lat, lo=lon: assess.tomtom_flow(la, lo)),
                  ("road", demo_ctx.road_key(lat, lon, 150), lambda la=lat, lo=lon: roads.locate(la, lo)),
                  ("road", demo_ctx.road_key(lat, lon, 800), lambda la=lat, lo=lon: roads.locate(la, lo, 800))]
     seen, unique = set(), []

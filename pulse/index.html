@@ -58,9 +58,9 @@ body{letter-spacing:-.018em}label,label ~ a{letter-spacing:-.04em}
     <a href="/review" style="margin-left:auto;color:#6ab0ff;text-decoration:none">Review &rarr;</a> <a href="/analytics" style="color:#6ab0ff;text-decoration:none">Analytics &rarr;</a>
   </div>
   <div id="trending" style="display:none;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px"></div>
-  <label id="feedBar" title="TomTom-only incidents are detected by a traffic sensor feed; nobody has reported them yet. Hidden so people's reports stand out."
+  <label id="feedBar" title="These come only from railway records; nobody has reported them yet. Hidden so people's reports stand out."
          style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer">
-    <input type="checkbox" id="showFeed" style="flex:none;width:auto"> Show feed-only (TomTom) incidents <b id="nFeed" style="margin-left:auto">0</b></label>
+    <input type="checkbox" id="showFeed" style="flex:none;width:auto"> Show railway-record incidents <b id="nFeed" style="margin-left:auto">0</b></label>
   <label id="ytBar" title="Show only incidents that have at least one report from a YouTube news video or comment."
          style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer">
     <input type="checkbox" id="onlyYT" style="flex:none;width:auto"> YouTube-sourced only <b id="nYT" style="margin-left:auto">0</b></label>
@@ -80,7 +80,7 @@ const incidents = new Map(), markers = new Map();
 let selected = null, showFeed = false, onlyYT = false;
 const isYT = r => r.source === 'youtube' || /youtube\.com|youtu\.be/.test(r.url || '');      // comment, or a news-video headline
 const hasYT = i => (i.reports || []).some(isYT);
-const visible = i => (showFeed || !i.feed_only) && (!onlyYT || hasYT(i));   // feed-only = detected by TomTom, no person has reported it
+const visible = i => (showFeed || !i.feed_only) && (!onlyYT || hasYT(i));   // feed-only = from a railway record, no person has reported it
 const when = t => t ? new Date(t).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m/60) + ' h ago'; };

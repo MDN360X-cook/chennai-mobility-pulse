@@ -2,7 +2,7 @@
 Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC).
 
 Sources (no paid APIs, no logins to scraped sites):
-  1. TomTom Traffic Incidents API  - real accidents/jams/closures in Chennai (free key, 2,500 req/day)
+  1. (TomTom is not collected: it is shown live only, see livetraffic.py)
   2. Telegram public channels      - scraped from the public t.me/s/<channel> web preview (no account)
   3. News RSS + full article text  - Google News (EN + Tamil) + city feeds; article body via trafilatura
                                      (articles often embed viral X / Instagram / Facebook posts)
@@ -12,7 +12,7 @@ Sources (no paid APIs, no logins to scraped sites):
   7. YouTube comments              - free Data API quota
 
 pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-dotenv
-.env: TOMTOM_KEY, BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
+.env: BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
 """
 import os, re, json, sqlite3, hashlib, logging, time, threading
 from datetime import datetime, timezone, timedelta
@@ -61,6 +61,8 @@ def set_cursor(con, src, val):
     con.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (src, str(val)))
 
 def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, image=None):
+    if source == "tomtom":
+        raise ValueError("TomTom data must not be stored (terms 11.4 and 11.6.1)")
     author_hash = hashlib.sha256(str(author).encode()).hexdigest()[:16]   # no raw handles stored
     cur = con.execute("INSERT OR IGNORE INTO raw_posts(source,source_id,text,author_hash,posted_at,url,fetched_at,lat,lon,image_url)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -119,35 +121,6 @@ def allowed(url):
         _robots[base] = rp
     rp = _robots[base]
     return rp is None or rp.can_fetch(UA["User-Agent"], url)
-
-# ---------- 1. TomTom traffic incidents (free key, ground truth) ----------
-TT_FIELDS = ("{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,"
-             "events{description},startTime,from,to,delay}}}")
-TT_CATEGORY = {1: "accident", 6: "jam", 7: "lane closed", 8: "road closed", 9: "road works",
-               11: "flooding", 14: "broken down vehicle"}
-
-def poll_tomtom():
-    key = os.getenv("TOMTOM_KEY")
-    if not key:
-        return
-    con, new = db(), 0
-    try:
-        r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=30, params={
-            "key": key, "bbox": ",".join(map(str, CHENNAI_BBOX)), "fields": TT_FIELDS,
-            "language": "en-GB", "timeValidityFilter": "present"})
-    except requests.RequestException as ex:                           # the error text would contain the URL, and the URL the key
-        logging.warning("tomtom request failed: %s", type(ex).__name__); return
-    if r.status_code != 200:
-        logging.warning("tomtom %s: %s", r.status_code, r.text[:200]); return
-    for inc in r.json().get("incidents", []):
-        p, g = inc["properties"], inc["geometry"]
-        coords = g["coordinates"][0] if g["type"] == "LineString" else g["coordinates"]
-        desc = "; ".join(e["description"] for e in p.get("events", []))
-        cat = TT_CATEGORY.get(p.get("iconCategory"), "incident")
-        text = f"[{cat}] {desc} on {p.get('from', '')} to {p.get('to', '')}, delay {p.get('delay') or 0}s"
-        new += save(con, "tomtom", p["id"], text, "tomtom", p.get("startTime"),
-                    f"https://plan.tomtom.com/en?p={coords[1]},{coords[0]},16z", lat=coords[1], lon=coords[0])      # the live map at that spot
-    con.commit(); logging.info("tomtom: +%d", new)
 
 # ---------- 2. Telegram public channels via t.me/s web preview (no account, no key) ----------
 # Reads the public web preview of CHANNELS that allow it (not groups, not private chats), so no phone login is needed and no
@@ -846,7 +819,7 @@ def poll_yt_comments():
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
-JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_southern_railway, 30), (poll_reddit, 1), (poll_arctic, 5),
+JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_southern_railway, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
 # The minutes apply to FETCH_MODE=live only. YouTube free quota is 10,000 units a day plus 100 searches: live mode uses about 3,100
 # units and 8 searches, one daily fetch about 25 units and 1 search.
@@ -877,6 +850,8 @@ def fetch_all(catch_up=False):
         result = {fn.__name__: run_job(fn) for fn, _ in JOBS}
         logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
+        import retention
+        logging.info("youtube texts older than %d days removed from %d report(s)", retention.DAYS, retention.clean_youtube(con))
         if catch_up:
             logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
         if any(v in ("ok", "partly") for v in result.values()):

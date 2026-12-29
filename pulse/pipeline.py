@@ -47,7 +47,7 @@ MERGE_WINDOW_MIN, MIN_RADIUS_M = 60, 500
 ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident stays on the live map after its last report
 HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
-FEEDS = ("tomtom", "railway")                            # sensor and data feeds: nobody "reported" these
+FEEDS = ("tomtom", "railway")                            # data feeds: nobody "reported" these. TomTom is live view only (livetraffic.py); its name stays here so an old copy of the database is still read correctly
 TYPED = ("citizen", "demo")                               # typed into our own form: anyone can write one, so it never confirms anything
 LONG_LASTING = {"road_blocked", "train_disruption", "metro_disruption", "road_damage"}   # reports hours apart are the same problem
 MOBILITY_RE = re.compile(
@@ -94,7 +94,7 @@ def db():
     CREATE TABLE IF NOT EXISTS incident_reports(
         incident_id INTEGER, source TEXT, source_id TEXT, text TEXT, url TEXT,
         author_hash TEXT, posted_at TEXT, image_url TEXT, PRIMARY KEY(source, source_id));
-    CREATE TABLE IF NOT EXISTS llm_cache(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS llm_cache(key TEXT PRIMARY KEY, value TEXT, at TEXT);
     CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS geo_cache(q TEXT PRIMARY KEY, lat REAL, lon REAL);
     CREATE TABLE IF NOT EXISTS claim_checks(
@@ -115,7 +115,7 @@ def db():
         incident_id INTEGER, at TEXT, n_reports INTEGER, n_independent INTEGER, verification TEXT, confidence REAL);
     """)
     for tbl, col in (("raw_posts", "lat REAL"), ("raw_posts", "lon REAL"), ("raw_posts", "image_url TEXT"), ("raw_posts", "reject_reason TEXT"), ("raw_posts", "llm_tries INTEGER DEFAULT 0"),
-                     ("raw_posts", "next_try TEXT"),
+                     ("raw_posts", "next_try TEXT"), ("llm_cache", "at TEXT"),
                      ("incident_reports", "image_url TEXT"), ("incident_reports", "analysis TEXT"),
                      ("incidents", "status TEXT DEFAULT 'unknown'"), ("incidents", "direction TEXT"),
                      ("incidents", "cause TEXT"), ("incidents", "language TEXT"),
@@ -294,7 +294,7 @@ def llm_json(con, prompt):
         for attempt in range(3):
             try:
                 out = json.loads(fn(prompt))
-                con.execute("INSERT OR REPLACE INTO llm_cache VALUES(?,?)", (key, json.dumps(out)))
+                con.execute("INSERT OR REPLACE INTO llm_cache(key, value, at) VALUES(?,?,?)", (key, json.dumps(out), now_iso()))
                 return out
             except requests.HTTPError as e:
                 # rate limit or 'busy': wait and retry only when there is no other model to move on to
@@ -512,14 +512,7 @@ def in_window(inc, item):
     if not item.get("time"):
         return False                                    # an item without a time cannot be cross-checked
     t, (lo, hi) = parse_time(item["time"]), evidence_window(inc)
-    if item["source"] == "tomtom":
-        hi = parse_time(inc["last_seen"]) + timedelta(hours=1)      # a jam that began after the last report did not cause it
     return lo <= t <= hi
-
-def tomtom_cat(text):
-    """Category of a TomTom record from its "[jam] ..." tag, or None."""
-    tag = re.match(r"\[(.*?)\]", text or "")
-    return TOMTOM_CAT.get(tag.group(1)) if tag else None
 
 def author_ref(name):
     return hashlib.sha256(str(name).encode()).hexdigest()[:16]      # the same reference collectors.save() stores
@@ -546,8 +539,8 @@ class LocalCorpus(EvidenceSource):
         hits = []
         for r in con.execute("SELECT source, text, url, posted_at, lat, lon FROM raw_posts "
                              "WHERE posted_at BETWEEN ? AND ? ORDER BY posted_at DESC LIMIT 5000", (lo.isoformat(), hi.isoformat())):
-            if r["source"] in own or r["source"] in TYPED or r["source"] == "tomtom" and tomtom_cat(r["text"]) != inc["category"]:
-                continue                                # a jam nearby says nothing about, for example, a flooded road
+            if r["source"] in own or r["source"] in TYPED or r["source"] == "tomtom":
+                continue
             near = (r["lat"] is not None and
                     haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
             named = place and any(rx.search((r["text"] or "").lower()) for _, rx in place["rx"])
@@ -558,35 +551,6 @@ class LocalCorpus(EvidenceSource):
             if len(hits) >= 8:
                 break
         return hits
-
-class TomTomNearby(EvidenceSource):
-    """Live TomTom incidents within ~1.5 km (free key)."""
-    name = "tomtom"
-    def search(self, con, inc):
-        key = os.getenv("TOMTOM_KEY")
-        if not key:
-            return []
-        d = 0.015
-        try:
-            r = requests.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=20, params={
-                "key": key, "bbox": f"{inc['lon']-d},{inc['lat']-d},{inc['lon']+d},{inc['lat']+d}",
-                "fields": "{incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,startTime}}}",
-                "language": "en-GB", "timeValidityFilter": "present"})
-            r.raise_for_status()
-        except Exception as e:
-            log.debug("tomtom verify failed: %s", e); return []
-        import collectors
-        hits = []
-        for i in r.json().get("incidents", []):
-            p, g = i["properties"], i["geometry"]
-            c = g["coordinates"][0] if g["type"] == "LineString" else g["coordinates"]
-            hits.append({"source": "tomtom",
-                         "text": f"[{collectors.TT_CATEGORY.get(p.get('iconCategory'), 'incident')}] " + "; ".join(e["description"] for e in p.get("events", [])) +
-                                 f" ({p.get('from', '')} to {p.get('to', '')}, magnitude {p.get('magnitudeOfDelay')})",
-                         "url": f"https://plan.tomtom.com/en?p={c[1]},{c[0]},16z", "time": p.get("startTime"),
-                         "distance_m": int(haversine_m(c[1], c[0], inc["lat"], inc["lon"]))})
-        hits.sort(key=lambda h: (tomtom_cat(h["text"]) != inc["category"], h["distance_m"]))      # the same kind of problem first
-        return hits[:5]
 
 class NewsSearch(EvidenceSource):
     """Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the
@@ -669,16 +633,15 @@ class WeatherRain(EvidenceSource):
                                               f"({r['mm_3h']} mm in the last 3), up to {ist(r.get('to') or inc['first_seen'])}.",
                  "name": "Open-Meteo", "url": r.get("url") or "https://open-meteo.com/", "time": r.get("to") or inc["first_seen"]}]
 
-SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch(), YouTubeNews(), WeatherRain()]   # <- add future sources here
+SOURCES = [LocalCorpus(), NewsSearch(), YouTubeNews(), WeatherRain()]   # <- add future sources here
 
 # ---------------------------------------------------------------- claim-level verification
 # A report is split into claims; each claim is checked on its own. The incident status is a deterministic
 # roll-up of the claim results, so "many posts" or one official delay notice never blanket-confirms everything.
-SOURCE_LABEL = {"tomtom": "TomTom", "news": "News", "youtube": "YouTube", "official": "An official notice", "railway": "RailRadar",
+SOURCE_LABEL = {"news": "News", "youtube": "YouTube", "official": "An official notice", "railway": "RailRadar",
                 "citizen": "A typed report", "reddit": "Reddit", "mastodon": "Mastodon"}
 CLAIMS = ("issue", "location", "time", "cause", "service_impact")
 CLAIM_NAMES = {"issue": "Issue", "location": "Place", "time": "Time", "cause": "Cause", "service_impact": "Impact"}
-TOMTOM_ISSUES = {"accident", "congestion", "road_blocked", "waterlogging"}
 
 CLAIM_PROMPT = """You verify the individual claims of a reported mobility incident in Chennai.
 Incident: %s at %s, reported from %s to %s (Chennai time, as are all times below).
@@ -704,9 +667,7 @@ def incident_claims(con, inc):
     out = {c: [] for c in CLAIMS}
     first = None
     for row in con.execute("SELECT source, author_hash, text, analysis, posted_at FROM incident_reports "
-                           "WHERE incident_id=? AND source != 'demo' AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
-        if row["source"] == "tomtom" and tomtom_cat(row["text"]) != inc["category"]:
-            continue                                    # a jam that joined an accident does not assert the accident
+                           "WHERE incident_id=? AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
         a = json.loads(row["analysis"] or "{}")
         cl = a.get("claims") or {}
         who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"]}
@@ -748,9 +709,8 @@ def check_claims(con, inc, claims, reports, evidence):
         rest = [a["at"] for a in claims[c] if a["source"] not in TYPED and a.get("at")]
         return bool(typed and rest) and parse_time(min(typed, key=parse_time)) < parse_time(min(rest, key=parse_time))
     at = lambda x: ", " + ist(x["time"]) if x.get("time") else ""
-    # a sensor record of another kind of problem, or rainfall, can never stand behind the issue or its place, whatever the AI says
-    fits = lambda c, x: c not in ("issue", "location") or not (
-        x["source"] == "weather" or x["source"] == "tomtom" and tomtom_cat(x["text"]) != inc["category"])
+    # rainfall can never stand behind the issue or its place, whatever the AI says
+    fits = lambda c, x: c not in ("issue", "location") or x["source"] != "weather"
 
     if evidence or len(reports) > 1:               # nothing to compare against otherwise
         claims_block = "\n".join(
@@ -791,14 +751,11 @@ def check_claims(con, inc, claims, reports, evidence):
             res[c]["quote"] = quote if status != "unverified" else ""
 
     # deterministic floors for the two claims every report makes
-    near = [(l, x) for l, x in e_lab.items() if x["source"] == "tomtom" and x.get("distance_m", 9e9) <= 1500 and fits("issue", x)]
     for c in ("issue", "location"):
         if c not in res or res[c]["status"] == "contradicted":
             continue
         n = len(asserters[c])
-        if near and inc["category"] in TOMTOM_ISSUES:
-            res[c] = _claim("supported", 0.8, f"TomTom recorded the same kind of problem {near[0][1]['distance_m']} m away{at(near[0][1])}", [l for l, _ in near])
-        elif n >= 2 and res[c]["status"] != "supported":
+        if n >= 2 and res[c]["status"] != "supported":
             res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree",
                             [l for l, x in r_lab.items() if x["source"] not in TYPED])
         elif n == 1 and typed_first(c) and res[c]["status"] != "supported":
@@ -851,7 +808,7 @@ def overall_status(claims):
 def verify(con, inc):
     if inc.get("review_status") in ("rejected", "merged"):
         return                                      # a human already decided; automation must not undo it
-    if not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'demo' AND COALESCE(is_test, 0)=0", (inc["id"],)).fetchone():
+    if not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0", (inc["id"],)).fetchone():
         con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc["id"],))       # simulated or test only: never checked, never confirmed
         con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.3, verify_reason='Simulated or test report: not checked against other sources.', "
                     "evidence='[]', completeness=0, verified_at=?, verified_n=?, updated_at=? WHERE id=?", (now_iso(), inc.get("n_reports"), now_iso(), inc["id"]))
@@ -865,14 +822,14 @@ def verify(con, inc):
             log.warning("source %s failed: %s", src.name, e)
     evidence = [e for e in evidence if "time" not in e or in_window(inc, e)]      # only what was published, or happening, at that time
     reports = [dict(r) for r in con.execute("SELECT source, author_hash, text, url, posted_at AS time FROM incident_reports WHERE incident_id=? "
-                                            "AND source != 'demo' AND COALESCE(is_test, 0)=0 "
+                                            "AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 "
                                             "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
     # a copy of the incident's own posts is not outside evidence
     evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
     claims = incident_claims(con, inc)
     res = check_claims(con, inc, claims, reports, evidence) if claims else {}
     status, conf = overall_status(res) if res else ("unverified", 0.3)
-    if status == "corroborated" and not any(s in ("tomtom", "official") for v in res.values() for s in v["sources"]):
+    if status == "corroborated" and not any("official" in v["sources"] for v in res.values()):
         conf = min(conf, 0.75)                      # citizen/news support alone never reaches official-level confidence
 
     e_lab = {f"E{i + 1}": x for i, x in enumerate(evidence)}
@@ -908,11 +865,11 @@ def verify(con, inc):
     log.info("incident %s %s -> %s (%s)", inc["id"], inc["place"], status, reason)
 
 def mark_feed_only(con, inc_id):
-    """TomTom-only incident: a sensor feed detected it, nobody independent has reported it yet."""
+    """Feed-only incident: a railway record shows it, nobody independent has reported it yet."""
     if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)).fetchone():
         return                                      # a person reported it too: verify() decides
     con.execute("UPDATE incidents SET verification='unverified', verify_confidence=0.5, "
-                "verify_reason='Detected by a data feed only (TomTom or Indian Railways); no independent report yet.' WHERE id=?",
+                "verify_reason='Detected by a data feed only (railway records); no independent report yet.' WHERE id=?",
                 (inc_id,))
     rescore(con, inc_id)
     log_evidence(con, inc_id)
@@ -977,9 +934,6 @@ def incident_status(con, inc_id, now=None):
 
 def refresh_status(con, inc_id):
     st, note = incident_status(con, inc_id)
-    if st == "unknown" and con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source='tomtom'",
-                                       (inc_id,)).fetchone():
-        st, note = "ongoing", "detected by the TomTom feed"
     old = con.execute("SELECT status, review_status FROM incidents WHERE id=?", (inc_id,)).fetchone()
     con.execute("UPDATE incidents SET stays=? WHERE id=?", (int(is_closure(con, inc_id)), inc_id))
     if old["review_status"] == "resolved":
@@ -1258,7 +1212,7 @@ def fuse(con, post, ext, place, lat, lon, radius):
             (cat, place, lat, lon, radius, t.isoformat(), t.isoformat(), AUTHORITY.get(cat, "GCTP"),
              json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso()))
         inc_id, created = cur.lastrowid, True
-        if post["source"] != "tomtom" and recirculated(con, post, lat, lon):
+        if recirculated(con, post, lat, lon):
             con.execute("UPDATE incidents SET recirculated=1 WHERE id=?", (inc_id,))
     relation, sim = classify_report(con, inc_id, post)
     analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
@@ -1278,10 +1232,6 @@ def fuse(con, post, ext, place, lat, lon, radius):
     return inc_id, created
 
 # ---------------------------------------------------------------- worker
-TOMTOM_CAT = {"accident": "accident", "jam": "congestion", "lane closed": "road_blocked",
-              "road closed": "road_blocked", "road works": "road_blocked", "flooding": "waterlogging",
-              "broken down vehicle": "road_blocked"}
-
 SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption", "waterlogging", "accident", "road_damage"}
 SECOND_LOOK_MAX = 20                                     # extra AI requests per fetch (per day in live mode), so the free daily quota survives
 
@@ -1328,15 +1278,8 @@ def process_batch(con, limit=10):
         con.execute("UPDATE raw_posts SET reject_reason=? WHERE source=? AND source_id=?",
                     (why, p["source"], p["source_id"]))
     for p in posts:
-        if p["source"] == "tomtom" and p["lat"] is not None:
-            # already structured + located: no LLM needed
-            tag = re.match(r"\[(.*?)\]", p["text"] or "")
-            cat = TOMTOM_CAT.get(tag.group(1) if tag else "", "congestion")
-            near = GAZ.nearest(p["lat"], p["lon"])
-            ext = {"category": cat, "summary": p["text"][:80], "evidence": {}}
-            inc_id, _ = fuse(con, p, ext, near["name"], p["lat"], p["lon"], 600)
-            if inc_id:
-                mark_feed_only(con, inc_id)
+        if p["source"] == "tomtom":
+            reject(p, "TomTom data is not used")          # nothing collects it any more; only an old copy of the database could hold some
         elif p["source"] == "railway":
             # structured train data (cancelled, diverted, rescheduled or badly delayed): no AI model needed, the station gives the place
             place = GAZ.match(p["text"] or "", fuzzy=False)

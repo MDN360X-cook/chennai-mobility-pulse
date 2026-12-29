@@ -6,7 +6,6 @@ it is left out of the score and lowers `coverage`, and with it the confidence. L
 KNOWN factors. Weights and thresholds are proposals that have not been calibrated against real Chennai incidents.
 This sits beside the incident's stored severity (the one on the map); it does not replace it.
 """
-import re, time, requests, os
 import pipeline, weather
 
 GROUP = {"congestion": "Traffic congestion", "waterlogging": "Waterlogging & drainage", "road_damage": "Road damage",
@@ -32,31 +31,6 @@ WEIGHTS = {
                          ("Reports from different sources", 15), ("Duration", 10)],
 }
 
-_flow = {}                                               # (lat, lon rounded ~100 m) -> (time, result)
-
-def tomtom_flow(lat, lon):
-    """Current vs normal speed and road class at a point (TomTom Flow Segment, same key as the incident feed). None if unavailable."""
-    import demo_ctx
-    if demo_ctx.DEMO:
-        return demo_ctx.get("flow", demo_ctx.flow_key(lat, lon))
-    key = os.getenv("TOMTOM_KEY")
-    if not key:
-        return None
-    k = (round(lat, 3), round(lon, 3))
-    hit = _flow.get(k)
-    if hit and time.time() - hit[0] < 300:
-        return hit[1]
-    try:
-        r = requests.get("https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json", timeout=10,
-                         params={"key": key, "point": f"{lat},{lon}", "unit": "KMPH"})
-        r.raise_for_status()
-        d = r.json()["flowSegmentData"]
-        out = {"current": d["currentSpeed"], "free": d["freeFlowSpeed"], "frc": d.get("frc"), "closed": bool(d.get("roadClosure"))}
-    except Exception:
-        out = None
-    _flow[k] = (time.time(), out)
-    return out
-
 def level_of(score):
     return 1 + min(4, int(score // 20))
 
@@ -71,9 +45,9 @@ def factors_for(group, inc, ctx):
     mins, indep = ctx.get("minutes", 0), ctx.get("independent", 0)
 
     drop = None if not fl or not fl["free"] else max(0, 1 - fl["current"] / fl["free"])
-    speed = (_f("Speed drop", None, "No live speed for this road", "TomTom Flow") if drop is None else
+    speed = (_f("Speed drop", None, "Live speed is shown only under Right now at this spot. It is never used here", "TomTom Flow") if drop is None else
              _f("Speed drop", drop * 100, f"{fl['current']} km/h now against {fl['free']} km/h normal ({round(drop * 100)}% slower)", "TomTom Flow"))
-    importance = (_f("Road importance", None, "Road class unknown", "TomTom Flow") if not fl or not fl.get("frc") else
+    importance = (_f("Road importance", None, "No stored road class", "TomTom Flow") if not fl or not fl.get("frc") else
                   _f("Road importance", FRC_SCORE.get(fl["frc"], 40), f"Road class {fl['frc']} (FRC0 = motorway, FRC6 = local street)", "TomTom Flow"))
     duration = (_f("Duration", None, "Too new to judge how long it lasts", "Report times") if mins < 15 else
                 _f("Duration", mins / 120 * 100, f"Active for {int(mins)} minutes (full marks at 2 hours)", "Report times"))
@@ -87,7 +61,7 @@ def factors_for(group, inc, ctx):
 
     table = {
         "Speed drop": speed, "Road importance": importance, "Duration": duration, "Reports from different sources": reports,
-        "TomTom reported delay": (_f("TomTom reported delay", None, "No TomTom delay report here", "TomTom incidents") if ctx.get("delay_s") is None else
+        "TomTom reported delay": (_f("TomTom reported delay", None, "Shown live only, never used here", "TomTom incidents") if ctx.get("delay_s") is None else
                                   _f("TomTom reported delay", ctx["delay_s"] / 900 * 100, f"{ctx['delay_s']} s delay reported (full marks at 15 min)", "TomTom incidents")),
         "Road blocked or vehicles stuck": block_or_stuck("Road blocked or vehicles stuck"),
         "Road accessibility": block_or_stuck("Road accessibility"),
@@ -133,18 +107,11 @@ def assess(inc, ctx):
             "factors": factors}
 
 def context_for(con, inc):
-    """Gathers the outside data an engine needs for one incident row."""
-    flow = tomtom_flow(inc["lat"], inc["lon"]) if inc["category"] in (
-        "congestion", "road_blocked", "waterlogging", "road_damage", "accident") else None
+    """Gathers the outside data an engine needs for one incident row. Live TomTom values are left out on purpose: they may be shown, never used."""
     try:
         rain = weather.rain(inc["lat"], inc["lon"], inc["first_seen"]) if inc["category"] == "waterlogging" else None
     except Exception:
         rain = None
-    delay = None
-    for r in con.execute("SELECT text FROM incident_reports WHERE incident_id=? AND source='tomtom'", (inc["id"],)):
-        m = re.search(r"delay (\d+)s", r["text"])
-        if m:
-            delay = max(delay or 0, int(m.group(1)))
     n = con.execute("SELECT count(*) c FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc["id"],)).fetchone()["c"]
     mins = (pipeline.parse_time(inc["last_seen"]) - pipeline.parse_time(inc["first_seen"])).total_seconds() / 60
-    return {"flow": flow, "rain": rain, "delay_s": delay, "independent": inc["n_independent"] or 0, "reports": n, "minutes": max(0, mins)}
+    return {"rain": rain, "independent": inc["n_independent"] or 0, "reports": n, "minutes": max(0, mins)}

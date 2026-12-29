@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, CloudRain, ExternalLink, Gauge, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
+import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
+import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
 
 const CLAIM_NAME: Record<string, string> = { issue: 'Problem', location: 'Place', time: 'Time', cause: 'Cause', service_impact: 'Impact' };
 const SOURCE_NAME: Record<string, string> = {
-  tomtom: 'TomTom live traffic', railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
+  railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
   mastodon: 'Mastodon', official: 'Official notice', citizen: 'Dashboard report', collected_posts: 'Other platforms',
 };
 const VERIF: Record<string, string> = {
@@ -117,8 +118,8 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         </section>
 
         <section className="px-5 pt-4">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Conditions at this spot</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Conditions around the report</h3>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><CloudRain className="w-3.5 h-3.5" />Rain</span>
               {pin.rain ? (<>
@@ -126,10 +127,6 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
                 <span className="text-[#5A6472]">{pin.rain.mm_6h} mm in the 6 h before the report</span>
                 {pin.rain.url && <a href={pin.rain.url} target="_blank" rel="noreferrer" className="block underline">Open reading</a>}
               </>) : <span className="block mt-1 text-[#5A6472]">Not available</span>}
-            </div>
-            <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
-              <span className="flex items-center gap-1 font-semibold"><Gauge className="w-3.5 h-3.5" />Traffic speed</span>
-              {pin.flow ? <span className="block mt-1 text-[#5A6472]"><strong className="text-[#14181F]">{pin.flow.current}</strong> km/h now, {pin.flow.free} normal</span> : <span className="block mt-1 text-[#5A6472]">Not available</span>}
             </div>
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><MapPin className="w-3.5 h-3.5" />Location</span>
@@ -146,6 +143,10 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
           </div>
         </section>
 
+        <section className="px-5 pt-4">
+          <RightNow id={pin.id} />
+        </section>
+
         <section className="px-5 py-4">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Timeline</h3>
           <p className="text-xs text-[#5A6472] leading-relaxed">
@@ -157,7 +158,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         </section>
 
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#DDE2E8] bg-[#F9FAFB] text-xs text-[#5A6472]">
-          <span>Speed is read live. Rain is for the hours before the first report, a weather-model estimate, not a rain gauge.</span>
+          <span>Rain is for the hours before the first report, a weather-model estimate, not a rain gauge.</span>
           <button onClick={onOpenIncident} className="shrink-0 px-3 py-1.5 bg-[#FFC20E] hover:bg-[#E5AC00] text-[#14181F] font-semibold rounded-sm">Open the incident</button>
         </div>
       </div>

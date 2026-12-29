@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
+import { RightNow } from '../components/incidents/RightNow';
 import { PinButton, RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
 import { ReviewPins, usePins } from '../components/maps/ReviewPins';
 import { MapReportModal } from '../components/maps/MapReportModal';
@@ -434,6 +435,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 </div>
 
                 <SeverityAssessment id={selectedIncident.id} />
+                <RightNow id={selectedIncident.id} />
                 <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
                 <RainCheck id={selectedIncident.id} category={selectedIncident.categoryRaw} />
 

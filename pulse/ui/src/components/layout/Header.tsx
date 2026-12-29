@@ -3,6 +3,7 @@ import { Bell, RefreshCw, ChevronDown } from 'lucide-react';
 import { NavigationPage } from './Sidebar';
 import { Incident } from '../../types/mobility';
 import { Connection, getReviewer, setReviewer, useLive } from '../../api/LiveData';
+import { useLiveTraffic } from '../../api/LiveTraffic';
 import { ago, clock } from '../../api/adapter';
 
 interface HeaderProps {
@@ -10,11 +11,8 @@ interface HeaderProps {
   incidents: Incident[];
   connection: Connection;
   lastFetch: string | null;
-  showFeed: boolean;
-  onToggleFeed: () => void;
   onlyYouTube: boolean;
   onToggleYouTube: () => void;
-  feedCount: number;
   onNavigateToIncident?: (incidentId: string) => void;
   onRefreshData?: () => void;
 }
@@ -37,11 +35,8 @@ export const Header: React.FC<HeaderProps> = ({
   incidents,
   connection,
   lastFetch,
-  showFeed,
-  onToggleFeed,
   onlyYouTube,
   onToggleYouTube,
-  feedCount,
   onNavigateToIncident,
   onRefreshData,
 }) => {
@@ -56,11 +51,12 @@ export const Header: React.FC<HeaderProps> = ({
     setTimeout(() => setIsRefreshing(false), 600);
   };
 
-  // Alerts = the highest-priority incidents that people reported, not the TomTom-only ones
+  // Alerts = the highest-priority incidents that people reported, not the ones known only from a railway record
   const alerts = incidents
     .filter((i) => !i.feedOnly && (i.severity === 'CRITICAL' || i.severity === 'HIGH') && i.verificationStatus !== 'REJECTED')
     .slice(0, 5);
 
+  const traffic = useLiveTraffic();
   const mapTitle = MAP_TITLES[currentPage];
   const { snapshotAt, loaded } = useLive();
   const status =
@@ -93,14 +89,16 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={onToggleFeed}
-          aria-pressed={showFeed}
-          title="Feed-only incidents are detected by the TomTom traffic feed and nobody has reported them. They are hidden by default so reports from people stand out."
-          className={toggle(showFeed)}
-        >
-          {showFeed ? 'Hide' : 'Show'} feed-only <span className="font-semibold">{feedCount}</span>
-        </button>
+        {connection !== 'snapshot' && (
+          <button
+            onClick={traffic.toggle}
+            aria-pressed={traffic.on}
+            title="Live traffic from TomTom, not recorded. Shown on the maps, read again every 15 minutes, and never counted."
+            className={toggle(traffic.on)}
+          >
+            Live traffic
+          </button>
+        )}
         <button onClick={onToggleYouTube} aria-pressed={onlyYouTube} title="Show only incidents that have a YouTube report" className={toggle(onlyYouTube)}>
           YouTube only
         </button>

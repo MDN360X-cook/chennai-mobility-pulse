@@ -44,7 +44,7 @@ export interface InsightsResponse {
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'snapshot';
 
 interface LiveData {
-  /** every active incident, people-reported and TomTom-only; the UI decides what to show */
+  /** every active incident, people-reported and known only from a railway record; the UI decides what to show */
   incidents: Incident[];
   hotspots: Hotspot[];
   localities: LocalityStat[];

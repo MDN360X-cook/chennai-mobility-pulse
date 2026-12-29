@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../ui/Toast';
 import { Incident, ClaimCheck } from '../../types/mobility';
+import { RightNow } from './RightNow';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
 import {
   X,
@@ -135,7 +136,7 @@ export const SeverityAssessment: React.FC<{ id: string }> = ({ id }) => {
   if (a === 'failed') return null;
   return (
     <div className="px-4 py-3 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-sm">
-      {!a ? <p className="text-[#5A6472]">Severity assessment: checking live traffic and weather…</p> : (
+      {!a ? <p className="text-[#5A6472]">Severity assessment: checking the weather…</p> : (
         <>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
             <span className="font-bold text-[#14181F]">Severity assessment</span>
@@ -199,8 +200,6 @@ const platformIcon = (platform?: string) => {
       return <Video className="w-4 h-4 text-[#FF0000]" />;
     case 'Google News':
       return <Newspaper className="w-4 h-4 text-[#14181F]" />;
-    case 'TomTom':
-      return <Radio className="w-4 h-4 text-[#0F8F47]" />;
     case 'Indian Railways':
       return <Train className="w-4 h-4 text-[#0F8F47]" />;
     default:
@@ -345,6 +344,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             </div>
 
             <SeverityAssessment id={incident.id} />
+            <RightNow id={incident.id} />
             <WardInfo id={incident.id} place={incident.locality} />
             <RainCheck id={incident.id} category={incident.categoryRaw} />
 

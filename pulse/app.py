@@ -3,7 +3,7 @@ Chennai Mobility Pulse - API + live map.
 Run:  uvicorn app:app --port 8000      then open http://localhost:8000
 
 Starts three things in one process:
-  - collectors (fetch from Reddit, TomTom, Telegram, news, ...) unless NO_COLLECTORS=1
+  - collectors (fetch from Reddit, Telegram, news, ...) unless NO_COLLECTORS=1
   - pipeline worker (extract -> fuse -> verify)
   - API + live map with Server-Sent Events
 """
@@ -16,7 +16,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -153,7 +153,7 @@ def api_rejected(limit: int = 500):
 
 # how each source is collected: (display name, kind, how, minutes between polls)
 SOURCE_INFO = {
-    "tomtom": ("TomTom Traffic", "Traffic Sensor", "Live traffic incidents API", 10),
+    "tomtom": ("TomTom Traffic", "Traffic Sensor", "Shown live on the maps when switched on. Never recorded", 0),
     "reddit": ("Reddit", "Social Discussion", "Reddit RSS + Arctic Shift archive", 5),
     "youtube": ("YouTube", "Social Discussion", "Comments on news-channel videos (Data API)", 10),
     "news": ("News (Google News + YouTube headlines)", "Press & Media", "RSS and news-channel video titles", 10),
@@ -535,7 +535,7 @@ def _pin_card(inc):
         d["flags"] = json.loads(d["flags"] or "{}")
         sources, seen, reports = [], set(), []
         for r in con.execute("SELECT source, source_id, text, url, posted_at, relation FROM incident_reports WHERE incident_id=? "
-                             "ORDER BY (source='tomtom'), posted_at DESC", (d["id"],)):
+                             "AND source != 'tomtom' ORDER BY posted_at DESC", (d["id"],)):
             title, outlet = commitments._clean(r["text"])
             if r["source_id"].startswith("yt:"):
                 m = re.match(r"(.*) \((.*)\)$", r["text"], re.S)
@@ -543,8 +543,6 @@ def _pin_card(inc):
             elif r["source"] == "youtube":
                 m = re.match(r'\[Comment on video "(.*?)"\] (.*)', r["text"], re.S)
                 kind, name, title = "YouTube comment", "viewer comment", (m.group(2) if m else title)
-            elif r["source"] == "tomtom":
-                kind, name = "TomTom", "live traffic feed"
             elif r["source"] == "railway":
                 kind, name = "Indian Railways", "via RailRadar"
             elif r["source"] == "news":
@@ -582,7 +580,6 @@ def _pin_card(inc):
                 # how much real, different-kind evidence stands behind it; used to star the best one
                 "strength": 10 * supported + 4 * len(kinds) + (5 if d["status"] == "ongoing" else 0)
                             - (15 if any(x["demo"] for x in reports) else 0),                # demonstration posts do not count towards "best"
-                "flow": ctx.get("flow"),
                 "rain": safe(lambda: weather.rain(d["lat"], d["lon"], d["first_seen"])),
                 "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])),
                 "assessment": safe(lambda: assess.assess(d, ctx)) if ctx else None}
@@ -618,6 +615,34 @@ def api_assessment(inc_id: int):
         return {**assess.assess(inc, assess.context_for(con, inc)), "stored_severity": inc["severity"], "stored_band": inc["severity_band"]}
     finally:
         con.close()
+
+def _live(fn, *a):
+    try:
+        body, cache = fn(*a)
+    except livetraffic.Unavailable as e:
+        return JSONResponse({"detail": str(e)}, status_code=e.status, headers={"Cache-Control": "no-store"})
+    return Response(body, media_type="application/json", headers={"Cache-Control": cache})
+
+@app.get("/api/live/traffic")
+def api_live_traffic():
+    """TomTom's incidents right now, passed straight through. No copy is kept."""
+    return _live(livetraffic.traffic)
+
+@app.get("/api/live/attribution")
+def api_live_attribution():
+    return _live(livetraffic.caption)
+
+@app.get("/api/incidents/{inc_id}/live")
+def api_live_spot(inc_id: int):
+    """TomTom's speed at an incident's position right now, for "Right now at this spot". Shown, never stored or used in a verdict."""
+    con = pipeline.db()
+    try:
+        r = con.execute("SELECT lat, lon FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    finally:
+        con.close()
+    if not r or r["lat"] is None:
+        raise HTTPException(404, "No such incident")
+    return _live(livetraffic.spot, r["lat"], r["lon"])
 
 @app.get("/api/incidents/{inc_id}/location")
 def api_location(inc_id: int):

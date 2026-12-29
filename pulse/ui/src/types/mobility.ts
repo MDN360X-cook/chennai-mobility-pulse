@@ -30,7 +30,6 @@ export type SourcePlatform =
   | 'Traffic Police ITMS'
   | 'MTC Fleet'
   | 'GCC Council Portal'
-  | 'TomTom'
   | 'Indian Railways'
   | 'Google News'
   | 'Open-Meteo'
@@ -145,7 +144,7 @@ export interface Incident {
   reviewStatus: string;             // pending / confirmed / rejected / resolved / merged
   reviewedBy?: string | null;
   pinned: boolean;                  // kept on the map permanently with a label, for review
-  feedOnly: boolean;                // detected only by the TomTom traffic feed; nobody has reported it
+  feedOnly: boolean;                // known only from a railway record; nobody has reported it
   fromYouTube: boolean;
   impactMetrics?: {
     avgDelayMinutes?: number;

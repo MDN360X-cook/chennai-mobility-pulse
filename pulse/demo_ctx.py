@@ -3,7 +3,7 @@ Hosted read-only demo support (Vercel). Normal runs on your own machine never us
 
 A demo package contains a file called DEMO_MODE (its content is the moment the snapshot was taken) and demo.db, a copy of the
 database. In that mode the app opens the copy read-only, treats "now" as the snapshot moment, starts no collectors, and serves
-the live lookups (rain, traffic speed, ward and road) from values saved in the snapshot, so a hosted page never shows
+the live lookups (rain, ward and road) from values saved in the snapshot, so a hosted page never shows
 today's weather against an old incident. See make_vercel_demo.py.
 """
 import os, json, sqlite3
@@ -18,10 +18,6 @@ SNAPSHOT_AT = open(MARKER, encoding="utf-8").read().strip() if DEMO else None
 
 def rain_key(lat, lon):
     return f"{round(lat, 2)},{round(lon, 2)}"
-
-
-def flow_key(lat, lon):
-    return f"{round(lat, 3)},{round(lon, 3)}"
 
 
 def road_key(lat, lon, reach):
