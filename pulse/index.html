@@ -78,6 +78,7 @@ let selected = null, showFeed = false, onlyYT = false;
 const isYT = r => r.source === 'youtube' || /youtube\.com|youtu\.be/.test(r.url || '');      // comment, or a news-video headline
 const hasYT = i => (i.reports || []).some(isYT);
 const visible = i => (showFeed || !i.feed_only) && (!onlyYT || hasYT(i));   // feed-only = detected by TomTom, no person has reported it
+const when = t => t ? new Date(t).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m/60) + ' h ago'; };
 const label = c => (c || '').replace(/_/g, ' ');
@@ -140,6 +141,7 @@ function show(id, pan = true) {
     <div class="meta">Status <b>${esc(label(i.status || 'unknown'))}</b>${i.status_note ? ' (' + esc(i.status_note) + ')' : ''}${i.direction ? ' · direction <b>' + esc(i.direction) + '</b>' : ''}${i.cause ? ' · cause <b>' + esc(i.cause) + '</b>' : ''}${i.language ? ' · ' + esc(i.language) : ''}</div>
     ${i.review_status && i.review_status !== 'pending' ? `<div class="meta">Authority review: <b>${esc(i.review_status)}</b> by ${esc(i.reviewed_by)}${i.review_note ? ' — ' + esc(i.review_note) : ''}</div>` : ''}
     <div class="meta">Route to <b>${esc(i.authority)}</b> · first seen ${ago(i.first_seen)} · ${i.n_independent || i.n_sources} independent source(s)</div>
+    <div class="meta">First reported <b>${when(i.first_seen)}</b> · latest <b>${when(i.last_seen)}</b></div>
     <div class="meta">Evidence: <b>${i.n_reports}</b> report(s) → <b>${i.n_independent || 0}</b> independent${i.n_reports ? ' (' + Math.round(100 * (i.n_independent || 0) / i.n_reports) + '%)' : ''} · ${i.n_sources} unique author(s)</div>
     ${(i.evidence_log || []).length > 1 ? `<div class="meta">Corroboration: ${i.evidence_log.map(e => e.n_independent + ' indep · ' + e.verification + (e.confidence != null ? ' ' + Math.round(e.confidence*100) + '%' : '')).join(' → ')}</div>` : ''}
     <h3>Time and impact</h3>

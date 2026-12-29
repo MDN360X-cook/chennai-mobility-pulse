@@ -255,6 +255,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <p className="text-xs text-[#5A6472] line-clamp-1 mt-0.5">
                         {inc.aiInterpretation.extractedComplaint}
                       </p>
+                      <p className="text-[11px] text-[#5A6472] mt-0.5">First reported {inc.firstDetected} · latest {inc.latestReport}</p>
 
                       <div className="mt-1.5 pt-1.5 border-t border-[#DDE2E8] flex items-center justify-between text-[11px] text-[#5A6472]">
                         <span className="font-medium text-[#14181F]">{inc.category}</span>

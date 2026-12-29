@@ -33,6 +33,7 @@ export type SourcePlatform =
   | 'TomTom'
   | 'Indian Railways'
   | 'Google News'
+  | 'Open-Meteo'
   | 'Mastodon'
   | 'Bluesky'
   | 'Telegram'
@@ -60,8 +61,11 @@ export interface EvidenceRecord {
 
 export interface ClaimQuote {
   source: string;
+  name?: string | null;    // the outlet or channel, e.g. "DT Next"
   text: string;
   quote?: string;
+  url?: string | null;
+  time?: string | null;    // ISO, when it was published or began
 }
 
 /** One claim of an incident (issue, place, time, cause, impact) and what the evidence says about it. */

@@ -251,6 +251,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     {/* Detected */}
                     <td className="py-3 px-4 text-[#5A6472] whitespace-nowrap text-xs">
                       {item.firstDetected}
+                      {item.latestReport !== item.firstDetected && <div>latest {item.latestReport}</div>}
                     </td>
 
                     {/* Reports */}

@@ -41,7 +41,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
                 <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-sm ${VERIFICATION_STYLE[i.verificationStatus]}`}>{VERIFICATION_LABEL[i.verificationStatus]}</span>
               </div>
               <p className="text-xs text-[#5A6472] mt-1">
-                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} · last report {ago(i.lastSeenAt)}
+                {i.severity.toLowerCase()} · {i.relatedReportCount} report{i.relatedReportCount === 1 ? '' : 's'} · first reported {i.firstDetected} · latest {i.latestReport} ({ago(i.lastSeenAt)})
               </p>
               <p className="text-xs text-[#14181F] mt-1.5">{i.verifyReason}</p>
               {i.impact && i.impact.factors.length > 0 && (

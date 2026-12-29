@@ -137,7 +137,7 @@ def context_for(con, inc):
     flow = tomtom_flow(inc["lat"], inc["lon"]) if inc["category"] in (
         "congestion", "road_blocked", "waterlogging", "road_damage", "accident") else None
     try:
-        rain = weather.rain(inc["lat"], inc["lon"]) if inc["category"] == "waterlogging" else None
+        rain = weather.rain(inc["lat"], inc["lon"], inc["first_seen"]) if inc["category"] == "waterlogging" else None
     except Exception:
         rain = None
     delay = None

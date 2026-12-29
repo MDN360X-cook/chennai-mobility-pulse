@@ -60,9 +60,9 @@ Public posts about Chennai traffic and transport are collected from many sources
 ### Everything that feeds data in
 | Kind | Sources |
 |---|---|
-| Reports of problems | TomTom live incidents, Reddit (RSS plus the Arctic Shift archive), YouTube (5 TV news channels, comments, search), News (Google News, The Hindu, Dinamani), Mastodon, Bluesky, Telegram channels, CMRL and MTC official notices, Indian Railways via RailRadar, and typed dashboard reports |
+| Reports of problems | TomTom live incidents, Reddit (RSS plus the Arctic Shift archive), YouTube (5 TV news channels: headlines, comments and replies), News (Google News, The Hindu, Dinamani), Mastodon, Bluesky, Telegram channels, CMRL and MTC official notices, Indian Railways via RailRadar, and typed dashboard reports |
 | Context looked up when needed | Open-Meteo (rain), TomTom Flow (speed, road class), Greater Chennai Corporation road map (ward, zone, road), Nominatim (place names) |
-| Verification evidence | Other platforms we already collected, live TomTom incidents nearby, a live Google News search, and recorded rainfall for rain or water causes |
+| Verification evidence | Other platforms we already collected, live TomTom incidents nearby, a live news search of Chennai outlets, headlines of 7 TV channels on YouTube, and recorded rainfall for rain or water causes. Only items from around the time of the report count |
 
 ### Keys and settings (`.env`)
 | Setting | Needed? | For |
@@ -118,7 +118,7 @@ What it handles:
 
 ```
   SOURCES (collectors.py, every 1 to 180 min)
-  TomTom incidents | Reddit RSS + Arctic Shift | YouTube (news channels, comments, search)
+  TomTom incidents | Reddit RSS + Arctic Shift | YouTube (news channels, comments)
   News RSS (Google News, The Hindu, Dinamani) | Mastodon | Bluesky | Telegram channels
   Official notices (CMRL, MTC) | typed reports (/report)
                          |
@@ -179,7 +179,7 @@ Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOU
 | `GEMINI_API_KEY` | No | Safety net used only when Groq has nothing left. Not benchmarked on Tanglish |
 | `GEMINI_MODEL` | No | Default `gemini-3.5-flash-lite` |
 | `TOMTOM_KEY` | Recommended | Live traffic incidents (collector) and live speed (severity assessment) |
-| `YT_API_KEY` | Optional | YouTube news channels, comments and search |
+| `YT_API_KEY` | Optional | YouTube news channels and comments |
 | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | Optional | Bluesky search. Off if empty |
 | `RAILRADAR_API_KEY` | Optional | Indian Railways data via RailRadar (third party). Free plan: 100 requests a month |
 | `RAILWAY_STATIONS` | Optional | Station codes for late-train boards, e.g. `MAS,MS`. Each costs one request per poll. Empty by default |
@@ -233,9 +233,9 @@ All collectors live in `collectors.py` and write rows into the `raw_posts` table
 | **TomTom** (`tomtom`) | `poll_tomtom` | TomTom Traffic Incident Details API over the Chennai bounding box: jams, closures, road works, accidents, delay seconds | `TOMTOM_KEY` | 10 min | None. Structured and located already, so it skips the AI model |
 | **Reddit RSS** (`reddit`) | `poll_reddit`, `_poll_reddit` | One combined feed of r/chennai_greivance (own test group, every post taken), r/Chennai, r/chennaicity, r/tamilnadu, plus site-wide search for Chennai mobility posts | none | 1 min (one request; two on every 5th minute) | Posts from other subreddits must match the mobility keyword filter. Handles HTTP 429 with a back-off. Reddit RSS ends 13 Nov 2026 |
 | **Arctic Shift** (`reddit`) | `poll_arctic` | An archive of Reddit posts, used as a backup so nothing is lost if RSS is rate-limited | none | 5 min | Same mobility filter. Turn off with `ARCTIC_SHIFT=0` |
-| **YouTube news headlines** (`news`, id `yt:...`) | `find_yt_news_videos` | Latest mobility videos and live streams from Thanthi TV, Polimer News, News7 Tamil, News18 Tamil Nadu, ABP Nadu, through each channel's uploads playlist (1 quota unit) | `YT_API_KEY` | 30 min | Title must look mobility-related. Stored as `title (Channel)`. Shown as YouTube in the UI |
-| **YouTube comments** (`youtube`) | `poll_yt_comments` | Comments on tracked videos, saved with the video title as context | `YT_API_KEY` | 10 min | Mobility-related comments only |
-| **YouTube search** (`news`, id `yt:...`) | `find_yt_videos` | Keyword search for other Chennai videos (100 quota units a call) | `YT_API_KEY` | 3 h | Quota plan: about 3,900 of 10,000 units a day |
+| **YouTube news headlines** (`news`, id `yt:...`) | `find_yt_news_videos` | Latest mobility videos and live streams from Puthiya Thalaimurai TV, Polimer News, Thanthi TV, News7 Tamil and Sun News (`NEWS_CHANNELS`), through each channel's uploads playlist (1 quota unit) | `YT_API_KEY` | 30 min | Title must look mobility-related. Stored as `title (Channel)`. Shown as YouTube in the UI. All recent headlines, plus those of News18 Tamil Nadu and ABP Nadu (`VERIFY_CHANNELS`), are kept in `yt_videos` and used only as evidence |
+| **YouTube comments** (`youtube`) | `poll_yt_comments` | Comments and replies on tracked videos, saved with the video title as context | `YT_API_KEY` | 10 min | Mobility-related comments only. Community posts are not collected: the official API does not offer them |
+| **YouTube search** (`news`, id `yt:...`) | `find_yt_videos` | Keyword search for other Chennai videos (100 quota units a call) | `YT_API_KEY` | 3 h | **Off** unless `YT_SEARCH=1`, so only the channels above are used |
 | **News** (`news`) | `poll_rss` | Google News RSS searches (English and Tamil: traffic, roads and potholes, Metro and trains, waterlogging, DT Next by site), plus The Hindu (Chennai) and Dinamani (Chennai edition) feeds | none | 10 min | Direct feeds keep only mobility-looking headlines. Full article text is fetched for relevant headlines, respecting robots.txt |
 | **Mastodon** (`mastodon`) | `poll_mastodon` | mastodon.social hashtag timelines: chennai, chennairains, chennaitraffic, chennaimetro | none | 10 min | Stored; the pipeline filters |
 | **Bluesky** (`bluesky`) | `poll_bluesky` | Search for Chennai places | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | 10 min | Off without a login |
@@ -287,21 +287,23 @@ See sections 7, 8 and 9.
 `verify(con, inc)` runs after new evidence arrives, and again every 5 minutes for unverified incidents. A person's decision (reject or merge) is never overridden by automation.
 
 1. **Gather outside evidence** from plug-in sources (`SOURCES` list, each a subclass of `EvidenceSource`):
-   - `LocalCorpus`: posts from other platforms in the last 2 hours near the incident.
-   - `TomTomNearby`: live TomTom incidents within about 1.5 km.
-   - `NewsSearch`: a live Google News search for this place and issue.
-   - `WeatherRain`: the Open-Meteo rainfall at the place, only for a rain or water cause, only for an incident from the last 6 hours, and only when rain was recorded (a dry model never contradicts a person).
+   - `LocalCorpus`: posts from other platforms near the incident, published in its time window.
+   - `TomTomNearby`: live TomTom incidents within about 1.5 km, linked to the TomTom map. Only the same kind of problem counts for issue and place.
+   - `NewsSearch`: a Google News search for this place and issue, limited to its dates and to Chennai outlets (The Hindu, DT Next, The News Minute, Citizen Matters, ABP, Thanthi, News18, Puthiya Thalaimurai, Sun News, Polimer, News7), plus one general search. The outlet that reported the incident is left out.
+   - `YouTubeNews`: stored headlines of the 7 TV channels that name the place and the problem.
+   - `WeatherRain`: the Open-Meteo rainfall at the place, for the 6 hours before the first report, only for a rain or water cause, and only when rain was recorded (a dry model never contradicts a person).
+   Each item must fall in the incident's time window (`evidence_window`): 24 hours either side for closures and other long-lasting problems, 3 hours before to 12 after for accidents and waterlogging, 3 hours either side for the rest.
 2. **Remove copies:** evidence that is a copy of the incident's own posts does not count.
-3. **Split into claims** (`incident_claims`): issue, location, time, cause, service impact, with who asserted each.
+3. **Split into claims** (`incident_claims`): issue, location, time (every incident has one), cause, service impact, with who asserted each.
 4. **Check each claim** (`check_claims`): the AI model judges `supported`, `contradicted` or `unverified`, and must cite items and quote exact words. The quote is checked to really appear in a cited item (fuzzy match at least 85), or the claim falls back to `unverified`. **A post never supports its own claim.**
-5. **Deterministic floors (they hold even when the AI model is unavailable):** if TomTom shows a live incident within 1.5 km for a traffic-type issue, issue and location are `supported` (confidence 0.8). If two or more different authors assert the same claim, it is supported (0.5 to 0.75). If the cause claim mentions rain or water and the weather model recorded rain, the cause is `supported` (0.7).
+5. **Deterministic floors (they hold even when the AI model is unavailable):** if TomTom shows a live incident within 1.5 km for a traffic-type issue, issue and location are `supported` (confidence 0.8). If two or more different authors assert the same claim, it is supported (0.5 to 0.75). If the cause claim mentions rain or water and the weather model recorded rain, the cause is `supported` (0.7). The time is `supported` when another source that supports the issue is within 3 hours of the first report (12 for long-lasting problems).
 6. **Roll up** (`overall_status`):
    - issue contradicted at confidence 0.7 or more gives `rejected`;
    - any contradicted claim gives `conflicting`;
    - issue and location both supported gives `corroborated`, or `agency_confirmed` if an official source supports both;
    - otherwise `unverified`.
 7. Citizen or news support alone is capped at confidence 0.75.
-8. Results are stored in `claim_checks` (one row per claim, with quotes) and `evidence_log` (a history of how evidence grew).
+8. Results are stored in `claim_checks` (one row per claim, with the quote, link and time of each item) and `evidence_log` (a history of how evidence grew).
 
 Adding a new evidence source: subclass `EvidenceSource`, implement `search(con, inc)`, and add it to `SOURCES`.
 
@@ -380,7 +382,7 @@ A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 
 
 | Module | Endpoint | What it does |
 |---|---|---|
-| `weather.py` | `GET /api/incidents/{id}/rain` | Open-Meteo hourly precipitation for the last 6 completed hours; cached 15 min per ~1 km. Level: rain (6 h total 1 mm or more), light (0.1 mm or more), none. A **model estimate, not a rain gauge**; context only |
+| `weather.py` | `GET /api/incidents/{id}/rain` | Open-Meteo hourly precipitation for the 6 hours before the first report, with a link to the reading; cached 15 min per ~1 km. Level: rain (6 h total 1 mm or more), light (0.1 mm or more), none. A **model estimate, not a rain gauge**; context only |
 | `roads.py` | `GET /api/incidents/{id}/location` | Greater Chennai Corporation road layer: ward, zone, nearest road within 150 m (800 m search for locality centres). The road name is shown **only when coordinates are exact**, because most incidents sit at a locality's centre. Tambaram is outside the GCC map |
 | `assess.py` `tomtom_flow` | (inside `/assessment`) | TomTom Flow Segment: current speed, normal speed, road class (FRC0 motorway to FRC6 local), road closed flag; cached 5 min |
 
@@ -492,7 +494,7 @@ Interactive docs: http://localhost:8000/docs
 |---|---|---|---|---|
 | TomTom Traffic Incident Details | `collectors.poll_tomtom`, `pipeline.TomTomNearby` | `TOMTOM_KEY` | Live incidents | Free tier |
 | TomTom Flow Segment Data | `assess.tomtom_flow` | `TOMTOM_KEY` | Current vs normal speed, road class | Free tier (daily limit applies); cached 5 min |
-| YouTube Data API v3 | `collectors` (3 jobs) | `YT_API_KEY` | News videos, comments, search | 10,000 units a day; plan uses about 3,900 |
+| YouTube Data API v3 | `collectors` | `YT_API_KEY` | News videos, comments | 10,000 units a day |
 | Groq chat completions | `pipeline._groq` | `GROQ_API_KEY` | Main AI model | Free tier 200,000 tokens a day |
 | Google Gemini | `pipeline._gemini` | `GEMINI_API_KEY` | Backup AI model | Optional |
 | Open-Meteo | `weather.rain` | none | Rain | Modelled data |
@@ -782,7 +784,7 @@ _Rain check for waterlogging reports. Open-Meteo (no key): modelled hourly preci
 
 | Line | Function | What it does |
 |---|---|---|
-| 8 | `rain(lat, lon)` |  |
+| 8 | `rain(lat, lon, at=None)` |  |
 | 21 | `verdict(mm)` |  |
 
 ### `roads.py`  (53 lines)
@@ -825,6 +827,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_llm_order.py` | Model order and fallback |
 | `test_assess.py` | Severity engines, unknown handling, weights sum to 100 |
 | `test_commitments.py` | Deadline reading |
+| `test_crosscheck.py` | Time windows, the time claim, outlets, links and quotes in verification |
 | `test_weather.py`, `test_roads.py` | Rain levels, road distance maths |
 | `test_official.py` | CMRL and MTC page readers |
 | `test_telegram.py` | Telegram page reader |

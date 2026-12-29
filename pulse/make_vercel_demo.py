@@ -57,8 +57,9 @@ def shown_points(dst, now):
 def save_lookups(dst, points):
     """Run each live lookup once, now, and keep the answer. Failures are stored as null so the page says 'not available'."""
     jobs = []
+    first = {(round(r[0], 4), round(r[1], 4)): r[2] for r in dst.execute("SELECT lat, lon, first_seen FROM incidents ORDER BY last_seen")}
     for lat, lon in points:
-        jobs += [("rain", demo_ctx.rain_key(lat, lon), lambda la=lat, lo=lon: weather.rain(la, lo)),
+        jobs += [("rain", demo_ctx.rain_key(lat, lon), lambda la=lat, lo=lon, at=first.get((lat, lon)): weather.rain(la, lo, at)),
                  ("flow", demo_ctx.flow_key(lat, lon), lambda la=lat, lo=lon: assess.tomtom_flow(la, lo)),
                  ("road", demo_ctx.road_key(lat, lon, 150), lambda la=lat, lo=lon: roads.locate(la, lo)),
                  ("road", demo_ctx.road_key(lat, lon, 800), lambda la=lat, lo=lon: roads.locate(la, lo, 800))]

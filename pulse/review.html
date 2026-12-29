@@ -44,6 +44,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 </div>
 <script>
 const $ = id => document.getElementById(id);
+const when = t => t ? new Date(t).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const label = c => (c || '').replace(/_/g, ' ');
 let Q = [], META = {categories: [], places: []};
@@ -59,7 +60,7 @@ function card(i) {
       <span class="pill">${esc(label(i.verification))}${i.verify_confidence ? ' ' + Math.round(i.verify_confidence * 100) + '%' : ''}</span>
       <span class="pill">severity ${i.severity}</span><span class="mut">priority ${i.rank} · #${i.id}</span></div>
     ${i.why.map(w => `<div class="why">⚑ ${esc(w)}</div>`).join('')}
-    <div class="mut">${i.n_reports} report(s) → ${i.n_independent || 0} independent · impact ${esc(i.impact ? i.impact.level : 'low')}${i.status_note ? ' · ' + esc(i.status_note) : ''}</div>
+    <div class="mut">${i.n_reports} report(s) → ${i.n_independent || 0} independent · first reported ${when(i.first_seen)} · latest ${when(i.last_seen)} · impact ${esc(i.impact ? i.impact.level : 'low')}${i.status_note ? ' · ' + esc(i.status_note) : ''}</div>
     <div class="claims">Claims: ${claims || 'none checked yet'}</div>
     ${(i.reports || []).slice(0, 3).map(r => `<div class="rep"><b>${esc(r.source)}</b> · ${esc(r.relation || '')} — ${esc(r.text)}</div>`).join('')}
     <div class="actions">

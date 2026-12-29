@@ -239,7 +239,9 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           iconAnchor: [size / 2, size / 2],
         });
 
-        const marker = L.marker(inc.coordinates, { icon: customIcon });
+        // two incidents in one area share a spot: the more severe one goes on top
+        const zIndexOffset = isSelected ? 500 : { CRITICAL: 300, HIGH: 200, MEDIUM: 100 }[inc.severity as string] ?? 0;
+        const marker = L.marker(inc.coordinates, { icon: customIcon, zIndexOffset });
 
         marker.on('click', () => {
           onSelectIncident(inc);

@@ -2,22 +2,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CloudRain, ExternalLink, FileText, MapPin, Pin, Play, Star } from 'lucide-react';
 import { getJSON } from '../../api/LiveData';
+import { fmtTime } from '../../api/adapter';
 import { CaseFile } from './CaseFile';
 
 export interface PinCard {
   n: number; id: number; category: string; place: string; lat: number; lon: number; severity: number; band: string;
   verification: string; reports: number; summary: string | null; n_sources: number;
   sources: { kind: string; name: string; title: string; url: string | null }[];
-  rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none' } | null;
+  rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; url?: string } | null;
   road: { road: string; ward: string; zone: string; locality: string; exact: boolean; distance_m: number } | null;
   assessment: { level: number | null; label: string; score: number | null; confidence: number; provisional: boolean } | null;
   confidence: number | null;
   best?: boolean;                // the pin with the most real, different-kind evidence behind it
   strength: number;
   claims: { claim: string; claimed: string; status: 'supported' | 'contradicted' | 'unverified'; confidence: number; note: string;
-            supporting: { source: string; text: string; quote?: string; url?: string | null }[];
-            contradicting: { source: string; text: string; quote?: string; url?: string | null }[] }[];
-  outside: { source: string; text: string; url?: string | null; time?: string | null }[];
+            supporting: { source: string; name?: string | null; text: string; quote?: string; url?: string | null; time?: string | null }[];
+            contradicting: { source: string; name?: string | null; text: string; quote?: string; url?: string | null; time?: string | null }[] }[];
+  outside: { source: string; name?: string | null; text: string; url?: string | null; time?: string | null }[];
   all_reports: { kind: string; name: string; title: string; time: string; relation: string; url: string | null; demo: boolean }[];
   timeline: { first_seen: string; last_seen: string; status: string | null; status_note: string | null; cause: string | null; verified_at: string | null };
   flow: { current: number; free: number; frc?: string; closed: boolean } | null;
@@ -84,6 +85,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                       {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#FFC20E] text-[10px] font-bold normal-case"><Star className="w-3 h-3" />Best evidence</span>}
                     </span>
                     <span className="block text-[#5A6472] truncate">{VERIF[p.verification] ?? p.verification} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>
+                    <span className="block text-[#5A6472] truncate">First reported {fmtTime(p.timeline.first_seen)}</span>
                   </span>
                   <span className="shrink-0 font-bold" style={{ color: col }}>{p.band} {p.severity}</span>
                 </button>

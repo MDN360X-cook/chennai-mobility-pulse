@@ -65,8 +65,8 @@ export interface BackendIncident {
     status: ClaimCheck['status'];
     confidence: number;
     note: string;
-    supporting?: { source: string; text?: string; quote?: string }[];
-    contradicting?: { source: string; text?: string; quote?: string }[];
+    supporting?: { source: string; name?: string | null; text?: string; quote?: string; url?: string | null; time?: string | null }[];
+    contradicting?: { source: string; name?: string | null; text?: string; quote?: string; url?: string | null; time?: string | null }[];
   }[];
   evidence_log?: { at: string; n_reports: number; n_independent: number; verification: string; confidence: number | null }[];
   freshness?: { label: string; score: number; age_min: number };
@@ -109,6 +109,7 @@ const ISSUE_NAME: Record<string, string> = {
 const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: EvidenceRecord['sourceType'] }> = {
   reddit: { label: 'Reddit post', platform: 'Reddit', type: 'Social Discussion' },
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
+  weather: { label: 'Rainfall (Open-Meteo)', platform: 'Open-Meteo', type: 'Traffic Feed' },
   news: { label: 'News', platform: 'Google News', type: 'News Wire' },
   tomtom: { label: 'TomTom live traffic feed', platform: 'TomTom', type: 'Traffic Feed' },
   railway: { label: 'Indian Railways data (via RailRadar)', platform: 'Indian Railways', type: 'Traffic Feed' },
@@ -289,8 +290,8 @@ export function toIncident(inc: BackendIncident): Incident {
     status: c.status,
     confidence: c.confidence,
     note: noIndependent(c.note),
-    supporting: (c.supporting ?? []).map((s) => ({ source: s.source, text: s.text ?? '', quote: s.quote })),
-    contradicting: (c.contradicting ?? []).map((s) => ({ source: s.source, text: s.text ?? '', quote: s.quote })),
+    supporting: (c.supporting ?? []).map((s) => ({ ...s, text: s.text ?? '' })),
+    contradicting: (c.contradicting ?? []).map((s) => ({ ...s, text: s.text ?? '' })),
   }));
 
   return {

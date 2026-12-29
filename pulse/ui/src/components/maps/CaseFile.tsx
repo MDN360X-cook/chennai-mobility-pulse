@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, CloudRain, ExternalLink, Gauge, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
-import { ago, noIndependent } from '../../api/adapter';
+import { ago, fmtTime, noIndependent } from '../../api/adapter';
 import type { PinCard } from './ReviewPins';
 
 const CLAIM_NAME: Record<string, string> = { issue: 'Problem', location: 'Place', time: 'Time', cause: 'Cause', service_impact: 'Impact' };
@@ -69,7 +69,12 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
                 <span className="font-semibold">{CLAIM_NAME[c.claim] ?? c.claim}</span>
                 <span>
                   <span className="text-[#14181F]">{noIndependent(c.note) || (c.status === 'supported' ? 'Confirmed' : 'Not confirmed')}</span>
-                  {sourcesOf(c) && <span className="block text-xs text-[#5A6472]">Confirmed by: {sourcesOf(c)}</span>}
+                  {sourcesOf(c) && <span className="block text-xs text-[#5A6472]">{c.status === 'contradicted' ? 'Contradicted' : 'Confirmed'} by: {sourcesOf(c)}</span>}
+                  {[...c.supporting, ...c.contradicting].filter((x) => x.url?.startsWith('http')).slice(0, 4).map((x, i) => (
+                    <a key={i} href={x.url ?? ''} target="_blank" rel="noreferrer" className="mr-3 inline-flex items-center gap-0.5 text-xs underline">
+                      {x.name || SOURCE_NAME[x.source] || x.source}{x.time && `, ${fmtTime(x.time)}`} <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
                 </span>
               </li>
             ))}
@@ -85,7 +90,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
                 <li key={i} className="flex gap-2">
                   {r.kind === 'YouTube' ? <Play className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#D12B1F]" /> : <span className="w-1.5 h-1.5 mt-1.5 shrink-0 rounded-full bg-[#5A6472]" />}
                   <span className="min-w-0">
-                    <strong>{r.kind}</strong> · {r.name} <span className="text-xs text-[#8693A3]">{ago(r.time)}</span>
+                    <strong>{r.kind}</strong> · {r.name} <span className="text-xs text-[#8693A3]">{fmtTime(r.time)} ({ago(r.time)})</span>
                     <span className="block text-xs text-[#5A6472] line-clamp-2">{r.title}</span>
                     {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-xs underline">Open <ExternalLink className="w-3 h-3" /></a>}
                   </span>
@@ -101,9 +106,9 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
                 <li key={i} className="flex gap-2">
                   <span className="w-1.5 h-1.5 mt-1.5 shrink-0 rounded-full bg-[#0F8F47]" />
                   <span className="min-w-0">
-                    <strong>{SOURCE_NAME[e.source] ?? e.source}</strong>
+                    <strong>{e.name || SOURCE_NAME[e.source] || e.source}</strong> <span className="text-xs text-[#8693A3]">{fmtTime(e.time)}</span>
                     <span className="block text-xs text-[#5A6472] line-clamp-2">{e.text}</span>
-                    {e.url?.startsWith('http') && e.source !== 'tomtom' && <a href={e.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-xs underline">Open <ExternalLink className="w-3 h-3" /></a>}
+                    {e.url?.startsWith('http') && <a href={e.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-xs underline">Open <ExternalLink className="w-3 h-3" /></a>}
                   </span>
                 </li>
               ))}
@@ -112,13 +117,14 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         </section>
 
         <section className="px-5 pt-4">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Right now at this spot</h3>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Conditions at this spot</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><CloudRain className="w-3.5 h-3.5" />Rain</span>
               {pin.rain ? (<>
                 <div className="mt-1.5 h-1.5 bg-[#DDE2E8] rounded-full overflow-hidden"><div className="h-full bg-[#2B7DE9]" style={{ width: `${Math.min(100, (pin.rain.mm_6h / 30) * 100)}%` }} /></div>
-                <span className="text-[#5A6472]">{pin.rain.mm_6h} mm in 6 h</span>
+                <span className="text-[#5A6472]">{pin.rain.mm_6h} mm in the 6 h before the report</span>
+                {pin.rain.url && <a href={pin.rain.url} target="_blank" rel="noreferrer" className="block underline">Open reading</a>}
               </>) : <span className="block mt-1 text-[#5A6472]">Not available</span>}
             </div>
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
@@ -151,7 +157,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         </section>
 
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#DDE2E8] bg-[#F9FAFB] text-xs text-[#5A6472]">
-          <span>Rain and speed are read live. Rain is a weather-model estimate, not a rain gauge.</span>
+          <span>Speed is read live. Rain is for the hours before the first report, a weather-model estimate, not a rain gauge.</span>
           <button onClick={onOpenIncident} className="shrink-0 px-3 py-1.5 bg-[#FFC20E] hover:bg-[#E5AC00] text-[#14181F] font-semibold rounded-sm">Open the incident</button>
         </div>
       </div>

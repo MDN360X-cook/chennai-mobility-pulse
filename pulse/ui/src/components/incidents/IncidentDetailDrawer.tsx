@@ -23,7 +23,7 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
-import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, sourceName } from '../../api/adapter';
+import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, fmtTime, sourceName } from '../../api/adapter';
 
 
 /** Keeps an incident on the map permanently, with an always-visible label, for the jury and reviewers. */
@@ -45,15 +45,27 @@ export const PinButton: React.FC<{ incident: Incident; className?: string }> = (
   );
 };
 
-interface Rain { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; source: string }
+/** When a piece of evidence was published, and a link to the original. */
+export const SourceLink: React.FC<{ time?: string | null; url?: string | null }> = ({ time, url }) => (
+  <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#5A6472]">
+    <span>{fmtTime(time)}</span>
+    {url?.startsWith('http') && (
+      <a href={url} target="_blank" rel="noreferrer" className="text-[#14181F] hover:underline font-semibold flex items-center gap-1 shrink-0">
+        Open source <ExternalLink className="w-3 h-3" />
+      </a>
+    )}
+  </span>
+);
+
+interface Rain { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; source: string; from?: string; to?: string; url?: string }
 const RAIN_TEXT = {
   rain: 'Rain was recorded nearby, which fits a waterlogging report.',
   light: 'Only light rain nearby. Waterlogging may have another cause, such as a blocked drain.',
-  none: 'No rain recorded nearby in the last 6 hours. Treat this report with care.',
+  none: 'No rain recorded nearby in the 6 hours before it. Treat this report with care.',
 };
 
-/** Weather context for waterlogging. Modelled rainfall, not a rain gauge, and it does not change the verification status. */
-export const RainCheck: React.FC<{ id: string }> = ({ id }) => {
+/** Rainfall in the hours before the first report. Modelled, not a rain gauge. It can support a rain cause, never the problem itself. */
+export const RainCheck: React.FC<{ id: string; category: string }> = ({ id, category }) => {
   const [rain, setRain] = useState<Rain | null | 'failed'>(null);
   useEffect(() => {
     setRain(null);
@@ -65,8 +77,10 @@ export const RainCheck: React.FC<{ id: string }> = ({ id }) => {
       <span className="font-bold text-[#14181F]">Rain check</span>
       {!rain ? <p className="text-[#5A6472]">Checking rainfall…</p> : (
         <>
-          <p className="text-[#14181F]">{rain.mm_3h} mm in the last 3 hours, {rain.mm_6h} mm in the last 6. {RAIN_TEXT[rain.level]}</p>
-          <p className="text-xs text-[#5A6472]">Source: {rain.source}. A model estimate for this area, not a rain gauge. It does not change the status.</p>
+          <p className="text-[#14181F]">{rain.mm_6h} mm in the 6 hours before the first report, {rain.mm_3h} mm in the last 3 of them. {category === 'waterlogging' && RAIN_TEXT[rain.level]}</p>
+          {rain.from && <p className="text-xs text-[#5A6472]">Hours checked: {fmtTime(rain.from)} to {fmtTime(rain.to)}</p>}
+          <p className="text-xs text-[#5A6472]">Source: {rain.source}. A model estimate for this area, not a rain gauge. It can support a rain cause, not the problem itself.</p>
+          <SourceLink url={rain.url} />
         </>
       )}
     </div>
@@ -285,7 +299,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           <span>·</span>
           <span className="flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" />
-            First detected {incident.firstDetected} ({ago(incident.firstDetectedAt)})
+            First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
           </span>
         </div>
       </div>
@@ -332,7 +346,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
 
             <SeverityAssessment id={incident.id} />
             <WardInfo id={incident.id} place={incident.locality} />
-            {incident.categoryRaw === 'waterlogging' && <RainCheck id={incident.id} />}
+            <RainCheck id={incident.id} category={incident.categoryRaw} />
 
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
@@ -384,7 +398,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
         {activeTab === 'verification' && (
           <div className="space-y-4 text-sm">
             <p className="text-xs md:text-sm text-[#5A6472]">
-              The incident is split into claims. Each one is checked against the other sources. A post never supports its own claim.
+              The incident is split into claims. Each one is checked against other sources from around the same time. A post never supports its own claim.
               {incident.completeness != null && <> Evidence completeness: <strong className="text-[#14181F]">{Math.round(incident.completeness * 100)}%</strong>.</>}
             </p>
             {incident.claims.length === 0 && <p className="p-5 text-center bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-[#5A6472]">Claim checks have not run yet for this incident.</p>}
@@ -403,12 +417,14 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                   <p className="text-sm text-[#14181F]">{c.note}</p>
                   {c.supporting.map((q, i) => (
                     <p key={`s${i}`} className="text-xs bg-[#0F8F47]/5 border border-[#0F8F47]/20 rounded-sm p-2 text-[#14181F]">
-                      <strong className="text-[#0F8F47]">Supported by {sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
+                      <strong className="text-[#0F8F47]">Supported by {q.name || sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
+                      <SourceLink time={q.time} url={q.url} />
                     </p>
                   ))}
                   {c.contradicting.map((q, i) => (
                     <p key={`c${i}`} className="text-xs bg-[#D12B1F]/5 border border-[#D12B1F]/20 rounded-sm p-2 text-[#14181F]">
-                      <strong className="text-[#D12B1F]">Contradicted by {sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
+                      <strong className="text-[#D12B1F]">Contradicted by {q.name || sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
+                      <SourceLink time={q.time} url={q.url} />
                     </p>
                   ))}
                 </div>

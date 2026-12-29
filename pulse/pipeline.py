@@ -144,6 +144,21 @@ def parse_time(s):
             continue
     return datetime.now(timezone.utc)
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def ist(t):
+    """'29 Dec, 07:23 am', Chennai time, for text a person reads."""
+    t = (parse_time(t) if isinstance(t, str) else t).astimezone(IST)
+    return t.strftime("%d %b, %I:%M ") + t.strftime("%p").lower()
+
+def apart(a, b):
+    """'2 h 20 min after' / 'before': how far item time a is from report time b."""
+    m = round((a - b).total_seconds() / 60)
+    if abs(m) < 5:
+        return "at the same time as"
+    h, mm = divmod(abs(m), 60)
+    return " ".join(x for x in (f"{h} h" if h else "", f"{mm} min" if mm else "") if x) + (" after" if m > 0 else " before")
+
 def haversine_m(lat1, lon1, lat2, lon2):
     p = math.pi / 180
     a = (math.sin((lat2 - lat1) * p / 2) ** 2 +
@@ -480,6 +495,34 @@ def log_evidence(con, inc_id):
                     (inc_id, now_iso(), i["n_reports"], i["n_independent"], i["verification"], i["verify_confidence"]))
 
 # ---------------------------------------------------------------- verification plug-ins
+def evidence_window(inc):
+    """The times an outside item must carry to say anything about this incident: a closure is written about for a day before and
+    after, a jam only for a few hours."""
+    cat = inc["category"]
+    before, after = (24, 24) if cat in LONG_LASTING else (3, 12) if cat in ("accident", "waterlogging") else (3, 3)
+    return parse_time(inc["first_seen"]) - timedelta(hours=before), parse_time(inc["last_seen"]) + timedelta(hours=after)
+
+def in_window(inc, item):
+    if item["source"] == "weather":
+        return True                                     # already read for the hours before the report
+    if not item.get("time"):
+        return False                                    # an item without a time cannot be cross-checked
+    t, (lo, hi) = parse_time(item["time"]), evidence_window(inc)
+    if item["source"] == "tomtom":
+        hi = parse_time(inc["last_seen"]) + timedelta(hours=1)      # a jam that began after the last report did not cause it
+    return lo <= t <= hi
+
+def tomtom_cat(text):
+    """Category of a TomTom record from its "[jam] ..." tag, or None."""
+    tag = re.match(r"\[(.*?)\]", text or "")
+    return TOMTOM_CAT.get(tag.group(1)) if tag else None
+
+def author_ref(name):
+    return hashlib.sha256(str(name).encode()).hexdigest()[:16]      # the same reference collectors.save() stores
+
+def own_authors(con, inc):
+    return {r["author_hash"] for r in con.execute("SELECT author_hash FROM incident_reports WHERE incident_id=?", (inc["id"],))}
+
 class EvidenceSource:
     """Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...)."""
     name = "base"
@@ -487,10 +530,10 @@ class EvidenceSource:
         return []
 
 class LocalCorpus(EvidenceSource):
-    """Everything the collectors already gathered from OTHER platforms in the last 2 hours."""
+    """Everything the collectors already gathered from OTHER platforms, published around the time of the incident."""
     name = "collected_posts"
     def search(self, con, inc):
-        since = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        lo, hi = evidence_window(inc)
         place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
         # the platform that first reported it can't confirm itself; every OTHER platform can
         first = con.execute("SELECT source FROM incident_reports WHERE incident_id=? ORDER BY posted_at LIMIT 1",
@@ -498,15 +541,16 @@ class LocalCorpus(EvidenceSource):
         own = {first["source"]} if first else set()
         hits = []
         for r in con.execute("SELECT source, text, url, posted_at, lat, lon FROM raw_posts "
-                             "WHERE fetched_at > ? ORDER BY fetched_at DESC LIMIT 2000", (since,)):
-            if r["source"] in own:
-                continue
+                             "WHERE posted_at BETWEEN ? AND ? ORDER BY posted_at DESC LIMIT 5000", (lo.isoformat(), hi.isoformat())):
+            if r["source"] in own or r["source"] == "tomtom" and tomtom_cat(r["text"]) != inc["category"]:
+                continue                                # a jam nearby says nothing about, for example, a flooded road
             near = (r["lat"] is not None and
                     haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
             named = place and any(rx.search((r["text"] or "").lower()) for _, rx in place["rx"])
             if near or named:
-                hits.append({"source": r["source"], "text": (r["text"] or "")[:300],
-                             "url": r["url"], "time": r["posted_at"]})
+                hits.append({"source": r["source"], "text": (r["text"] or "")[:300], "url": r["url"], "time": r["posted_at"]})
+                if r["lat"] is not None:
+                    hits[-1]["distance_m"] = int(haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]))
             if len(hits) >= 8:
                 break
         return hits
@@ -527,69 +571,113 @@ class TomTomNearby(EvidenceSource):
             r.raise_for_status()
         except Exception as e:
             log.debug("tomtom verify failed: %s", e); return []
+        import collectors
         hits = []
         for i in r.json().get("incidents", []):
             p, g = i["properties"], i["geometry"]
             c = g["coordinates"][0] if g["type"] == "LineString" else g["coordinates"]
             hits.append({"source": "tomtom",
-                         "text": "; ".join(e["description"] for e in p.get("events", [])) +
+                         "text": f"[{collectors.TT_CATEGORY.get(p.get('iconCategory'), 'incident')}] " + "; ".join(e["description"] for e in p.get("events", [])) +
                                  f" ({p.get('from', '')} to {p.get('to', '')}, magnitude {p.get('magnitudeOfDelay')})",
-                         "url": "https://www.tomtom.com/traffic-index/", "time": p.get("startTime"),
+                         "url": f"https://plan.tomtom.com/en?p={c[1]},{c[0]},16z", "time": p.get("startTime"),
                          "distance_m": int(haversine_m(c[1], c[0], inc["lat"], inc["lon"]))})
+        hits.sort(key=lambda h: (tomtom_cat(h["text"]) != inc["category"], h["distance_m"]))      # the same kind of problem first
         return hits[:5]
 
 class NewsSearch(EvidenceSource):
-    """Live Google News search for this place + issue (free RSS, no key)."""
+    """Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the
+    outlets that cover Chennai transport, in English and in Tamil. An outlet never confirms its own report."""
+    EN = ("thehindu.com", "dtnext.in", "thenewsminute.com", "citizenmatters.in", "abplive.com")
+    TA = ("dailythanthi.com", "thanthitv.com", "news18.com", "abplive.com", "puthiyathalaimurai.com", "sunnewstamil.com",
+          "polimernews.com", "news7tamil.live")
     name = "news_search"
-    WORDS = {"accident": "accident", "waterlogging": "waterlogging OR flooding", "congestion": "traffic",
+    WORDS = {"accident": "accident OR crash OR derail", "train_disruption": "train", "waterlogging": "waterlogging OR flooding", "congestion": "traffic",
              "road_blocked": "road closed OR traffic", "metro_disruption": "metro", "bus_delay": "bus",
              "bus_breakdown": "bus", "overcrowding": "crowd", "road_damage": "road damage OR pothole",
              "pedestrian": "footpath"}
     def search(self, con, inc):
+        import feedparser
+        lo, hi = evidence_window(inc)
+        dates = f"after:{lo - timedelta(days=1):%Y-%m-%d} before:{hi + timedelta(days=1):%Y-%m-%d}"
+        words = f'"{inc["place"]}" Chennai ({self.WORDS.get(inc["category"], "traffic")})'
+        sites = lambda ds: "(" + " OR ".join("site:" + d for d in ds) + ")"
+        place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
+        tamil = next((a for a in (place or {}).get("aliases", []) if TAMIL_RE.search(a)), None)
+        queries = [(f"{words} {sites(self.EN)}", "en"), (words, "en")] + ([(f"{tamil} {sites(self.TA)}", "ta")] if tamil else [])
+        own, seen, hits = own_authors(con, inc), set(), []
+        for q, hl in queries:
+            n = 0
+            try:
+                feed = feedparser.parse(requests.get(f"https://news.google.com/rss/search?q={quote_plus(q + ' ' + dates)}&hl={hl}"
+                                                     f"{'-IN' if hl == 'en' else ''}&gl=IN&ceid=IN:{hl}", headers=UA, timeout=20).content)
+            except Exception as e:
+                log.debug("news verify failed: %s", e); continue
+            for e in feed.entries:
+                outlet = (e.get("source") or {}).get("title") or "News"
+                t = e.get("published_parsed")
+                item = {"source": "news", "name": outlet, "text": e.title, "url": e.link,
+                        "time": datetime(*t[:6], tzinfo=timezone.utc).isoformat() if t else None}
+                if author_ref(outlet) in own or e.title in seen or not in_window(inc, item) or not MOBILITY_RE.search(e.title):
+                    continue
+                seen.add(e.title); hits.append(item); n += 1
+                if n == 5:
+                    break
+        return hits
+
+class YouTubeNews(EvidenceSource):
+    """Headlines of the Tamil news channels, stored by the daily fetch (no request here). A channel never confirms its own report."""
+    name = "youtube_news"
+    def search(self, con, inc):
+        place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
+        if not place:
+            return []
+        lo, hi = evidence_window(inc)
+        z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+        own, hits = own_authors(con, inc), []
         try:
-            import feedparser
-            q = f'"{inc["place"]}" Chennai ({self.WORDS.get(inc["category"], "traffic")}) when:1d'
-            feed = feedparser.parse(requests.get(
-                f"https://news.google.com/rss/search?q={quote_plus(q)}&hl=en-IN&gl=IN&ceid=IN:en",
-                headers=UA, timeout=20).content)
-        except Exception as e:
-            log.debug("news verify failed: %s", e); return []
-        return [{"source": "news", "text": e.title, "url": e.link, "time": e.get("published")}
-                for e in feed.entries[:5]]
+            rows = con.execute("SELECT * FROM yt_videos WHERE published_at BETWEEN ? AND ? ORDER BY published_at", (z(lo), z(hi))).fetchall()
+        except sqlite3.OperationalError:                # nothing fetched yet
+            return []
+        for r in rows:
+            text = f"{r['title']}. {r['intro'] or ''}"
+            if author_ref(r["channel"]) not in own and MOBILITY_RE.search(text) and any(rx.search(text.lower()) for _, rx in place["rx"]):
+                hits.append({"source": "youtube", "name": f"{r['channel']} (YouTube)", "text": text[:300],
+                             "url": f"https://www.youtube.com/watch?v={r['video_id']}", "time": r["published_at"]})
+        return hits[:5]
 
 class WeatherRain(EvidenceSource):
     """Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause:
     when no rain is recorded it says nothing, because a coarse model must not overrule a person (a burst pipe floods dry roads too).
-    Only for recent incidents, since the reading covers the last 6 hours from now."""
+    The reading covers the 6 hours before the first report."""
     name = "weather"
     def search(self, con, inc):
         text = f"{inc.get('cause') or ''} {inc.get('summary') or ''}".lower()
         if inc["category"] != "waterlogging" and not re.search(r"rain|water|flood|mazhai|thanni|vellam|மழை|வெள்ளம்|தண்ணீர்", text):
             return []
-        if datetime.now(timezone.utc) - parse_time(inc["last_seen"]) > timedelta(hours=6):
-            return []
         try:
             import weather
-            r = weather.rain(inc["lat"], inc["lon"])
+            r = weather.rain(inc["lat"], inc["lon"], inc["first_seen"])
         except Exception as e:
             log.debug("weather verify failed: %s", e); return []
         if r["level"] == "none":
             return []
-        return [{"source": "weather", "text": f"Weather model (Open-Meteo): {r['mm_6h']} mm of rain in the last 6 hours at this location "
-                                              f"({r['mm_3h']} mm in the last 3).",
-                 "url": "https://open-meteo.com/", "time": now_iso()}]
+        return [{"source": "weather", "text": f"Weather model (Open-Meteo): {r['mm_6h']} mm of rain at this location in the 6 hours before the report "
+                                              f"({r['mm_3h']} mm in the last 3), up to {ist(r.get('to') or inc['first_seen'])}.",
+                 "name": "Open-Meteo", "url": r.get("url") or "https://open-meteo.com/", "time": r.get("to") or inc["first_seen"]}]
 
-SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch(), WeatherRain()]   # <- add future sources here
+SOURCES = [LocalCorpus(), TomTomNearby(), NewsSearch(), YouTubeNews(), WeatherRain()]   # <- add future sources here
 
 # ---------------------------------------------------------------- claim-level verification
 # A report is split into claims; each claim is checked on its own. The incident status is a deterministic
 # roll-up of the claim results, so "many posts" or one official delay notice never blanket-confirms everything.
+SOURCE_LABEL = {"tomtom": "TomTom", "news": "News", "youtube": "YouTube", "official": "An official notice", "railway": "RailRadar",
+                "citizen": "A typed report", "reddit": "Reddit", "mastodon": "Mastodon"}
 CLAIMS = ("issue", "location", "time", "cause", "service_impact")
 CLAIM_NAMES = {"issue": "Issue", "location": "Place", "time": "Time", "cause": "Cause", "service_impact": "Impact"}
 TOMTOM_ISSUES = {"accident", "congestion", "road_blocked", "waterlogging"}
 
 CLAIM_PROMPT = """You verify the individual claims of a reported mobility incident in Chennai.
-Incident: %s at %s, first reported %s UTC.
+Incident: %s at %s, reported from %s to %s (Chennai time, as are all times below).
 Claims asserted by the reports (and by whom):
 %s
 Reports already attached to this incident (R):
@@ -601,18 +689,24 @@ For EACH claim above decide, using only R and E items written by someone other t
 - "contradicted": an independent item says otherwise (cleared, a different place, time or cause)
 - "unverified": no independent item addresses that claim
 Rules: a post never supports its own claim. An item about the same place or a general topic does not support the issue.
-A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
+An item about a different occasion (an earlier
+or later day, a plan that was not carried out) does not support a claim: compare the times. A traffic jam nearby does not confirm an accident,
+a flooded road or a closure. A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
 Return JSON: {"claims": {"<claim name>": {"status": "...", "confidence": 0.0-1.0, "supporting": ["R1", "E2"], "contradicting": [], "quote": "the exact words copied from the cited item that prove it (same language, no translation)", "note": "one short sentence"}}}
 Include only the claims listed."""
 
 def incident_claims(con, inc):
     """What the incident's reports assert, claim by claim, and who asserted it (copies add nothing)."""
     out = {c: [] for c in CLAIMS}
-    for row in con.execute("SELECT source, author_hash, text, analysis FROM incident_reports "
-                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy'", (inc["id"],)):
+    first = None
+    for row in con.execute("SELECT source, author_hash, text, analysis, posted_at FROM incident_reports "
+                           "WHERE incident_id=? AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
+        if row["source"] == "tomtom" and tomtom_cat(row["text"]) != inc["category"]:
+            continue                                    # a jam that joined an accident does not assert the accident
         a = json.loads(row["analysis"] or "{}")
         cl = a.get("claims") or {}
         who = {"source": row["source"], "author": (row["author_hash"] or "")[:6]}
+        first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
         out["location"].append({**who, "text": cl.get("location") or inc["place"]})
         when = cl.get("time") or (f"started {a['minutes_ago']} min before posting"
@@ -621,10 +715,20 @@ def incident_claims(con, inc):
                           ("service_impact", cl.get("service_impact"))):
             if val:
                 out[name].append({**who, "text": str(val)})
+    if not out["time"] and first:                       # every incident has a time to check: that of its first report
+        out["time"].append(first)
     return {c: v for c, v in out.items() if v}
 
 def _claim(status="unverified", conf=0.3, note="No independent item addresses this claim.", sup=None, con_=None):
     return {"status": status, "confidence": conf, "note": note, "supporting": sup or [], "contradicting": con_ or []}
+
+def outlet(x):
+    """Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article."""
+    if x["source"] != "news":
+        return None
+    video = "youtube.com/" in (x.get("url") or "")
+    m = re.search(r"\(([^()]{2,40})\)[\s.]*$" if video else r" - ([^-|]{2,40}?)[\s.]*$", x["text"] or "")
+    return (m[1] + " (YouTube)" if video else m[1].strip()) if m else "YouTube news" if video else None
 
 def check_claims(con, inc, claims, reports, evidence):
     """-> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}}"""
@@ -633,17 +737,21 @@ def check_claims(con, inc, claims, reports, evidence):
     e_lab = {f"E{i + 1}": x for i, x in enumerate(evidence)}
     who = lambda x: (x["source"], (x["author_hash"] or "")[:6])
     asserters = {c: {(a["source"], a["author"]) for a in v} for c, v in claims.items()}
+    at = lambda x: ", " + ist(x["time"]) if x.get("time") else ""
+    # a sensor record of another kind of problem, or rainfall, can never stand behind the issue or its place, whatever the AI says
+    fits = lambda c, x: c not in ("issue", "location") or not (
+        x["source"] == "weather" or x["source"] == "tomtom" and tomtom_cat(x["text"]) != inc["category"])
 
     if evidence or len(reports) > 1:               # nothing to compare against otherwise
         claims_block = "\n".join(
             f'- {c}: "{v[0]["text"]}" (asserted by ' + ", ".join(sorted({f"{a['source']}/{a['author']}" for a in v})) + ")"
-            for c, v in claims.items())
-        reports_block = "\n".join(f"R{i + 1} ({x['source']}/{(x['author_hash'] or '')[:6]}) {x['text'][:250]}"
+            for c, v in claims.items() if not v[0].get("stamp"))
+        reports_block = "\n".join(f"R{i + 1} ({x['source']}/{(x['author_hash'] or '')[:6]}{at(x)}) {x['text'][:250]}"
                                   for i, x in enumerate(reports)) or "(none)"
         evidence_block = "\n".join(
-            f"E{i + 1} ({x['source']}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
+            f"E{i + 1} ({x.get('name') or x['source']}{at(x)}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
             for i, x in enumerate(evidence)) or "(none)"
-        out = llm_json(con, CLAIM_PROMPT % (inc["category"], inc["place"], inc["first_seen"],
+        out = llm_json(con, CLAIM_PROMPT % (inc["category"], inc["place"], ist(inc["first_seen"]), ist(inc["last_seen"]),
                                             claims_block, reports_block, evidence_block))
         for c, v in ((out or {}).get("claims") or {}).items():
             if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
@@ -652,6 +760,7 @@ def check_claims(con, inc, claims, reports, evidence):
             sup, opp = ok(v.get("supporting")), ok(v.get("contradicting"))
             if len(asserters[c]) == 1:             # a post never supports its own claim
                 sup = [l for l in sup if not (l in r_lab and who(r_lab[l]) in asserters[c])]
+            sup = [l for l in sup if fits(c, e_lab.get(l) or r_lab.get(l))]
             status = v["status"]
             if status == "supported" and not sup:
                 status = "unverified"
@@ -671,21 +780,38 @@ def check_claims(con, inc, claims, reports, evidence):
             res[c]["quote"] = quote if status != "unverified" else ""
 
     # deterministic floors for the two claims every report makes
-    near = [(l, x) for l, x in e_lab.items() if x["source"] == "tomtom" and x.get("distance_m", 9e9) <= 1500]
+    near = [(l, x) for l, x in e_lab.items() if x["source"] == "tomtom" and x.get("distance_m", 9e9) <= 1500 and fits("issue", x)]
     for c in ("issue", "location"):
         if c not in res or res[c]["status"] == "contradicted":
             continue
         n = len(asserters[c])
         if near and inc["category"] in TOMTOM_ISSUES:
-            res[c] = _claim("supported", 0.8, f"TomTom live incident {near[0][1]['distance_m']} m away", [l for l, _ in near])
+            res[c] = _claim("supported", 0.8, f"TomTom recorded the same kind of problem {near[0][1]['distance_m']} m away{at(near[0][1])}", [l for l, _ in near])
         elif n >= 2 and res[c]["status"] != "supported":
             res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree", list(r_lab))
+
+    # the time: the closest item by someone else that supports the issue, compared with the moment of the first report
+    if "time" in res and res["time"]["status"] == "unverified" and "issue" in res:
+        t0 = parse_time(inc["first_seen"])
+        starter = who(min(reports, key=lambda r: r.get("time") or "")) if reports else None
+        other = [(l, e_lab.get(l) or r_lab.get(l)) for l in res["issue"]["supporting"]]
+        other = [(abs((parse_time(x["time"]) - t0).total_seconds()), l, x) for l, x in other
+                 if x.get("time") and not (l in r_lab and who(x) == starter)]
+        if other:
+            gap, l, x = min(other, key=lambda o: o[0])
+            say = f"{x.get('name') or SOURCE_LABEL.get(x['source'], x['source'])} has it at {ist(x['time'])}, {apart(parse_time(x['time']), t0)} the first report"
+            if gap <= 3600 * (12 if inc["category"] in LONG_LASTING else 3):
+                res["time"] = _claim("supported", 0.7, say, [l])
+            else:
+                res["time"]["note"] = say + ": too far apart to confirm the time"
+        else:
+            res["time"]["note"] = "No other source gives a time for this problem."
 
     # a rain or water cause is supported when the weather model recorded rain here (a fixed rule, so it holds when the AI judge is unavailable)
     wx = [(l, x) for l, x in e_lab.items() if x["source"] == "weather"]
     if wx and "cause" in res and res["cause"]["status"] != "contradicted" and any(
             re.search(r"rain|water|flood|mazhai|thanni|vellam|மழை|வெள்ளம்|தண்ணீர்", a["text"], re.I) for a in claims.get("cause", [])):
-        res["cause"] = _claim("supported", 0.7, "Weather model recorded rain at this location", [l for l, _ in wx])
+        res["cause"] = _claim("supported", 0.7, f"Weather model recorded rain here in the hours before the report ({wx[0][1]['text'].split(': ')[-1][:60].split(' at this')[0]})", [l for l, _ in wx])
 
     for c in res:                                   # which kinds of source stand behind each claim
         labels = res[c]["supporting"] + res[c]["contradicting"]
@@ -717,9 +843,9 @@ def verify(con, inc):
             evidence += src.search(con, inc)
         except Exception as e:
             log.warning("source %s failed: %s", src.name, e)
-    reports = con.execute("SELECT source, author_hash, text FROM incident_reports WHERE incident_id=? "
-                          "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20",
-                          (inc["id"],)).fetchall()
+    evidence = [e for e in evidence if "time" not in e or in_window(inc, e)]      # only what was published, or happening, at that time
+    reports = [dict(r) for r in con.execute("SELECT source, author_hash, text, url, posted_at AS time FROM incident_reports WHERE incident_id=? "
+                                            "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
     # a copy of the incident's own posts is not outside evidence
     evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
     claims = incident_claims(con, inc)
@@ -732,8 +858,11 @@ def verify(con, inc):
     r_lab = {f"R{i + 1}": x for i, x in enumerate(reports)}
     def snip(l, quote=""):
         x = e_lab.get(l) or r_lab.get(l)
-        return {"source": x["source"], "text": (x["text"] or "")[:140], "quote": quote,
-                "url": x.get("url") if isinstance(x, dict) else None}
+        text = x["text"] or ""
+        if quote and fuzz.partial_ratio(_norm(quote), _norm(text)) < 85:
+            quote = ""                              # one quote is given per claim: show it only beside the item it was copied from
+        return {"source": x["source"], "name": x.get("name") or outlet(x), "text": text[:140], "quote": quote,
+                "url": x.get("url"), "time": x.get("time")}
     used = sorted({l for v in res.values() for l in v["supporting"] + v["contradicting"] if l in e_lab})
     done = sum(v["status"] == "supported" for v in res.values())
     completeness = done / len(res) if res else 0.0

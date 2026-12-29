@@ -225,7 +225,8 @@ def api_youtube(limit: int = 500):
                 d["state"] = "waiting"
             rows.append(d)
         videos = []
-        for cursor, kind in (("yt_news", "news channel"), ("yt_search", "keyword search")):
+        import collectors
+        for cursor, kind in (("yt_news", "news channel"),) + ((("yt_search", "keyword search"),) if collectors.YT_SEARCH else ()):
             try:
                 row = c.execute("SELECT value FROM cursors WHERE source=?", (cursor,)).fetchone()
             except sqlite3.OperationalError:                      # the collectors have not created the table yet
@@ -490,16 +491,16 @@ def api_commitment_add(b: CommitmentIn):
 
 @app.get("/api/incidents/{inc_id}/rain")
 def api_rain(inc_id: int):
-    """Recent modelled rainfall at an incident's location. Context only; it does not change the verification status."""
+    """Modelled rainfall at an incident's location in the 6 hours before its first report, with the hours covered and a link to the reading."""
     con = pipeline.db()
     try:
-        r = con.execute("SELECT lat, lon FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        r = con.execute("SELECT lat, lon, first_seen FROM incidents WHERE id=?", (inc_id,)).fetchone()
     finally:
         con.close()
     if not r:
         raise HTTPException(404, "No such incident")
     try:
-        return weather.rain(r["lat"], r["lon"])
+        return weather.rain(r["lat"], r["lon"], r["first_seen"])
     except Exception:
         raise HTTPException(503, "Weather service unavailable")
 
@@ -577,7 +578,7 @@ def _pin_card(inc):
                 "strength": 10 * supported + 4 * len(kinds) + (5 if d["status"] == "ongoing" else 0)
                             - (15 if any(x["demo"] for x in reports) else 0),                # demonstration posts do not count towards "best"
                 "flow": ctx.get("flow"),
-                "rain": safe(lambda: weather.rain(d["lat"], d["lon"])),
+                "rain": safe(lambda: weather.rain(d["lat"], d["lon"], d["first_seen"])),
                 "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])),
                 "assessment": safe(lambda: assess.assess(d, ctx)) if ctx else None}
     finally:

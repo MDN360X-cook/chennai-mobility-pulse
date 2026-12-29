@@ -374,6 +374,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
               <span>·</span>
               <span>{selectedIncident.locality}</span>
             </div>
+            <p className="mt-1 text-xs text-[#5A6472]">First reported {selectedIncident.firstDetected} · latest {selectedIncident.latestReport}</p>
           </div>
 
           {/* Tabs */}
@@ -434,7 +435,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
 
                 <SeverityAssessment id={selectedIncident.id} />
                 <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
-                {selectedIncident.categoryRaw === 'waterlogging' && <RainCheck id={selectedIncident.id} />}
+                <RainCheck id={selectedIncident.id} category={selectedIncident.categoryRaw} />
 
                 {selectedIncident.impactMetrics && (
                   <div className="p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-1">

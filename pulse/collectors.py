@@ -109,7 +109,7 @@ def poll_tomtom():
         cat = TT_CATEGORY.get(p.get("iconCategory"), "incident")
         text = f"[{cat}] {desc} on {p.get('from', '')} to {p.get('to', '')}, delay {p.get('delay') or 0}s"
         new += save(con, "tomtom", p["id"], text, "tomtom", p.get("startTime"),
-                    "https://www.tomtom.com/traffic-index/", lat=coords[1], lon=coords[0])
+                    f"https://plan.tomtom.com/en?p={coords[1]},{coords[0]},16z", lat=coords[1], lon=coords[0])      # the live map at that spot
     con.commit(); logging.info("tomtom: +%d", new)
 
 # ---------- 2. Telegram public channels via t.me/s web preview (no account, no key) ----------
@@ -676,10 +676,15 @@ def _yt_get(path, **params):
 
 # Chennai / Tamil Nadu news channels (channel ids checked against the API). Their uploads playlist is "UU" + id[2:],
 # which costs 1 quota unit to read instead of 100 for a search. Live streams show up there too.
-NEWS_CHANNELS = {"Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "Polimer News": "UC8Z-VjXBtDJTvq6aqkIskPg",
-                 "News7 Tamil": "UCGyZswzm4G-wEfRQHgMSAuw", "News18 Tamil Nadu": "UCat88i6_rELqI_prwvjspRA",
-                 "ABP Nadu": "UC730W2Tw77OQ8dOOCKWXaPQ"}
-YT_PER_CHANNEL = 3          # newest mobility-related videos kept per channel
+NEWS_CHANNELS = {"Puthiya Thalaimurai TV": "UCmyKnNRH0wH-r8I-ceP-dsg", "Polimer News": "UC8Z-VjXBtDJTvq6aqkIskPg",
+                 "Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "News7 Tamil": "UCGyZswzm4G-wEfRQHgMSAuw",
+                 "Sun News": "UCYlh4lH762HvHt6mmiecyWQ"}
+# These never create an incident. Their headlines are only used to check incidents that came from somewhere else.
+VERIFY_CHANNELS = {"News18 Tamil Nadu": "UCat88i6_rELqI_prwvjspRA", "ABP Nadu": "UC730W2Tw77OQ8dOOCKWXaPQ"}
+YT_PER_CHANNEL = 10         # videos per channel whose comments are read (1 quota unit each)
+YT_MAX_PAGES = 16           # 50 uploads a page, 1 quota unit each: enough for two days of a channel that posts 400 a day
+YT_SEARCH = os.getenv("YT_SEARCH") == "1"      # keyword search over all of YouTube; off, so only the channels above are used
+# Community posts are not collected: the official API does not offer them, and YouTube's terms do not allow scraping the site.
 CHENNAI_WORD = re.compile(r"chennai|சென்னை", re.I)
 ROAD_SHOW = re.compile(r"road\s*-?\s*show|ரோடு\s*ஷோ|சாலை\s*வலம்", re.I)      # political rallies, not road problems
 
@@ -704,7 +709,26 @@ def _yt_intro(desc):
     return re.sub(r"\s+", " ", re.split(r"https?://|#|\n\s*\n", desc or "", maxsplit=1)[0]).strip()[:300]
 
 def _yt_videos(con):                                                  # {video_id: title} from both finders
-    return {**json.loads(get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
+    return {**json.loads(YT_SEARCH and get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
+
+def _yt_uploads(name, cid, since):
+    """The channel's uploads since `since` (newest first), a page of 50 at a time."""
+    out, page = [], None
+    for _ in range(YT_MAX_PAGES):
+        try:
+            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=50, **({"pageToken": page} if page else {}))
+        except requests.RequestException as ex:
+            logging.warning("youtube %s failed: %s", name, type(ex).__name__); break
+        if r.status_code != 200:
+            logging.info("youtube %s: HTTP %s", name, r.status_code); break
+        j = r.json()
+        got = [i["snippet"] for i in j.get("items", [])]
+        new = [s for s in got if s.get("publishedAt", "") >= since]
+        out += new
+        page = j.get("nextPageToken")
+        if not page or not new:
+            break
+    return out
 
 def find_yt_news_videos():
     """Latest mobility-related videos (incl. live streams) from the news channels. The title itself is a news report."""
@@ -713,17 +737,19 @@ def find_yt_news_videos():
         return
     con, vids, new = db(), {}, 0
     since = iso(datetime.now(timezone.utc) - timedelta(days=2))
-    for name, cid in NEWS_CHANNELS.items():
-        try:
-            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=50)     # 50 costs the same as 15
-        except requests.RequestException as ex:
-            logging.warning("youtube %s failed: %s", name, type(ex).__name__); continue
-        if r.status_code != 200:
-            logging.info("youtube %s: HTTP %s", name, r.status_code)
+    con.execute("CREATE TABLE IF NOT EXISTS yt_videos(video_id TEXT PRIMARY KEY, channel TEXT, title TEXT, intro TEXT, published_at TEXT)")
+    con.execute("DELETE FROM yt_videos WHERE published_at < ?", (iso(datetime.now(timezone.utc) - timedelta(days=7)),))
+    for name, cid in {**NEWS_CHANNELS, **VERIFY_CHANNELS}.items():
+        items = _yt_uploads(name, cid, since)
+        for s in items:                                               # every headline is kept as something to check incidents against
+            con.execute("INSERT OR REPLACE INTO yt_videos VALUES(?,?,?,?,?)", (s["resourceId"]["videoId"], name, s.get("title", ""),
+                                                                               _yt_intro(s.get("description")), s.get("publishedAt")))
+        con.commit()
+        if name not in NEWS_CHANNELS:
             continue
         found = []
-        for it in r.json().get("items", []):
-            s, vid = it["snippet"], it["snippet"]["resourceId"]["videoId"]
+        for s in items:
+            vid = s["resourceId"]["videoId"]
             title, intro = s.get("title", ""), _yt_intro(s.get("description"))
             rank = _yt_rank(title, intro) if s.get("publishedAt", "") >= since else None
             if rank is not None:
@@ -741,9 +767,9 @@ def find_yt_news_videos():
     con.commit(); logging.info("youtube news videos: %d tracked, +%d headlines", len(vids), new)
 
 def find_yt_videos():
-    """Keyword search for other Chennai videos. Costs 100 units a call, so it runs rarely."""
+    """Keyword search for other Chennai videos. Costs 100 units a call, so it runs rarely. Only with YT_SEARCH=1."""
     key = os.getenv("YT_API_KEY")
-    if not key:
+    if not key or not YT_SEARCH:
         return
     con = db()
     try:
@@ -766,19 +792,20 @@ def poll_yt_comments():
     con, new, seen = db(), 0, 0
     for v, title in _yt_videos(con).items():
         try:
-            r = _yt_get("commentThreads", part="snippet", videoId=v, order="time", maxResults=100, textFormat="plainText")
+            r = _yt_get("commentThreads", part="snippet,replies", videoId=v, order="time", maxResults=100, textFormat="plainText")
         except requests.RequestException as ex:                       # a network blip: skip this video, keep the job alive
             logging.warning("youtube comments for %s failed: %s", v, type(ex).__name__); continue
         if r.status_code != 200:                                      # comments off, or quota
             continue
         for it in r.json().get("items", []):
-            s = it["snippet"]["topLevelComment"]["snippet"]
-            text = s.get("textOriginal", "")
-            seen += 1
-            if MOBILITY.search(text):
-                new += save(con, "youtube", it["id"], f"[Comment on video \"{title}\"] {text}",
-                            s.get("authorChannelId", {}).get("value"), s.get("publishedAt"),
-                            f"https://www.youtube.com/watch?v={v}&lc={it['id']}")
+            for c in [it["snippet"]["topLevelComment"]] + (it.get("replies") or {}).get("comments", []):
+                s = c["snippet"]
+                text = s.get("textOriginal", "")
+                seen += 1
+                if MOBILITY.search(text):
+                    new += save(con, "youtube", c["id"], f"[Comment on video \"{title}\"] {text}",
+                                s.get("authorChannelId", {}).get("value"), s.get("publishedAt"),
+                                f"https://www.youtube.com/watch?v={v}&lc={c['id']}")
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
