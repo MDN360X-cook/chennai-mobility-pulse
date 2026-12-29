@@ -47,6 +47,7 @@ MERGE_WINDOW_MIN, MIN_RADIUS_M = 60, 500
 ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident stays on the live map after its last report
 HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
+FEEDS = ("tomtom", "railway")                            # sensor and data feeds: nobody "reported" these
 LONG_LASTING = {"road_blocked", "train_disruption", "metro_disruption", "road_damage"}   # reports hours apart are the same problem
 MOBILITY_RE = re.compile(
     r"traffic|accident|crash|collision|jam|block|waterlog|flood|thanni|water|bus|metro|train|"
@@ -150,6 +151,13 @@ def haversine_m(lat1, lon1, lat2, lon2):
     return 12742000 * math.asin(math.sqrt(a))
 
 # ---------------------------------------------------------------- gazetteer
+def alias_rx(alias):
+    """Whole-word search for a place name. \\b cannot be used for Tamil: it does not count vowel signs as letters, so a Tamil name
+    never matched. Tamil also adds case endings (ஆவடி -> ஆவடியில், போரூர் -> போரூரில்), so its last sign may change."""
+    if re.search(r"[஀-௿]", alias):
+        return re.compile(r"(?<![\w஀-௿])" + re.escape(alias.rstrip("ு்")))
+    return re.compile(rf"\b{re.escape(alias)}\b")
+
 class Gazetteer:
     def __init__(self, path=os.path.join(HERE, "gazetteer.csv")):
         self.places = []
@@ -159,14 +167,15 @@ class Gazetteer:
                 self.places.append({"name": r["name"], "aliases": aliases + [r["name"].lower()],
                                     "lat": float(r["lat"]), "lon": float(r["lon"]),
                                     "radius_m": int(r["radius_m"])})
+                self.places[-1]["rx"] = [(a, alias_rx(a)) for a in self.places[-1]["aliases"]]
 
     def match(self, mention, fuzzy=True):
         """Exact alias inside the mention first, then (unless fuzzy=False) fuzzy match."""
         m = mention.lower()
         best = None
         for p in self.places:
-            for a in p["aliases"]:
-                if re.search(rf"\b{re.escape(a)}\b", m) and (best is None or len(a) > best[1]):
+            for a, rx in p["rx"]:
+                if rx.search(m) and (best is None or len(a) > best[1]):
                     best = (p, len(a))
         if best:
             return best[0]
@@ -178,7 +187,9 @@ class Gazetteer:
             # (shared ending) and Madipakkam to Thoraipakkam. 85 still accepts typos like "velachary" or "thambaram".
             toks = re.findall(r"[\w஀-௿]+", m)       # the Tamil block, whose vowel signs \w alone would split on
             spans = {" ".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 1, min(i + 4, len(toks)) + 1)}
-            scored = max(((fuzz.ratio(a, s), p) for s in spans for p in self.places for a in p["aliases"]),
+            # with the same number of words, every word must be close: "ganga nagar" is not "anna nagar"
+            alike = lambda a, s: len(a.split()) != len(s.split()) or all(fuzz.ratio(x, y) >= 70 for x, y in zip(a.split(), s.split()))
+            scored = max(((fuzz.ratio(a, s), p) for s in spans for p in self.places for a in p["aliases"] if alike(a, s)),
                          key=lambda x: x[0], default=(0, None))
             if scored[0] >= 85:
                 return scored[1]
@@ -491,8 +502,7 @@ class LocalCorpus(EvidenceSource):
                 continue
             near = (r["lat"] is not None and
                     haversine_m(r["lat"], r["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"], 1000))
-            named = place and any(re.search(rf"\b{re.escape(a)}\b", (r["text"] or "").lower())
-                                  for a in place["aliases"])
+            named = place and any(rx.search((r["text"] or "").lower()) for _, rx in place["rx"])
             if near or named:
                 hits.append({"source": r["source"], "text": (r["text"] or "")[:300],
                              "url": r["url"], "time": r["posted_at"]})
@@ -1011,15 +1021,21 @@ def fuse(con, post, ext, place, lat, lon, radius):
     if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS):
         return None, False                              # old report: stored, never an incident
     cat = ext["category"]
-    window = (t - (timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN))).isoformat()
+    window = timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
+    person = post["source"] not in FEEDS
     best = None
-    for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? "
-                           "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')", (window,)):
+    # both ends of the window matter: a catch-up reads old posts late, and yesterday's accident is not part of today's jam
+    for inc in con.execute("SELECT *, NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
+                           "AND r.source NOT IN ('tomtom','railway')) AS feed_only FROM incidents WHERE last_seen > ? AND first_seen < ? "
+                           "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')",
+                           ((t - window).isoformat(), (t + window).isoformat())):
         if inc["category"] not in COMPATIBLE.get(cat, {cat}):
             continue
         d = haversine_m(lat, lon, inc["lat"], inc["lon"])
-        if d <= max(MIN_RADIUS_M, radius, inc["radius_m"]) and (best is None or d < best[1]):
-            best = (inc, d)
+        # a person's report goes to the incident about the same problem first, then to one people reported, then to the nearest
+        rank = (inc["category"] != cat, inc["feed_only"], d) if person else (d,)
+        if d <= max(MIN_RADIUS_M, radius, inc["radius_m"]) and (best is None or rank < best[1]):
+            best = (inc, rank)
     if not best and ext.get("status") == "resolved":
         return None, False                              # "cleared" with nothing active to clear: nothing to show
     ev = ext.get("evidence") or {}
@@ -1031,6 +1047,10 @@ def fuse(con, post, ext, place, lat, lon, radius):
             flags[k] = flags.get(k) or bool(v)
         con.execute("UPDATE incidents SET last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
                     (t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
+        if person and inc["feed_only"] and inc["n_reports"] and BASE_SEVERITY.get(cat, 0) >= BASE_SEVERITY.get(inc["category"], 0):
+            # the first person to report it says what it is: "Adyar flyover closed" must not stay filed as "[jam] stationary traffic"
+            con.execute("UPDATE incidents SET category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
+                        (cat, ext.get("summary") or post["text"][:80], place, lat, lon, radius, AUTHORITY.get(cat, "GCTP"), inc["id"]))
         added = [k for k in ("road_blocked", "injury") if flags.get(k) and not before.get(k)]
         if added:                                       # a worse detail appeared after the first report
             con.execute("UPDATE incidents SET escalation=?, escalated_at=? WHERE id=?",
