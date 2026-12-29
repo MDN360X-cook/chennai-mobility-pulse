@@ -76,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="h-[51px] bg-[#FFFFFF] border-t-[3px] border-t-[#FFC20E] border-b border-[#DDE2E8] px-5 flex items-center justify-between gap-6 shrink-0 z-20 select-none">
       <div className="flex items-baseline gap-4 min-w-0 text-xs text-[#5A6472]">
         {mapTitle && (
-          <span className="text-base font-semibold text-[#14181F]" style={{ fontFamily: 'var(--font-serif)' }}>
+          <span className="text-base font-semibold text-[#14181F]" style={{ fontFamily: 'var(--font-display)' }}>
             {mapTitle}
           </span>
         )}

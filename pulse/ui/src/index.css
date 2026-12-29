@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Chennai One's text style: Inter for text, an extra-bold geometric sans for titles and big numbers.
+   Their title font (Area Normal ExtraBold) is a paid font, so Plus Jakarta Sans, a close free match, is used instead. */
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
 @layer base {
   :root {
     --paper: #F3F5F8;
@@ -8,7 +16,6 @@
     --ink: #14181F;
     --muted: #5A6472;
     --line: #DDE2E8;
-    --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   }
 
   body {
@@ -16,17 +23,15 @@
     color: var(--ink);
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     font-size: 14.5px;
+    letter-spacing: -0.018em; /* Inter is a little wider than the old text font: this keeps buttons and menus where they were */
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Headings and the big numbers are serif: the one typographic gesture that makes it read as designed, not generated */
   h1, h2 {
-    font-family: var(--font-serif);
-    font-weight: 600;
+    font-family: var(--font-display);
     color: var(--ink);
-    letter-spacing: -0.01em;
   }
   h3, h4, h5, h6 {
     font-family: 'Inter', system-ui, sans-serif;
@@ -34,11 +39,20 @@
     color: var(--ink);
   }
   span[class*="text-3xl"], span[class*="text-2xl"], span[class*="text-xl"], strong[class*="text-2xl"] {
-    font-family: var(--font-serif);
-    font-weight: 600;
-    font-variant-numeric: lining-nums tabular-nums;
+    font-family: var(--font-display);
+    font-variant-numeric: lining-nums proportional-nums;
   }
   a { text-underline-offset: 2px; }
+}
+
+/* outside the layer, so that it wins over the font-bold and font-semibold classes */
+h1, h2, [style*="--font-display"],
+span[class*="text-3xl"], span[class*="text-2xl"], span[class*="text-xl"], strong[class*="text-2xl"] {
+  font-weight: 800;
+  letter-spacing: normal;
+}
+@media (max-width: 640px) {
+  h1 { letter-spacing: -0.045em; } /* keeps page titles on one line on a phone */
 }
 
 /* Subtle, clean scrollbars */

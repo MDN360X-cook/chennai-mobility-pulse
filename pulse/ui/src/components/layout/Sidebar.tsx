@@ -88,7 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <PulseMark />
               <div className="flex flex-col min-w-0 leading-none">
                 <span className="text-[10px] uppercase tracking-[0.18em] text-[#5A6472]">Chennai</span>
-                <span className="text-[20px] font-semibold text-[#14181F] truncate mt-0.5" style={{ fontFamily: 'var(--font-serif)' }}>
+                <span className="text-[20px] font-semibold text-[#14181F] truncate mt-0.5" style={{ fontFamily: 'var(--font-display)' }}>
                   Mobility Pulse
                 </span>
               </div>
