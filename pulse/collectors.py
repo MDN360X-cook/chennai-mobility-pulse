@@ -698,6 +698,10 @@ def _yt_rank(title, desc=""):
         return 0 if MOBILITY.search(clean) else None if ROAD_SHOW.search(title) else 1
     return None
 
+# a keyword search also returns food and shopping videos on "Mount Road", so its titles must name an actual problem
+YT_TROUBLE = re.compile(r"traffic|accident|\bjam\b|clos(ed|ure)|block|diver(t|sion)|water ?log|flood|pothole|போக்குவரத்து|விபத்து|நெரிசல்|"
+                        r"மூட(ல்|ப்ப)|தேங்கி|வெள்ளம்|குழி", re.I)
+
 def _yt_intro(desc):
     """The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate."""
     return re.sub(r"\s+", " ", re.split(r"https?://|#|\n\s*\n", desc or "", maxsplit=1)[0]).strip()[:300]
@@ -753,7 +757,7 @@ def find_yt_videos():
         logging.warning("youtube search failed: %s", type(ex).__name__); return
     if r.status_code == 200:
         set_cursor(con, "yt_search", json.dumps(dict([(i["id"]["videoId"], i["snippet"]["title"]) for i in r.json().get("items", [])
-                                                 if _yt_rank(i["snippet"]["title"]) == 0][:5])))
+                                                 if _yt_rank(i["snippet"]["title"]) == 0 and YT_TROUBLE.search(i["snippet"]["title"])][:5])))
         con.commit()
 
 def poll_yt_comments():

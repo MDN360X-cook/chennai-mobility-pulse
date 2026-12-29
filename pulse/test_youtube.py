@@ -27,4 +27,7 @@ con = c.db()
 rows = [r[0] for r in con.execute("SELECT text FROM raw_posts")]
 assert rows == ["சென்னையில் போக்குவரத்து மாற்றம்!. Guindy Kathipara junction diversion today. (T)"], rows
 assert list(json.loads(c.get_cursor(con, "yt_news"))) == ["a", "b"]
+for t in ("Chennai Street Food | Local Roadside Food", "Exploring the flavours of Chennai at Zaitoon, Mount Road!"):
+    assert not c.YT_TROUBLE.search(t), t
+assert c.YT_TROUBLE.search("Adyar flyover closed") and c.YT_TROUBLE.search("சென்னையில் போக்குவரத்து மாற்றம்")
 print("youtube ok")

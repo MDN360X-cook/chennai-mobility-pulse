@@ -374,7 +374,7 @@ def normalize(ext, text):
 
 RULES = [("accident", r"accident|crash|collision|விபத்து|accident aayiduchu|hit by"),
          ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்"),
-         ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)"),
+         ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)|\b(flyover|bridge|subway|underpass|road)\b.{0,40}\b(closed|shut)\b"),
          ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
          ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|(suburban|\bm?emus?\b|mrts).*(cancel|delay|divert|line block)|ரயில்.*தாமதம்"),
          ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
@@ -1059,6 +1059,19 @@ TOMTOM_CAT = {"accident": "accident", "jam": "congestion", "lane closed": "road_
               "road closed": "road_blocked", "road works": "road_blocked", "flooding": "waterlogging",
               "broken down vehicle": "road_blocked"}
 
+SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption"}
+
+def second_look(con, p, ext):
+    """In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when
+    asked about it alone. When the keyword rules see one at a known Chennai place, ask once more. The AI still decides."""
+    if ext.get("is_mobility") or ext.get("_fallback") or datetime.now(timezone.utc) - parse_time(p["posted_at"]) > timedelta(hours=ACTIVE_HOURS):
+        return ext
+    if rule_extract(p["text"] or "")["category"] not in SECOND_LOOK or not GAZ.match(p["text"] or "", fuzzy=False):
+        return ext
+    again = extract_batch(con, [p])[0]
+    log.info("second look: %s -> %s", (p["text"] or "")[:60], "accepted" if again.get("is_mobility") else "rejected again")
+    return ext if again.get("_fallback") else again
+
 def process_batch(con, limit=10):
     posts = con.execute("SELECT * FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?) "
                         "ORDER BY fetched_at LIMIT ?", (now_iso(), limit)).fetchall()
@@ -1102,7 +1115,11 @@ def process_batch(con, limit=10):
                         (p["source"], p["source_id"]))
     con.commit()                                        # release the write lock BEFORE waiting on the LLM (can take 30 s+)
     if llm_posts:
-        for p, ext in zip(llm_posts, extract_batch(con, llm_posts)):
+        exts = extract_batch(con, llm_posts)
+        if len(llm_posts) > 1:
+            exts = [second_look(con, p, e) for p, e in zip(llm_posts, exts)]
+            con.commit()                                # release the lock taken by the LLM cache before the writes below
+        for p, ext in zip(llm_posts, exts):
             tries = p.get("llm_tries") or 0
             if ext.get("_fallback") and not ext.get("is_mobility") and tries < 3:
                 # the LLM was unavailable and the crude rules see nothing: don't decide for good, try again later
