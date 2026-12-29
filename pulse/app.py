@@ -156,7 +156,7 @@ SOURCE_INFO = {
     "mastodon": ("Mastodon", "Social Discussion", "Public hashtag timelines", 10),
     "bluesky": ("Bluesky", "Social Discussion", "AT Protocol search", 10),
     "railway": ("Indian Railways (via RailRadar)", "Rail Data Feed", "RailRadar API: cancelled, diverted, rescheduled and badly delayed trains (needs a key)", 480),
-    "official": ("Official advisories", "Government Portal", "Agency websites (none connected; demo advisories only)", 30),
+    "official": ("Official advisories", "Government Portal", "Notice pages of CMRL, MTC and Southern Railway (Chennai Division)", 30),
     "citizen": ("Test reports", "Citizen App", "Typed into the dashboard's report box", 0),
     "demo": ("Demo history", "Citizen App", "Synthetic history for the demo (clearly marked)", 0),
 }
@@ -179,6 +179,8 @@ def api_sources():
         out = []
         for key in dict.fromkeys(list(SOURCE_INFO) + list(rows)):
             name, kind, how, every = SOURCE_INFO.get(key, (key.title(), "Other", "", 0))
+            if every and pipeline.DAILY:
+                every = 1440
             r = rows.get(key)
             last = r["last_fetch"] if r else None
             age = (now - pipeline.parse_time(last)).total_seconds() / 60 if last else None
@@ -193,7 +195,7 @@ def api_sources():
             out.append({"id": key, "name": name, "kind": kind, "how": how, "every_min": every, "status": status,
                         "collected": r["collected"] if r else 0, "last24h": r["last24h"] or 0 if r else 0,
                         "in_incidents": used.get(key, 0), "last_new": last,
-                        "simulated": key in ("citizen", "demo", "official")})
+                        "simulated": key in ("citizen", "demo")})
         tot = c.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
         return {"sources": out, "posts_total": tot["n"], "posts_pending": tot["pending"] or 0}
     return _with_db(run)

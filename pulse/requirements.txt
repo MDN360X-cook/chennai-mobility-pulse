@@ -7,3 +7,4 @@ trafilatura
 apscheduler
 python-dotenv
 rapidfuzz
+pypdf

@@ -14,9 +14,9 @@ Sources (no paid APIs, no logins to scraped sites):
 pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-dotenv
 .env: TOMTOM_KEY, BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
 """
-import os, re, json, sqlite3, hashlib, logging, time
+import os, re, json, sqlite3, hashlib, logging, time, threading
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urljoin, quote
+from urllib.parse import urljoin, quote, unquote
 from urllib import robotparser
 import requests, feedparser
 from bs4 import BeautifulSoup
@@ -25,6 +25,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
 
 load_dotenv()
+DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse.db")
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
@@ -32,7 +33,7 @@ CHENNAI_BBOX = (80.10, 12.85, 80.33, 13.23)        # minLon, minLat, maxLon, max
 MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|pothole|road|diversion|"
                       r"signal|stuck|closed|blocked|போக்குவரத்து|விபத்து|தண்ணீர்|சாலை|"
                       r"vandi|vellam|mazhai|kuzhi|nikkudhu|nikkuthu|nerisal|நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|"
-                      r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown|plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt", re.I)
+                      r"\bm?emus?\b|mrts|suburban|paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown|plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt", re.I)
 
 # ---------- storage ----------
 def db():
@@ -154,11 +155,13 @@ def poll_tg_web():
 
 # ---------- 3. News RSS + full article text ----------
 FEEDS = [
-    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
-    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
+    # suburban trains: headlines often say only "EMU"
+    "https://news.google.com/rss/search?q=Chennai+(EMU+OR+%22suburban+trains%22+OR+%22local+trains%22+OR+%22line+block%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
     # DT Next's own RSS returns no articles, so read it through a site-limited search
     "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
 ]
@@ -418,6 +421,122 @@ def poll_official():
             new += save(con, "official", sid, text[:1500], name, when.isoformat(), link)
     con.commit(); logging.info("official: +%d", new)
 
+# ---------- 4a. Southern Railway, Chennai Division: suburban (EMU/MEMU) line blocks ----------
+# The division lists its press releases as PDFs. Each one states the place, the hours and the dates of the block, usually a day or
+# more ahead, so a notice is put on the map only on those dates, until the block ends. Blocks with no hours are not shown.
+SR_PAGE = "https://sr.indianrailways.gov.in/documents/press-release/preview/815"
+SR_TITLE = re.compile(r"PATTERN OF|SUBURBAN|\bM?EMU\b|CANCELL|TIME ?TABLE", re.I)
+SR_SKIP = re.compile(r"\bRPF\b|RESTAURANT|EARNINGS", re.I)
+_MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def parse_sr_list(html, base):
+    """-> [(title, "", date, PDF link)] for train-service notices. The date and title are in the PDF's file name."""
+    out = []
+    for a in BeautifulSoup(html, "html.parser").find_all("a", href=re.compile(r"/sr-view/Chennai/.*\.pdf$", re.I)):
+        name = unquote(a["href"].rsplit("/", 1)[-1])
+        m = re.match(r"\s*(\d{2})\.(\d{2})\.(\d{4})\s*-?\s*(.+)\.pdf$", name, re.I)
+        if not m or not SR_TITLE.search(m[4]) or SR_SKIP.search(m[4]):
+            continue
+        try:
+            when = datetime(int(m[3]), int(m[2]), int(m[1]), tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        title = re.sub(r"\s+", " ", re.sub(r"-?\s*PRESS RELEASE\s*-?", "", m[4], flags=re.I)).strip(" -")
+        out.append((title, "", when, quote(unquote(urljoin(base, a["href"])), safe=":/")))
+    return out
+
+def _sr_dates(s, year):
+    """'26th, 28th & 30th November, 1st December 2026' -> ISO dates. A month without a year takes the next year named, else `year`."""
+    out, days, open_ = [], [], []
+    for d, mon, y in re.findall(r"(\d{1,2})\s*(?:st|nd|rd|th)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(20\d\d)\b", s, re.I):
+        if d:
+            days.append(int(d))
+        elif mon:
+            open_ += [(x, _MONTHS[mon.lower()]) for x in days]; days = []
+        else:
+            out += [(int(y), m, x) for x, m in open_]; open_ = []
+    out += [(year, m, x) for x, m in open_]
+    good = []
+    for y, m, x in out:
+        try: good.append(datetime(y, m, x).date().isoformat())
+        except ValueError: pass
+    return good
+
+def parse_sr_notice(text, year):
+    """-> {ref, place, start, end, dates, trains, revoked: {ref: [dates]}} or None when the notice gives no place, hours and dates."""
+    t = re.sub(r"\s+", " ", text)
+    ref = re.search(r"No\.? ?(PUB/MAS/[\d/]+\d)", t)
+    rev = {}
+    for m in re.finditer(r"Press Release No\.? ?(PUB/MAS/[\d/]+\d) dated [\d.]+(.{0,300}?)STANDS? CANCELLED", t, re.I):
+        rev[m[1]] = _sr_dates(m[2], year)
+    out = {"ref": ref[1] if ref else "", "revoked": rev, "place": None, "dates": []}
+    b = re.search(r"block is permitted (.{3,160}?) from (\d{1,2})[:.](\d{2}) ?hrs\.? to (\d{1,2})[:.](\d{2}) ?hrs\.? (?:on|of) (.{3,160}?)(?:\(|\. |Consequently)", t, re.I)
+    if b:
+        at = re.search(r"\bat (.+?)(?: yard| railway| station|$)", b[1], re.I) or re.search(r"\bbetween (.+?) and ", b[1], re.I)
+        nums = set(re.findall(r"Train No\s*[.:]*\s*(\d{5})", t, re.I))
+        out.update(place=(at[1] if at else b[1]).strip(), start=f"{int(b[2]):02d}:{b[3]}", end=f"{int(b[4]):02d}:{b[5]}",
+                   dates=_sr_dates(b[6], year), trains=len(nums))
+    return out
+
+def _pdf_text(data):
+    from io import BytesIO
+    from pypdf import PdfReader
+    return "\n".join(pg.extract_text() or "" for pg in PdfReader(BytesIO(data)).pages)
+
+def sr_active(notices, now):
+    """Notices for a block later today or running now: -> [(id, text, posted_at, link)]. The text states the hours."""
+    revoked = {}
+    for n in notices.values():
+        for ref, dates in n["revoked"].items():
+            revoked.setdefault(ref, set()).update(dates)
+    out, day = [], now.astimezone(IST).date()
+    for link, n in notices.items():
+        if not n["place"] or day.isoformat() not in n["dates"] or day.isoformat() in revoked.get(n["ref"], ()):
+            continue
+        at = lambda hm: datetime(day.year, day.month, day.day, int(hm[:2]), int(hm[3:]), tzinfo=IST)
+        if now >= at(n["end"]):
+            continue
+        text = (f"[Official notice: Southern Railway, Chennai Division] Suburban EMU trains cancelled or cut short today at {n['place']} "
+                f"for a line block, {n['start']} to {n['end']}" + (f" ({n['trains']} trains listed)." if n["trains"] else "."))
+        out.append((f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}:{day}", text, iso(now.astimezone(timezone.utc)), link))
+    return out
+
+def poll_southern_railway():
+    con, now = db(), datetime.now(timezone.utc)
+    known = json.loads(get_cursor(con, "sr_notices") or "{}")
+    try:
+        if not allowed(SR_PAGE):
+            logging.info("robots.txt blocks %s", SR_PAGE); return
+        r = requests.get(SR_PAGE, headers=UA, timeout=40)
+        r.raise_for_status()
+        items = [x for x in parse_sr_list(r.text, SR_PAGE) if x[2] > now - timedelta(days=OFFICIAL_MAX_DAYS)]
+        if not items:
+            logging.warning("southern railway: no notices found, the page layout may have changed")
+        else:
+            known = {k: v for k, v in known.items() if k in {x[3] for x in items}}
+        new = 0
+        for title, _, when, link in items:
+            if link in known:
+                continue
+            try:
+                p = requests.get(link, headers=UA, timeout=40); p.raise_for_status()
+                known[link] = parse_sr_notice(_pdf_text(p.content), when.year)
+            except Exception as ex:                      # one unreadable PDF must not stop the rest; it is tried again next time
+                logging.warning("southern railway notice failed (%s): %s", title[:60], type(ex).__name__); continue
+            new += save(con, "official", f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}",
+                        f"[Official notice: Southern Railway, Chennai Division, {when:%d %b %Y}] {title}.", "sr_chennai", when.isoformat(), link)
+            time.sleep(1)
+        set_cursor(con, "sr_notices", json.dumps(known))
+        logging.info("southern railway: %d notices listed, %d with place, hours and dates, +%d new", len(items),
+                     sum(bool(n["place"]) for n in known.values()), new)
+    except requests.RequestException as ex:              # site down: the notices already read still apply
+        logging.warning("southern railway unreachable: %s", type(ex).__name__)
+    live = sr_active(known, now)
+    for sid, text, posted, link in live:
+        save(con, "official", sid, text, "sr_chennai", posted, link)
+    con.commit(); logging.info("southern railway: %d line block(s) today", len(live))
+
 # ---------- 4b. Indian Railways: trains cancelled, diverted, rescheduled or badly delayed ----------
 # There is no official public Indian Railways (NTES) API. This uses RailRadar (https://railradar.in), an independent third-party service
 # that is NOT affiliated with Indian Railways; its live data comes from public railway feeds and passengers' GPS. It needs a key
@@ -425,7 +544,8 @@ def poll_official():
 # one "exceptions" request every 8 hours (about 90 a month). Station boards (delays) cost one request per station per poll, so they are
 # off unless you list stations, e.g. RAILWAY_STATIONS=MAS,MS (Chennai Central, Egmore) and have a paid plan.
 RAIL_BASE = "https://api.railradar.in/v1"
-RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram", re.I)
+RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram|moore market|velachery|avadi|t[ih]+ruvallur|gummidip|chengalpattu|"
+                          r"ponneri|minjur|ennore|pattabiram|basin bridge", re.I)
 RAIL_STATIONS = [c.strip().upper() for c in os.getenv("RAILWAY_STATIONS", "").split(",") if c.strip()]
 RAIL_MIN_DELAY = int(os.getenv("RAILWAY_MIN_DELAY", "60"))          # minutes late before a train counts as a disruption
 RAIL_EVERY_MIN = int(os.getenv("RAILWAY_POLL_MIN", "480"))
@@ -560,6 +680,27 @@ NEWS_CHANNELS = {"Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "Polimer News": "UC8Z
                  "ABP Nadu": "UC730W2Tw77OQ8dOOCKWXaPQ"}
 YT_PER_CHANNEL = 3          # newest mobility-related videos kept per channel
 CHENNAI_WORD = re.compile(r"chennai|சென்னை", re.I)
+ROAD_SHOW = re.compile(r"road\s*-?\s*show|ரோடு\s*ஷோ|சாலை\s*வலம்", re.I)      # political rallies, not road problems
+
+def _yt_local(text):
+    """Does the text name Chennai or one of its known places?"""
+    import pipeline
+    return bool(CHENNAI_WORD.search(text) or pipeline.GAZ.match(text, fuzzy=False))
+
+def _yt_rank(title, desc=""):
+    """0 = a transport problem in Chennai, 1 = other Chennai video, None = not wanted. The place may be in the description only."""
+    clean = ROAD_SHOW.sub(" ", title)
+    if _yt_local(title) or (MOBILITY.search(clean) and _yt_local(desc)):
+        return 0 if MOBILITY.search(clean) else None if ROAD_SHOW.search(title) else 1
+    return None
+
+# a keyword search also returns food and shopping videos on "Mount Road", so its titles must name an actual problem
+YT_TROUBLE = re.compile(r"traffic|accident|\bjam\b|clos(ed|ure)|block|diver(t|sion)|water ?log|flood|pothole|போக்குவரத்து|விபத்து|நெரிசல்|"
+                        r"மூட(ல்|ப்ப)|தேங்கி|வெள்ளம்|குழி", re.I)
+
+def _yt_intro(desc):
+    """The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate."""
+    return re.sub(r"\s+", " ", re.split(r"https?://|#|\n\s*\n", desc or "", maxsplit=1)[0]).strip()[:300]
 
 def _yt_videos(con):                                                  # {video_id: title} from both finders
     return {**json.loads(get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
@@ -573,25 +714,28 @@ def find_yt_news_videos():
     since = iso(datetime.now(timezone.utc) - timedelta(days=2))
     for name, cid in NEWS_CHANNELS.items():
         try:
-            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=15)
+            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=50)     # 50 costs the same as 15
         except requests.RequestException as ex:
             logging.warning("youtube %s failed: %s", name, type(ex).__name__); continue
         if r.status_code != 200:
             logging.info("youtube %s: HTTP %s", name, r.status_code)
             continue
-        kept = 0
+        found = []
         for it in r.json().get("items", []):
             s, vid = it["snippet"], it["snippet"]["resourceId"]["videoId"]
-            title = s.get("title", "")
-            if s.get("publishedAt", "") < since or not (MOBILITY.search(title) or CHENNAI_WORD.search(title)):
-                continue
+            title, intro = s.get("title", ""), _yt_intro(s.get("description"))
+            rank = _yt_rank(title, intro) if s.get("publishedAt", "") >= since else None
+            if rank is not None:
+                found.append((rank, vid, title, intro, s.get("publishedAt")))
+        found.sort(key=lambda x: x[0])                                # transport problems first; newest first within each group
+        for rank, vid, title, intro, at in found[:YT_PER_CHANNEL]:
             vids[vid] = f"{name}: {title}"
-            kept += 1
-            if MOBILITY.search(title):                                # the headline is itself a report
-                new += save(con, "news", f"yt:{vid}", f"{title} ({name})", name, s.get("publishedAt"),
-                            f"https://www.youtube.com/watch?v={vid}")
-            if kept >= YT_PER_CHANNEL:
-                break
+        for rank, vid, title, intro, at in found:
+            if rank == 0:                                             # the headline is itself a report
+                import pipeline
+                named = pipeline.GAZ.match(title, fuzzy=False)
+                text = title if named or not intro else f"{title}. {intro}"      # the place is often only in the description
+                new += save(con, "news", f"yt:{vid}", f"{text} ({name})", name, at, f"https://www.youtube.com/watch?v={vid}")
     set_cursor(con, "yt_news", json.dumps(vids))
     con.commit(); logging.info("youtube news videos: %d tracked, +%d headlines", len(vids), new)
 
@@ -602,13 +746,14 @@ def find_yt_videos():
         return
     con = db()
     try:
-        r = _yt_get("search", part="snippet", type="video", order="date", maxResults=5, regionCode="IN",
-                    q="Chennai traffic OR Chennai rain OR Chennai accident",
+        r = _yt_get("search", part="snippet", type="video", order="date", maxResults=50, regionCode="IN",
+                    q="Chennai traffic|Chennai accident|Chennai waterlogging|Chennai road",
                     publishedAfter=iso(datetime.now(timezone.utc) - timedelta(days=1)))
     except requests.RequestException as ex:
         logging.warning("youtube search failed: %s", type(ex).__name__); return
     if r.status_code == 200:
-        set_cursor(con, "yt_search", json.dumps({i["id"]["videoId"]: i["snippet"]["title"] for i in r.json().get("items", [])}))
+        set_cursor(con, "yt_search", json.dumps(dict([(i["id"]["videoId"], i["snippet"]["title"]) for i in r.json().get("items", [])
+                                                 if _yt_rank(i["snippet"]["title"]) == 0 and YT_TROUBLE.search(i["snippet"]["title"])][:5])))
         con.commit()
 
 def poll_yt_comments():
@@ -636,12 +781,65 @@ def poll_yt_comments():
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
-JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1), (poll_arctic, 5),
+JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_southern_railway, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
-# ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
-# Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).
+# The minutes apply to FETCH_MODE=live only. YouTube free quota is 10,000 units a day plus 100 searches: live mode uses about 3,100
+# units and 8 searches, one daily fetch about 25 units and 1 search.
+
+FETCH_HOUR = int(os.getenv("FETCH_HOUR") or 9)          # daily mode: the hour of the fetch, Chennai time
+_fetching = threading.Lock()
+
+def requeue(con, since):
+    """Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved)."""
+    cur = con.execute("UPDATE raw_posts SET processed=0, reject_reason=NULL, llm_tries=0, next_try=NULL "
+                      "WHERE processed=1 AND posted_at >= ? AND source NOT IN ('tomtom','railway','citizen','demo') AND NOT EXISTS "
+                      "(SELECT 1 FROM incident_reports r WHERE r.source=raw_posts.source AND r.source_id=raw_posts.source_id)", (since,))
+    con.commit()
+    return cur.rowcount
+
+def yesterday():
+    """Start of yesterday, Chennai time, as a UTC ISO string."""
+    d = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    return d.astimezone(timezone.utc).isoformat()
+
+def fetch_all(catch_up=False):
+    """Every source once, one after another. One source failing never stops the rest."""
+    if not _fetching.acquire(blocking=False):
+        logging.info("fetch already running"); return
+    try:
+        logging.info("daily fetch: started")
+        for fn, _ in JOBS:
+            try:
+                fn()
+            except Exception as ex:
+                logging.warning("%s failed: %s", fn.__name__, type(ex).__name__)
+        con = db()
+        if catch_up:
+            logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
+        set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+        con.commit(); con.close()
+        logging.info("daily fetch: finished, next one at %02d:00", FETCH_HOUR)
+    finally:
+        _fetching.release()
+
+def fetch_due(last, now=None):
+    """Has today's fetch been missed (laptop off or asleep at the fetch hour)?"""
+    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    due = now.replace(hour=FETCH_HOUR, minute=0, second=0, microsecond=0)
+    return now >= due and (last is None or datetime.fromisoformat(last) < due)
+
+def _add_daily(s):
+    con = db(); last = get_cursor(con, "last_fetch"); con.close()
+    # a laptop asleep at the fetch hour runs it on waking (no grace limit), and only once
+    s.add_job(fetch_all, "cron", hour=FETCH_HOUR, minute=0, timezone="Asia/Kolkata", misfire_grace_time=None, coalesce=True, max_instances=1)
+    if last is None or fetch_due(last):
+        s.add_job(fetch_all, args=[last is None], next_run_time=datetime.now(timezone.utc))     # the first run also re-reads yesterday
+    else:
+        logging.info("daily fetch: next one at %02d:00", FETCH_HOUR)
 
 def _add_jobs(s):
+    if DAILY:
+        return _add_daily(s)
     now = datetime.now()
     for fn, minutes in JOBS:
         # ponytail: Reddit RSS allows ~1 request per several seconds per IP, so stagger its jobs
@@ -656,5 +854,11 @@ def start_background():
     return s
 
 if __name__ == "__main__":
-    s = BlockingScheduler()
-    _add_jobs(s); s.start()
+    import sys
+    if "--fetch-now" in sys.argv:                        # one fetch from yesterday until now; a running server reads the results
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+        import pipeline; pipeline.db().close()           # makes sure every column exists
+        fetch_all(catch_up=True)
+    else:
+        s = BlockingScheduler()
+        _add_jobs(s); s.start()

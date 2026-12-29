@@ -12,7 +12,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 const NOT_USED: { name: string; why: string }[] = [
   { name: 'X (Twitter), Instagram, Facebook', why: 'No free official access, and scraping them breaks their terms. Not used.' },
-  { name: 'Official agency feeds (traffic police, metro, corporation)', why: 'No authorised real-time feed is available. Only clearly marked simulated advisories exist, for demonstration.' },
+  { name: 'Official agency feeds (traffic police, metro, corporation)', why: 'No live feed is available. Public notice pages of CMRL, MTC and Southern Railway are read instead; typed demo advisories are marked SIMULATED.' },
   { name: 'Citizen messaging apps', why: 'Replies to follow-up messages are simulated. Nothing is sent to real people.' },
 ];
 
@@ -69,7 +69,7 @@ export const SourcesEvidencePage: React.FC = () => {
                 </td>
                 <td className="py-3 px-4 text-xs text-[#5A6472] max-w-xs">
                   {s.how}
-                  {s.every_min > 0 && <span className="block">every ~{s.every_min} min</span>}
+                  {s.every_min > 0 && <span className="block">{s.every_min >= 1440 ? 'once a day' : `every ~${s.every_min} min`}</span>}
                 </td>
                 <td className="py-3 px-4">
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-sm ${STATUS_STYLE[s.status]}`}>{s.status}</span>
