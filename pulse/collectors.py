@@ -684,6 +684,23 @@ NEWS_CHANNELS = {"Thanthi TV": "UC-JFyL0zDFOsPMpuWu39rPA", "Polimer News": "UC8Z
                  "ABP Nadu": "UC730W2Tw77OQ8dOOCKWXaPQ"}
 YT_PER_CHANNEL = 3          # newest mobility-related videos kept per channel
 CHENNAI_WORD = re.compile(r"chennai|சென்னை", re.I)
+ROAD_SHOW = re.compile(r"road\s*-?\s*show|ரோடு\s*ஷோ|சாலை\s*வலம்", re.I)      # political rallies, not road problems
+
+def _yt_local(text):
+    """Does the text name Chennai or one of its known places?"""
+    import pipeline
+    return bool(CHENNAI_WORD.search(text) or pipeline.GAZ.match(text, fuzzy=False))
+
+def _yt_rank(title, desc=""):
+    """0 = a transport problem in Chennai, 1 = other Chennai video, None = not wanted. The place may be in the description only."""
+    clean = ROAD_SHOW.sub(" ", title)
+    if _yt_local(title) or (MOBILITY.search(clean) and _yt_local(desc)):
+        return 0 if MOBILITY.search(clean) else None if ROAD_SHOW.search(title) else 1
+    return None
+
+def _yt_intro(desc):
+    """The first lines of a description, up to the first link or hashtag: after that it is channel boilerplate."""
+    return re.sub(r"\s+", " ", re.split(r"https?://|#|\n\s*\n", desc or "", maxsplit=1)[0]).strip()[:300]
 
 def _yt_videos(con):                                                  # {video_id: title} from both finders
     return {**json.loads(get_cursor(con, "yt_search") or "{}"), **json.loads(get_cursor(con, "yt_news") or "{}")}
@@ -697,25 +714,28 @@ def find_yt_news_videos():
     since = iso(datetime.now(timezone.utc) - timedelta(days=2))
     for name, cid in NEWS_CHANNELS.items():
         try:
-            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=15)
+            r = _yt_get("playlistItems", part="snippet", playlistId="UU" + cid[2:], maxResults=50)     # 50 costs the same as 15
         except requests.RequestException as ex:
             logging.warning("youtube %s failed: %s", name, type(ex).__name__); continue
         if r.status_code != 200:
             logging.info("youtube %s: HTTP %s", name, r.status_code)
             continue
-        kept = 0
+        found = []
         for it in r.json().get("items", []):
             s, vid = it["snippet"], it["snippet"]["resourceId"]["videoId"]
-            title = s.get("title", "")
-            if s.get("publishedAt", "") < since or not (MOBILITY.search(title) or CHENNAI_WORD.search(title)):
-                continue
+            title, intro = s.get("title", ""), _yt_intro(s.get("description"))
+            rank = _yt_rank(title, intro) if s.get("publishedAt", "") >= since else None
+            if rank is not None:
+                found.append((rank, vid, title, intro, s.get("publishedAt")))
+        found.sort(key=lambda x: x[0])                                # transport problems first; newest first within each group
+        for rank, vid, title, intro, at in found[:YT_PER_CHANNEL]:
             vids[vid] = f"{name}: {title}"
-            kept += 1
-            if MOBILITY.search(title):                                # the headline is itself a report
-                new += save(con, "news", f"yt:{vid}", f"{title} ({name})", name, s.get("publishedAt"),
-                            f"https://www.youtube.com/watch?v={vid}")
-            if kept >= YT_PER_CHANNEL:
-                break
+        for rank, vid, title, intro, at in found:
+            if rank == 0:                                             # the headline is itself a report
+                import pipeline
+                named = pipeline.GAZ.match(title, fuzzy=False)
+                text = title if named or not intro else f"{title}. {intro}"      # the place is often only in the description
+                new += save(con, "news", f"yt:{vid}", f"{text} ({name})", name, at, f"https://www.youtube.com/watch?v={vid}")
     set_cursor(con, "yt_news", json.dumps(vids))
     con.commit(); logging.info("youtube news videos: %d tracked, +%d headlines", len(vids), new)
 
@@ -726,13 +746,14 @@ def find_yt_videos():
         return
     con = db()
     try:
-        r = _yt_get("search", part="snippet", type="video", order="date", maxResults=5, regionCode="IN",
-                    q="Chennai traffic OR Chennai rain OR Chennai accident",
+        r = _yt_get("search", part="snippet", type="video", order="date", maxResults=50, regionCode="IN",
+                    q="Chennai traffic|Chennai accident|Chennai waterlogging|Chennai road",
                     publishedAfter=iso(datetime.now(timezone.utc) - timedelta(days=1)))
     except requests.RequestException as ex:
         logging.warning("youtube search failed: %s", type(ex).__name__); return
     if r.status_code == 200:
-        set_cursor(con, "yt_search", json.dumps({i["id"]["videoId"]: i["snippet"]["title"] for i in r.json().get("items", [])}))
+        set_cursor(con, "yt_search", json.dumps(dict([(i["id"]["videoId"], i["snippet"]["title"]) for i in r.json().get("items", [])
+                                                 if _yt_rank(i["snippet"]["title"]) == 0][:5])))
         con.commit()
 
 def poll_yt_comments():
