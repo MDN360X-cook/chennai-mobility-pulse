@@ -367,7 +367,8 @@ def demo():
         tries.append(tuple(con.execute("SELECT llm_tries, processed FROM raw_posts WHERE source_id='retry1'").fetchone()))
     assert tries[:3] == [(1, 0), (2, 0), (3, 0)] and tries[3][1] == 1, tries            # then it is finally decided
 
-    for t in ("Meenambakkam la vellam, vandi ellam nikkudhu", "தாம்பரத்தில் வெள்ளம், வாகனங்கள் நிற்கின்றன", "Adyar kuzhi romba mosam"):
+    for t in ("Meenambakkam la vellam, vandi ellam nikkudhu", "தாம்பரத்தில் வெள்ளம், வாகனங்கள் நிற்கின்றன", "Adyar kuzhi romba mosam",
+              "சென்னை அடையாறு மேம்பாலம் இன்று மூடல்", "சாலை மூடப்படும்"):
         assert p.MOBILITY_RE.search(t), t                         # Tanglish / Tamil posts reach the LLM
     assert not p.MOBILITY_RE.search("meenapakam la sewage smell varudhu")   # sanitation is out of scope
     # real posts misspell and split words: "plot hole" for pothole, "trafic", "acident"
