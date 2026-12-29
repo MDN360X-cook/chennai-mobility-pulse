@@ -9,7 +9,7 @@ raw_posts (filled by collectors.py)
 LLM: Gemini free tier -> Groq free tier -> rule-based fallback (works with no key at all).
 Verification sources are plug-ins: subclass EvidenceSource and add it to SOURCES.
 """
-import os, re, csv, json, math, time, hashlib, sqlite3, logging, collections
+import os, re, csv, html, json, math, time, hashlib, sqlite3, logging, collections
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote_plus
 import requests
@@ -401,6 +401,13 @@ def rule_extract(text):
             "direction": (lambda d: d.group(1) or d.group(2) if d else None)(
                 re.search(r"towards?\s+([a-z]+)|([a-z]+)\s+side", t)),
             "summary": text[:80]}
+
+def clean_text(t):
+    """Remove HTML from a feed item. Google News adds a long link that only repeats the headline: it tripled the AI tokens per post
+    and made unrelated headlines look alike to the copy check."""
+    t = re.sub(r'<a href="https://news\.google\.com/[^>]*>.*?</a>(\s|&nbsp;)*(<font[^>]*>.*?</font>)?', " ", t or "", flags=re.S | re.I)
+    t = html.unescape(re.sub(r"</?[a-z][^<>]*>", " ", t, flags=re.I)).replace("\xa0", " ")
+    return re.sub(r"\s*\n\s*", "\n", re.sub(r"[ \t]+", " ", t)).strip()
 
 def extract_batch(con, posts):
     numbered = "\n".join(f"[{i}] {p['text'][:600]}" for i, p in enumerate(posts))
@@ -1082,6 +1089,10 @@ def process_batch(con, limit=10):
     if not posts:
         return 0
     posts = [dict(p) for p in posts]
+    for p in posts:
+        if p["source"] == "news" and "<" in (p["text"] or ""):      # stored before the collector cleaned its text
+            p["text"] = clean_text(p["text"])
+            con.execute("UPDATE raw_posts SET text=? WHERE source=? AND source_id=?", (p["text"], p["source"], p["source_id"]))
     to_verify = set()
     llm_posts = []
 

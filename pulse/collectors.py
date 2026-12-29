@@ -184,6 +184,7 @@ def article_text(url):
         return ""
 
 def poll_rss():
+    import pipeline
     con, new = db(), 0
     for f in FEEDS + list(DIRECT_FEEDS):
         try:
@@ -194,7 +195,7 @@ def poll_rss():
             sid = e.get("id", e.link)
             if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?", (sid,)).fetchone():
                 continue
-            text = f"{e.title}. {e.get('summary', '')}"
+            text = pipeline.clean_text(f"{e.title}. {e.get('summary', '')}")
             if f in DIRECT_FEEDS and not MOBILITY.search(text):
                 continue
             posted = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat() if e.get("published_parsed") else None
