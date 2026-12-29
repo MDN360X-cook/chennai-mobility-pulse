@@ -64,7 +64,10 @@ _STATIONS = []
 
 def stations_in(text, main):
     """-> [(start, end, {line id: (where, station)})] in reading order: the stations of this service the text names."""
-    t, hits = tidy(text).lower(), {}
+    # "Chennai - Arakkonam" on the west line means Central
+    t = re.sub(r"(சென்னை|chennai)(?=\s*[-–—]\s*(அரக்கோண|arakkonam|திருவள்ளூர|th?iruvallur|திருத்தணி|th?iruttani))",
+               lambda m: "சென்ட்ரல்" if m[1] == "சென்னை" else "central", tidy(text).lower())
+    hits = {}
     for lid, where, s, names in _STATIONS:
         if LINES[lid]["main"] != main:
             continue

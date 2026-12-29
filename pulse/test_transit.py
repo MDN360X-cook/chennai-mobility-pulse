@@ -72,6 +72,15 @@ i = single("Accident at Porur today, road blocked", sub_category="accident"); as
 i = single(HEAD[1][0], sub_category="suburban_cancelled", kind="service_issue"); assert (i["kind"], i["end_date"]) == ("incident", "2027-01-03")
 i = single(HEAD[3][0], sub_category="suburban_low_frequency", status="resolved"); assert (i["kind"], i["status"]) == ("service_issue", "ongoing")
 
+i = single("Chennai EMU Train Cancellations on Sunday", sub_category="suburban_cancelled", start_date="2027-01-03", end_date="2027-01-03"); assert i["start_date"] == "2026-12-27"      # posted on that Sunday
+i = single("சென்னை - அரக்கோணம் குளிா்சாதன ரயில் நிறுத்தம்!.", sub_category="metro_station")
+assert (i["sub_category"], i["line_id"], i["place"]) == ("suburban_cancelled", "suburban_west", "Chennai Central – Arakkonam")
+
+# ---- when the free AI limit is used up, posts wait instead of being judged by keyword rules; a typed report does not wait
+con = fresh(); add(con, "Chennai Metro trains delayed", "1"); add(con, "Accident at Porur", "2", source="citizen"); p.llm_json = lambda *a: None
+p._ai["until"] = p.time.time() + 600; p.process_batch(con); assert con.execute("SELECT place FROM incidents").fetchall()[0][0] == "Porur" and con.execute("SELECT count(*) FROM incidents").fetchone()[0] == 1
+p._ai["until"] = 0; p.process_batch(con); assert con.execute("SELECT count(*) FROM incidents").fetchone()[0] == 2
+
 # ---- places
 L = lambda t, m, **k: tr.locate(t, m, **k)
 for t in ("EMUs on Beach–Tambaram–Chengalpattu route cancelled", "கடற்கரை - தாம்பரம் ரயில்கள் ரத்து"):

@@ -303,6 +303,15 @@ def _groq(prompt):
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
 
+_ai = {"until": 0.0}                                      # every model said "limit reached": reading posts waits until then
+
+def _ai_limited(e):
+    try: wait = float(e.response.headers.get("retry-after", 900))
+    except ValueError: wait = 900
+    if wait > 60:                                       # a minute limit passes by itself; a daily one is worth waiting for
+        _ai["until"] = time.time() + min(max(wait, 300), 3600)
+        log.warning("the free AI limit is used up: posts wait for %d min instead of being judged by keyword rules", (_ai["until"] - time.time()) // 60)
+
 def llm_json(con, prompt):
     """Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash."""
     key = hashlib.sha256(prompt.encode()).hexdigest()
@@ -325,7 +334,10 @@ def llm_json(con, prompt):
                     try: wait = float(e.response.headers.get("retry-after", 8))
                     except ValueError: wait = 8
                     time.sleep(min(wait + 1, 30)); continue   # free-tier rate limit: wait as told, retry twice
-                log.warning("%s failed: %s", fn.__name__, e); break
+                log.warning("%s failed: %s", fn.__name__, e)
+                if last and e.response is not None and e.response.status_code == 429:
+                    _ai_limited(e)
+                break
             except Exception as e:
                 log.debug("%s unavailable: %s", fn.__name__, e); break
     return None
@@ -519,7 +531,9 @@ def set_when(ext, post):
                     ok.append(d if timedelta(days=-60) <= d - day <= timedelta(days=366) else None)
                 except ValueError:
                     ok.append(None)
-            first, last = ok if any(ok) else dates.stated_range(text, at)
+            first, last = dates.stated_range(text, at)
+            if any(ok) and (not (first or last) or ok[0] and ok[0] < day):      # looser wording, or "on Monday" said about last Monday
+                first, last = ok
         if first and last and last < first:
             first = last = None
     elif sub in ("road_closed", "road_work"):           # "closed today" says when it began, not when it ends
@@ -1595,8 +1609,11 @@ def place_transit(con, p, ext):
     return spot
 
 def process_batch(con, limit=10):
+    # while the free AI limit is used up, only what needs no AI (railway) or a quick answer (typed) is handled; the rest waits, for a day at most
+    hold = time.time() < _ai["until"]
     posts = con.execute("SELECT * FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?) "
-                        "ORDER BY fetched_at LIMIT ?", (now_iso(), limit)).fetchall()
+                        + ("AND (source IN ('railway', 'citizen', 'demo') OR fetched_at < ?) " if hold else "AND ? != '' ")
+                        + "ORDER BY fetched_at LIMIT ?", (now_iso(), (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(), limit)).fetchall()
     if not posts:
         return 0
     posts = [dict(p) for p in posts]

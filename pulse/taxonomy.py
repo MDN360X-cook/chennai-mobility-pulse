@@ -218,6 +218,10 @@ def settle(sub, text):
         return "suburban_derailment", None
     if main == "metro" and "metro" not in named and (METRO_WORKS.search(t) or METRO_WATER.search(t)):       # metro means the passenger service
         return ("road_closed" if CLOSED.search(t) else "road_work"), None
+    if main == "metro" and "metro" not in named and "suburban" in named:                # a train that is not the metro
+        sub = "suburban_cancelled" if re.search(r"நிறுத்த|ரத்து|cancel|stopp?ed|suspend", t, re.I) else {
+            "metro_station": "suburban_station", "metro_overcrowding": "suburban_overcrowding", "metro_low_frequency": "suburban_low_frequency"}.get(sub, "suburban_delay")
+        main = "suburban"
     if sub in ("accident", "bus_accident"):
         return ("bus_accident" if MTC.search(t) and BUS.search(t) and not OTHER_BUS.search(t) else "accident"), None
     if main == "mtc_bus" and OTHER_BUS.search(t) and not MTC.search(t):
