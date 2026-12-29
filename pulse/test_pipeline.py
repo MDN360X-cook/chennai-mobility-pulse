@@ -2,6 +2,7 @@
 import pipeline as p
 
 def demo():
+    p.ACTIVE_HOURS, p.QUIET_MIN = 3, 60            # these checks were written for the 3 h window; test_daily.py covers 24 h
     assert p.detect_language("Velachery la semma traffic") == "tanglish"
     assert p.detect_language("கிண்டி அருகே விபத்து") == "tamil"
     assert p.detect_language("accident near கிண்டி flyover") == "mixed"

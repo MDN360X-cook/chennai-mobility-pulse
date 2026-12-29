@@ -14,7 +14,7 @@ Sources (no paid APIs, no logins to scraped sites):
 pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-dotenv
 .env: TOMTOM_KEY, BSKY_HANDLE, BSKY_APP_PASSWORD, YT_API_KEY   (all free; any missing source is skipped)
 """
-import os, re, json, sqlite3, hashlib, logging, time
+import os, re, json, sqlite3, hashlib, logging, time, threading
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urljoin, quote, unquote
 from urllib import robotparser
@@ -25,6 +25,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
 
 load_dotenv()
+DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse.db")
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
@@ -154,11 +155,11 @@ def poll_tg_web():
 
 # ---------- 3. News RSS + full article text ----------
 FEEDS = [
-    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
-    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(traffic+OR+accident+OR+waterlogging+OR+MTC+OR+metro)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(போக்குவரத்து+OR+விபத்து+OR+மழை)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
+    "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+    "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:2d&hl=ta&gl=IN&ceid=IN:ta",
     # suburban trains: headlines often say only "EMU"
     "https://news.google.com/rss/search?q=Chennai+(EMU+OR+%22suburban+trains%22+OR+%22local+trains%22+OR+%22line+block%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
     # DT Next's own RSS returns no articles, so read it through a site-limited search
@@ -422,7 +423,7 @@ def poll_official():
 
 # ---------- 4a. Southern Railway, Chennai Division: suburban (EMU/MEMU) line blocks ----------
 # The division lists its press releases as PDFs. Each one states the place, the hours and the dates of the block, usually a day or
-# more ahead, so a notice is put on the map only on those dates and during those hours. Blocks with no hours are not shown.
+# more ahead, so a notice is put on the map only on those dates, until the block ends. Blocks with no hours are not shown.
 SR_PAGE = "https://sr.indianrailways.gov.in/documents/press-release/preview/815"
 SR_TITLE = re.compile(r"PATTERN OF|SUBURBAN|\bM?EMU\b|CANCELL|TIME ?TABLE", re.I)
 SR_SKIP = re.compile(r"\bRPF\b|RESTAURANT|EARNINGS", re.I)
@@ -484,7 +485,7 @@ def _pdf_text(data):
     return "\n".join(pg.extract_text() or "" for pg in PdfReader(BytesIO(data)).pages)
 
 def sr_active(notices, now):
-    """Notices whose block is running at `now`: -> [(id, text, posted_at, link)]."""
+    """Notices for a block later today or running now: -> [(id, text, posted_at, link)]. The text states the hours."""
     revoked = {}
     for n in notices.values():
         for ref, dates in n["revoked"].items():
@@ -494,16 +495,11 @@ def sr_active(notices, now):
         if not n["place"] or day.isoformat() not in n["dates"] or day.isoformat() in revoked.get(n["ref"], ()):
             continue
         at = lambda hm: datetime(day.year, day.month, day.day, int(hm[:2]), int(hm[3:]), tzinfo=IST)
-        start, end = at(n["start"]), at(n["end"])
-        if not start <= now < end:
+        if now >= at(n["end"]):
             continue
-        # an incident stays active for 3 h after its last report, so a longer block is reported again every 2 h, and no report is dated
-        # so late that the incident would outlive the block by more than it has to
-        posted = min(now, max(start, end - timedelta(hours=3)))
-        slot = int((now - start).total_seconds() // 7200)
         text = (f"[Official notice: Southern Railway, Chennai Division] Suburban EMU trains cancelled or cut short today at {n['place']} "
                 f"for a line block, {n['start']} to {n['end']}" + (f" ({n['trains']} trains listed)." if n["trains"] else "."))
-        out.append((f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}:{day}:{slot}", text, iso(posted.astimezone(timezone.utc)), link))
+        out.append((f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}:{day}", text, iso(now.astimezone(timezone.utc)), link))
     return out
 
 def poll_southern_railway():
@@ -539,7 +535,7 @@ def poll_southern_railway():
     live = sr_active(known, now)
     for sid, text, posted, link in live:
         save(con, "official", sid, text, "sr_chennai", posted, link)
-    con.commit(); logging.info("southern railway: %d line block(s) running now", len(live))
+    con.commit(); logging.info("southern railway: %d line block(s) today", len(live))
 
 # ---------- 4b. Indian Railways: trains cancelled, diverted, rescheduled or badly delayed ----------
 # There is no official public Indian Railways (NTES) API. This uses RailRadar (https://railradar.in), an independent third-party service
@@ -787,10 +783,63 @@ def poll_yt_comments():
 # ---------- scheduler ----------
 JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_southern_railway, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
-# ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
-# Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).
+# The minutes apply to FETCH_MODE=live only. YouTube free quota is 10,000 units a day plus 100 searches: live mode uses about 3,100
+# units and 8 searches, one daily fetch about 25 units and 1 search.
+
+FETCH_HOUR = int(os.getenv("FETCH_HOUR") or 9)          # daily mode: the hour of the fetch, Chennai time
+_fetching = threading.Lock()
+
+def requeue(con, since):
+    """Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved)."""
+    cur = con.execute("UPDATE raw_posts SET processed=0, reject_reason=NULL, llm_tries=0, next_try=NULL "
+                      "WHERE processed=1 AND posted_at >= ? AND source NOT IN ('tomtom','railway','citizen','demo') AND NOT EXISTS "
+                      "(SELECT 1 FROM incident_reports r WHERE r.source=raw_posts.source AND r.source_id=raw_posts.source_id)", (since,))
+    con.commit()
+    return cur.rowcount
+
+def yesterday():
+    """Start of yesterday, Chennai time, as a UTC ISO string."""
+    d = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    return d.astimezone(timezone.utc).isoformat()
+
+def fetch_all(catch_up=False):
+    """Every source once, one after another. One source failing never stops the rest."""
+    if not _fetching.acquire(blocking=False):
+        logging.info("fetch already running"); return
+    try:
+        logging.info("daily fetch: started")
+        for fn, _ in JOBS:
+            try:
+                fn()
+            except Exception as ex:
+                logging.warning("%s failed: %s", fn.__name__, type(ex).__name__)
+        con = db()
+        if catch_up:
+            logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
+        set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+        con.commit(); con.close()
+        logging.info("daily fetch: finished, next one at %02d:00", FETCH_HOUR)
+    finally:
+        _fetching.release()
+
+def fetch_due(last, now=None):
+    """Has today's fetch been missed (laptop off or asleep at the fetch hour)?"""
+    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    due = now.replace(hour=FETCH_HOUR, minute=0, second=0, microsecond=0)
+    return now >= due and (last is None or datetime.fromisoformat(last) < due)
+
+def _add_daily(s):
+    con = db(); last = get_cursor(con, "last_fetch"); con.close()
+    # a laptop asleep at the fetch hour runs it on waking (no grace limit), and only once
+    s.add_job(fetch_all, "cron", hour=FETCH_HOUR, minute=0, timezone="Asia/Kolkata", misfire_grace_time=None, coalesce=True, max_instances=1)
+    if last is None or fetch_due(last):
+        s.add_job(fetch_all, args=[last is None], next_run_time=datetime.now(timezone.utc))     # the first run also re-reads yesterday
+    else:
+        logging.info("daily fetch: next one at %02d:00", FETCH_HOUR)
 
 def _add_jobs(s):
+    if DAILY:
+        return _add_daily(s)
     now = datetime.now()
     for fn, minutes in JOBS:
         # ponytail: Reddit RSS allows ~1 request per several seconds per IP, so stagger its jobs
@@ -805,5 +854,11 @@ def start_background():
     return s
 
 if __name__ == "__main__":
-    s = BlockingScheduler()
-    _add_jobs(s); s.start()
+    import sys
+    if "--fetch-now" in sys.argv:                        # one fetch from yesterday until now; a running server reads the results
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+        import pipeline; pipeline.db().close()           # makes sure every column exists
+        fetch_all(catch_up=True)
+    else:
+        s = BlockingScheduler()
+        _add_jobs(s); s.start()

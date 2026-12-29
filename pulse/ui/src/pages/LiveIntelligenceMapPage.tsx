@@ -219,7 +219,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           </div>
 
           <p className="text-[11px] text-[#5A6472] leading-snug">
-            Shows incidents active in the last 3 hours. Older ones leave the map automatically.
+            Shows incidents active in the last 24 hours. Older ones leave the map automatically.
           </p>
 
           <div className="pt-2 border-t border-[#DDE2E8] flex items-center justify-between text-[11px]">

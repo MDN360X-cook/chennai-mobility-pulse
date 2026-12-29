@@ -43,7 +43,11 @@ COMPATIBLE = {"accident": {"accident", "congestion", "road_blocked"},
               # a bus problem at the same place is usually the road problem seen from the bus's side
               "bus_delay": {"bus_delay", "waterlogging", "road_blocked", "congestion", "accident"},
               "bus_breakdown": {"bus_breakdown", "waterlogging", "road_blocked", "congestion"}}
-MERGE_WINDOW_MIN, ACTIVE_HOURS, MIN_RADIUS_M = 60, 3, 500
+MERGE_WINDOW_MIN, MIN_RADIUS_M = 60, 500
+ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident stays on the live map after its last report
+HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
+DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
+LONG_LASTING = {"road_blocked", "train_disruption", "metro_disruption", "road_damage"}   # reports hours apart are the same problem
 MOBILITY_RE = re.compile(
     r"traffic|accident|crash|collision|jam|block|waterlog|flood|thanni|water|bus|metro|train|"
     r"pothole|road|diversion|signal|stuck|closed|crowd|footpath|varala|late|delay|"
@@ -746,12 +750,12 @@ def mark_feed_only(con, inc_id):
     log_evidence(con, inc_id)
 
 # ---------------------------------------------------------------- time and impact intelligence
-QUIET_MIN = 60          # an "ongoing" incident nobody has mentioned for this long is only "potentially resolved"
+QUIET_MIN = ACTIVE_HOURS * 20      # 60 min for a 3 h window, 8 h for 24 h: an "ongoing" incident nobody has mentioned for this long is only "potentially resolved"
 
 def freshness(last_seen, now=None):
     """Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS)."""
     mins = ((now or datetime.now(timezone.utc)) - parse_time(last_seen)).total_seconds() / 60
-    return {"label": "fresh" if mins < 30 else "ageing" if mins < 120 else "stale",
+    return {"label": "fresh" if mins < ACTIVE_HOURS * 10 else "ageing" if mins < ACTIVE_HOURS * 40 else "stale",
             "score": round(max(0.0, 1 - mins / (ACTIVE_HOURS * 60)), 2), "age_min": max(0, int(mins))}
 
 def incident_status(con, inc_id, now=None):
@@ -997,10 +1001,10 @@ def rescore(con, inc_id):
 
 def fuse(con, post, ext, place, lat, lon, radius):
     t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
-    if datetime.now(timezone.utc) - t > timedelta(hours=ACTIVE_HOURS):
-        return None, False                              # old report: stored, never shown as active
+    if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS):
+        return None, False                              # old report: stored, never an incident
     cat = ext["category"]
-    window = (t - timedelta(minutes=MERGE_WINDOW_MIN)).isoformat()
+    window = (t - (timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN))).isoformat()
     best = None
     for inc in con.execute("SELECT * FROM incidents WHERE last_seen > ? "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')", (window,)):
@@ -1106,6 +1110,8 @@ def process_batch(con, limit=10):
                     reject(p, "Railway record too old")
             else:
                 reject(p, "No Chennai station found in the railway record")
+        elif datetime.now(timezone.utc) - parse_time(p["posted_at"]) > timedelta(hours=HISTORY_HOURS):
+            reject(p, f"Older than {HISTORY_HOURS} hours when it was read")      # decided before the AI, to save its daily quota
         elif MOBILITY_RE.search(p["text"] or "") or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
             llm_posts.append(p)
         else:
@@ -1157,6 +1163,8 @@ def process_batch(con, limit=10):
     con.commit()
     for inc_id in to_verify:
         inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        if datetime.now(timezone.utc) - parse_time(inc["last_seen"]) > timedelta(hours=ACTIVE_HOURS):
+            continue                                    # history: today's live traffic must not "confirm" yesterday's report
         last = parse_time(inc["verified_at"]) if inc["verified_at"] else None
         new_reports = inc["n_reports"] != inc["verified_n"]      # fresh evidence can upgrade OR contradict a verdict
         if inc["verification"] != "agency_confirmed" and (new_reports or
@@ -1175,14 +1183,32 @@ def reverify_pending(con):
                            "AND (verified_at IS NULL OR verified_at < ?)", (since, cutoff)).fetchall():
         verify(con, dict(inc)); con.commit()
 
+def last_fetch(con):
+    """Unix time of the last completed daily fetch, or 0."""
+    try:
+        r = con.execute("SELECT value FROM cursors WHERE source='last_fetch'").fetchone()
+    except sqlite3.OperationalError:                    # the collectors have not created the table yet
+        return 0
+    return parse_time(r[0]).timestamp() if r else 0
+
+def reverify_due(con, last_reverify, now):
+    """Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between."""
+    if not DAILY:
+        return now - last_reverify > 300
+    done = last_fetch(con)
+    return done > last_reverify and now - done > 600
+
 def run_forever(stop=None):
     con = db()
-    last_reverify = 0
+    last_reverify = time.time() if DAILY else 0
+    last_sweep = 0
     while not (stop and stop.is_set()):
         try:
             n = process_batch(con)
-            if time.time() - last_reverify > 300:
-                reverify_pending(con); refresh_statuses(con); con.commit(); last_reverify = time.time()
+            if time.time() - last_sweep > 300:
+                refresh_statuses(con); con.commit(); last_sweep = time.time()
+            if reverify_due(con, last_reverify, time.time()):
+                last_reverify = time.time(); reverify_pending(con); con.commit()
         except Exception as e:
             log.exception("worker error: %s", e); n = 0
         time.sleep(1 if n else 5)

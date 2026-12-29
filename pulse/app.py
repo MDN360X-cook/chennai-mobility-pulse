@@ -179,6 +179,8 @@ def api_sources():
         out = []
         for key in dict.fromkeys(list(SOURCE_INFO) + list(rows)):
             name, kind, how, every = SOURCE_INFO.get(key, (key.title(), "Other", "", 0))
+            if every and pipeline.DAILY:
+                every = 1440
             r = rows.get(key)
             last = r["last_fetch"] if r else None
             age = (now - pipeline.parse_time(last)).total_seconds() / 60 if last else None

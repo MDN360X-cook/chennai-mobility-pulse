@@ -69,7 +69,7 @@ export const SourcesEvidencePage: React.FC = () => {
                 </td>
                 <td className="py-3 px-4 text-xs text-[#5A6472] max-w-xs">
                   {s.how}
-                  {s.every_min > 0 && <span className="block">every ~{s.every_min} min</span>}
+                  {s.every_min > 0 && <span className="block">{s.every_min >= 1440 ? 'once a day' : `every ~${s.every_min} min`}</span>}
                 </td>
                 <td className="py-3 px-4">
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-sm ${STATUS_STYLE[s.status]}`}>{s.status}</span>

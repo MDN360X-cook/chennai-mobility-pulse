@@ -165,6 +165,11 @@ Open http://localhost:8000. The React dashboard is pre-built in `ui_dist/`, so N
 
 Without any key it still runs: a rule-based extractor replaces the AI model.
 
+### When data is fetched
+`FETCH_MODE=daily` (default): every source is read once a day at 9 AM Chennai time (`FETCH_HOUR`). If the app was off at 9, it fetches when it next starts. The "how often" columns below apply only to `FETCH_MODE=live`, meant for a live demo.
+
+Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOURS`). Reports 24 to 48 hours old go to history and analytics only. `python collectors.py --fetch-now` fetches from yesterday until now and re-reads posts that were rejected.
+
 ### Environment variables (`.env`)
 | Variable | Needed? | Purpose |
 |---|---|---|

@@ -74,7 +74,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="pb-3 border-b border-[#DDE2E8] flex items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Chennai at a glance</h1>
-          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 3 hours.</p>
+          <p className="text-xs md:text-sm text-[#5A6472]">Incidents active in the last 24 hours.</p>
         </div>
         <button onClick={() => window.print()} className="no-print px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
           Print summary

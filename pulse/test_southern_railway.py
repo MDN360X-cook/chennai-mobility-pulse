@@ -31,9 +31,8 @@ live = c.sr_active(N, ist(2026, 12, 1, 12, 0))
 assert len(live) == 1 and "11:00 to 15:20" in live[0][1] and "Chengalpattu" in live[0][1], live     # the withdrawn 11:40 notice stays off
 assert len(c.sr_active(N, ist(2026, 11, 26, 12, 0))) == 1                                             # its first day was not withdrawn
 assert "15:10" in c.sr_active(N, ist(2026, 11, 28, 12, 0))[0][1]
-assert not c.sr_active(N, ist(2026, 12, 1, 10, 0)) and not c.sr_active(N, ist(2026, 12, 1, 16, 0)) and not c.sr_active(N, ist(2026, 12, 2, 12, 0))
-late = datetime.fromisoformat(c.sr_active(N, ist(2026, 12, 1, 15, 0))[0][2].replace("Z", "+00:00"))
-assert late == ist(2026, 12, 1, 12, 20)                   # leaves the map when the block ends
+assert len(c.sr_active(N, ist(2026, 12, 1, 9, 5))) == 1       # the 9 AM fetch already shows a block that starts at 11:00
+assert not c.sr_active(N, ist(2026, 12, 1, 16, 0)) and not c.sr_active(N, ist(2026, 12, 2, 9, 5))      # over, or not today
 
 for t in ("EMUs on Beach–Tambaram–Chengalpattu route cancelled on December 27", "Southern Railway announces partial and full cancellation of Beach–Chengalpattu EMUs"):
     assert c.MOBILITY.search(t) and p.MOBILITY_RE.search(t), t
