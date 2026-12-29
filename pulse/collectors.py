@@ -16,7 +16,7 @@ pip install requests feedparser beautifulsoup4 trafilatura apscheduler python-do
 """
 import os, re, json, sqlite3, hashlib, logging, time
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urljoin, quote
+from urllib.parse import urljoin, quote, unquote
 from urllib import robotparser
 import requests, feedparser
 from bs4 import BeautifulSoup
@@ -32,7 +32,7 @@ CHENNAI_BBOX = (80.10, 12.85, 80.33, 13.23)        # minLon, minLat, maxLon, max
 MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|pothole|road|diversion|"
                       r"signal|stuck|closed|blocked|போக்குவரத்து|விபத்து|தண்ணீர்|சாலை|"
                       r"vandi|vellam|mazhai|kuzhi|nikkudhu|nikkuthu|nerisal|நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|"
-                      r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown|plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt", re.I)
+                      r"\bm?emus?\b|mrts|suburban|paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown|plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt", re.I)
 
 # ---------- storage ----------
 def db():
@@ -159,6 +159,8 @@ FEEDS = [
     "https://news.google.com/rss/search?q=Chennai+(pothole+OR+%22road+damage%22+OR+%22bridge+closure%22+OR+diversion+OR+construction)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
     "https://news.google.com/rss/search?q=Chennai+(metro+OR+MRTS+OR+%22suburban+train%22+OR+%22train+delay%22)+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
     "https://news.google.com/rss/search?q=சென்னை+(தண்ணீர்+தேக்கம்+OR+சாலை+சேதம்+OR+ரயில்+தாமதம்+OR+மெட்ரோ)+when:1d&hl=ta&gl=IN&ceid=IN:ta",
+    # suburban trains: headlines often say only "EMU"
+    "https://news.google.com/rss/search?q=Chennai+(EMU+OR+%22suburban+trains%22+OR+%22local+trains%22+OR+%22line+block%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
     # DT Next's own RSS returns no articles, so read it through a site-limited search
     "https://news.google.com/rss/search?q=site:dtnext.in+Chennai+(traffic+OR+rain+OR+road+OR+metro+OR+bus)+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
 ]
@@ -418,6 +420,127 @@ def poll_official():
             new += save(con, "official", sid, text[:1500], name, when.isoformat(), link)
     con.commit(); logging.info("official: +%d", new)
 
+# ---------- 4a. Southern Railway, Chennai Division: suburban (EMU/MEMU) line blocks ----------
+# The division lists its press releases as PDFs. Each one states the place, the hours and the dates of the block, usually a day or
+# more ahead, so a notice is put on the map only on those dates and during those hours. Blocks with no hours are not shown.
+SR_PAGE = "https://sr.indianrailways.gov.in/documents/press-release/preview/815"
+SR_TITLE = re.compile(r"PATTERN OF|SUBURBAN|\bM?EMU\b|CANCELL|TIME ?TABLE", re.I)
+SR_SKIP = re.compile(r"\bRPF\b|RESTAURANT|EARNINGS", re.I)
+_MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def parse_sr_list(html, base):
+    """-> [(title, "", date, PDF link)] for train-service notices. The date and title are in the PDF's file name."""
+    out = []
+    for a in BeautifulSoup(html, "html.parser").find_all("a", href=re.compile(r"/sr-view/Chennai/.*\.pdf$", re.I)):
+        name = unquote(a["href"].rsplit("/", 1)[-1])
+        m = re.match(r"\s*(\d{2})\.(\d{2})\.(\d{4})\s*-?\s*(.+)\.pdf$", name, re.I)
+        if not m or not SR_TITLE.search(m[4]) or SR_SKIP.search(m[4]):
+            continue
+        try:
+            when = datetime(int(m[3]), int(m[2]), int(m[1]), tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        title = re.sub(r"\s+", " ", re.sub(r"-?\s*PRESS RELEASE\s*-?", "", m[4], flags=re.I)).strip(" -")
+        out.append((title, "", when, quote(unquote(urljoin(base, a["href"])), safe=":/")))
+    return out
+
+def _sr_dates(s, year):
+    """'26th, 28th & 30th November, 1st December 2026' -> ISO dates. A month without a year takes the next year named, else `year`."""
+    out, days, open_ = [], [], []
+    for d, mon, y in re.findall(r"(\d{1,2})\s*(?:st|nd|rd|th)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(20\d\d)\b", s, re.I):
+        if d:
+            days.append(int(d))
+        elif mon:
+            open_ += [(x, _MONTHS[mon.lower()]) for x in days]; days = []
+        else:
+            out += [(int(y), m, x) for x, m in open_]; open_ = []
+    out += [(year, m, x) for x, m in open_]
+    good = []
+    for y, m, x in out:
+        try: good.append(datetime(y, m, x).date().isoformat())
+        except ValueError: pass
+    return good
+
+def parse_sr_notice(text, year):
+    """-> {ref, place, start, end, dates, trains, revoked: {ref: [dates]}} or None when the notice gives no place, hours and dates."""
+    t = re.sub(r"\s+", " ", text)
+    ref = re.search(r"No\.? ?(PUB/MAS/[\d/]+\d)", t)
+    rev = {}
+    for m in re.finditer(r"Press Release No\.? ?(PUB/MAS/[\d/]+\d) dated [\d.]+(.{0,300}?)STANDS? CANCELLED", t, re.I):
+        rev[m[1]] = _sr_dates(m[2], year)
+    out = {"ref": ref[1] if ref else "", "revoked": rev, "place": None, "dates": []}
+    b = re.search(r"block is permitted (.{3,160}?) from (\d{1,2})[:.](\d{2}) ?hrs\.? to (\d{1,2})[:.](\d{2}) ?hrs\.? (?:on|of) (.{3,160}?)(?:\(|\. |Consequently)", t, re.I)
+    if b:
+        at = re.search(r"\bat (.+?)(?: yard| railway| station|$)", b[1], re.I) or re.search(r"\bbetween (.+?) and ", b[1], re.I)
+        nums = set(re.findall(r"Train No\s*[.:]*\s*(\d{5})", t, re.I))
+        out.update(place=(at[1] if at else b[1]).strip(), start=f"{int(b[2]):02d}:{b[3]}", end=f"{int(b[4]):02d}:{b[5]}",
+                   dates=_sr_dates(b[6], year), trains=len(nums))
+    return out
+
+def _pdf_text(data):
+    from io import BytesIO
+    from pypdf import PdfReader
+    return "\n".join(pg.extract_text() or "" for pg in PdfReader(BytesIO(data)).pages)
+
+def sr_active(notices, now):
+    """Notices whose block is running at `now`: -> [(id, text, posted_at, link)]."""
+    revoked = {}
+    for n in notices.values():
+        for ref, dates in n["revoked"].items():
+            revoked.setdefault(ref, set()).update(dates)
+    out, day = [], now.astimezone(IST).date()
+    for link, n in notices.items():
+        if not n["place"] or day.isoformat() not in n["dates"] or day.isoformat() in revoked.get(n["ref"], ()):
+            continue
+        at = lambda hm: datetime(day.year, day.month, day.day, int(hm[:2]), int(hm[3:]), tzinfo=IST)
+        start, end = at(n["start"]), at(n["end"])
+        if not start <= now < end:
+            continue
+        # an incident stays active for 3 h after its last report, so a longer block is reported again every 2 h, and no report is dated
+        # so late that the incident would outlive the block by more than it has to
+        posted = min(now, max(start, end - timedelta(hours=3)))
+        slot = int((now - start).total_seconds() // 7200)
+        text = (f"[Official notice: Southern Railway, Chennai Division] Suburban EMU trains cancelled or cut short today at {n['place']} "
+                f"for a line block, {n['start']} to {n['end']}" + (f" ({n['trains']} trains listed)." if n["trains"] else "."))
+        out.append((f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}:{day}:{slot}", text, iso(posted.astimezone(timezone.utc)), link))
+    return out
+
+def poll_southern_railway():
+    con, now = db(), datetime.now(timezone.utc)
+    known = json.loads(get_cursor(con, "sr_notices") or "{}")
+    try:
+        if not allowed(SR_PAGE):
+            logging.info("robots.txt blocks %s", SR_PAGE); return
+        r = requests.get(SR_PAGE, headers=UA, timeout=40)
+        r.raise_for_status()
+        items = [x for x in parse_sr_list(r.text, SR_PAGE) if x[2] > now - timedelta(days=OFFICIAL_MAX_DAYS)]
+        if not items:
+            logging.warning("southern railway: no notices found, the page layout may have changed")
+        else:
+            known = {k: v for k, v in known.items() if k in {x[3] for x in items}}
+        new = 0
+        for title, _, when, link in items:
+            if link in known:
+                continue
+            try:
+                p = requests.get(link, headers=UA, timeout=40); p.raise_for_status()
+                known[link] = parse_sr_notice(_pdf_text(p.content), when.year)
+            except Exception as ex:                      # one unreadable PDF must not stop the rest; it is tried again next time
+                logging.warning("southern railway notice failed (%s): %s", title[:60], type(ex).__name__); continue
+            new += save(con, "official", f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}",
+                        f"[Official notice: Southern Railway, Chennai Division, {when:%d %b %Y}] {title}.", "sr_chennai", when.isoformat(), link)
+            time.sleep(1)
+        set_cursor(con, "sr_notices", json.dumps(known))
+        logging.info("southern railway: %d notices listed, %d with place, hours and dates, +%d new", len(items),
+                     sum(bool(n["place"]) for n in known.values()), new)
+    except requests.RequestException as ex:              # site down: the notices already read still apply
+        logging.warning("southern railway unreachable: %s", type(ex).__name__)
+    live = sr_active(known, now)
+    for sid, text, posted, link in live:
+        save(con, "official", sid, text, "sr_chennai", posted, link)
+    con.commit(); logging.info("southern railway: %d line block(s) running now", len(live))
+
 # ---------- 4b. Indian Railways: trains cancelled, diverted, rescheduled or badly delayed ----------
 # There is no official public Indian Railways (NTES) API. This uses RailRadar (https://railradar.in), an independent third-party service
 # that is NOT affiliated with Indian Railways; its live data comes from public railway feeds and passengers' GPS. It needs a key
@@ -425,7 +548,8 @@ def poll_official():
 # one "exceptions" request every 8 hours (about 90 a month). Station boards (delays) cost one request per station per poll, so they are
 # off unless you list stations, e.g. RAILWAY_STATIONS=MAS,MS (Chennai Central, Egmore) and have a paid plan.
 RAIL_BASE = "https://api.railradar.in/v1"
-RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram", re.I)
+RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram|moore market|velachery|avadi|t[ih]+ruvallur|gummidip|chengalpattu|"
+                          r"ponneri|minjur|ennore|pattabiram|basin bridge", re.I)
 RAIL_STATIONS = [c.strip().upper() for c in os.getenv("RAILWAY_STATIONS", "").split(",") if c.strip()]
 RAIL_MIN_DELAY = int(os.getenv("RAILWAY_MIN_DELAY", "60"))          # minutes late before a train counts as a disruption
 RAIL_EVERY_MIN = int(os.getenv("RAILWAY_POLL_MIN", "480"))
@@ -636,7 +760,7 @@ def poll_yt_comments():
     con.commit(); logging.info("youtube comments: %d read, +%d mobility-related", seen, new)
 
 # ---------- scheduler ----------
-JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_reddit, 1), (poll_arctic, 5),
+JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tomtom, 10), (poll_tg_web, 5), (poll_rss, 10), (poll_official, 30), (poll_southern_railway, 30), (poll_reddit, 1), (poll_arctic, 5),
         (poll_bluesky, 10), (poll_mastodon, 10), (find_yt_news_videos, 30), (find_yt_videos, 180), (poll_yt_comments, 10)]
 # ponytail: YouTube free quota is 10,000 units/day. Channel lists: 5 x 48 = 240. Keyword search (100 each) every 3 h = 800.
 # Comments: <= 20 videos x 144 = 2,880. Total about 3,900 (39%).

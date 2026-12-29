@@ -52,7 +52,7 @@ MOBILITY_RE = re.compile(
     r"vandi|vellam|mazhai|rain|kuzhi|pallam|nikkudhu|nikkuthu|nerisal|lorry|flyover|junction|vehicle|"
     # more Tanglish that carries a report with no English word: bridge, collided, fell, tree, closed, way, street, not moving
     r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|"
-    r"ambulance|breakdown|"
+    r"ambulance|breakdown|\bm?emus?\b|mrts|suburban|"
     r"plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt|signel|waterloging|"
     # Tamil script: congestion, flood, rain, pothole, train, bus (பஸ்), vehicle, signal, water standing, stuck, closed / closure, flyover
     r"நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|நிற்க|மூடப்ப|மூடல்|மேம்பால", re.I)
@@ -376,7 +376,7 @@ RULES = [("accident", r"accident|crash|collision|விபத்து|accident 
          ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்"),
          ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)"),
          ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
-         ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|suburban.*(cancel|delay)|ரயில்.*தாமதம்"),
+         ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|(suburban|\bm?emus?\b|mrts).*(cancel|delay|divert|line block)|ரயில்.*தாமதம்"),
          ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
          ("bus_delay", r"bus.*(varala|not (come|arriv)|late|delay|waiting)|no bus"),
          ("overcrowding", r"overcrowd|crowded|packed|romba crowd"),

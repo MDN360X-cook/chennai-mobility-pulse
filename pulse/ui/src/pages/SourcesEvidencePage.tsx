@@ -12,7 +12,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 const NOT_USED: { name: string; why: string }[] = [
   { name: 'X (Twitter), Instagram, Facebook', why: 'No free official access, and scraping them breaks their terms. Not used.' },
-  { name: 'Official agency feeds (traffic police, metro, corporation)', why: 'No authorised real-time feed is available. Only clearly marked simulated advisories exist, for demonstration.' },
+  { name: 'Official agency feeds (traffic police, metro, corporation)', why: 'No live feed is available. Public notice pages of CMRL, MTC and Southern Railway are read instead; typed demo advisories are marked SIMULATED.' },
   { name: 'Citizen messaging apps', why: 'Replies to follow-up messages are simulated. Nothing is sent to real people.' },
 ];
 
