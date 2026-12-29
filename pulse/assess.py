@@ -36,6 +36,9 @@ _flow = {}                                               # (lat, lon rounded ~10
 
 def tomtom_flow(lat, lon):
     """Current vs normal speed and road class at a point (TomTom Flow Segment, same key as the incident feed). None if unavailable."""
+    import demo_ctx
+    if demo_ctx.DEMO:
+        return demo_ctx.get("flow", demo_ctx.flow_key(lat, lon))
     key = os.getenv("TOMTOM_KEY")
     if not key:
         return None

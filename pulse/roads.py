@@ -27,6 +27,9 @@ def nearest(features, lat, lon):
     return best
 
 def locate(lat, lon, reach=REACH_M):
+    import demo_ctx
+    if demo_ctx.DEMO:
+        return demo_ctx.get("road", demo_ctx.road_key(lat, lon, reach))
     key = (round(lat, 4), round(lon, 4), reach)
     if key in _cache:
         return _cache[key]

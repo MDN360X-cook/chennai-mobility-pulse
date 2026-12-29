@@ -6,6 +6,12 @@ _cache = {}                                           # (rounded lat, lon) -> (f
 TTL = 900
 
 def rain(lat, lon):
+    import demo_ctx
+    if demo_ctx.DEMO:                                 # hosted snapshot: the reading saved when it was made
+        v = demo_ctx.get("rain", demo_ctx.rain_key(lat, lon))
+        if v is None:
+            raise RuntimeError("no saved rain reading")
+        return v
     key = (round(lat, 2), round(lon, 2))              # ~1 km; nearby incidents share one request
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < TTL:

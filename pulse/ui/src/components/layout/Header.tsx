@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Bell, RefreshCw, ChevronDown } from 'lucide-react';
 import { NavigationPage } from './Sidebar';
 import { Incident } from '../../types/mobility';
-import { Connection, getReviewer, setReviewer } from '../../api/LiveData';
+import { Connection, getReviewer, setReviewer, useLive } from '../../api/LiveData';
 import { ago } from '../../api/adapter';
 
 interface HeaderProps {
@@ -29,6 +29,7 @@ const CONNECTION_STYLE: Record<Connection, string> = {
   live: 'text-[#0F8F47]',
   connecting: 'text-[#C77700]',
   reconnecting: 'text-[#D12B1F]',
+  snapshot: 'text-[#C77700]',
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -61,7 +62,10 @@ export const Header: React.FC<HeaderProps> = ({
     .slice(0, 5);
 
   const mapTitle = MAP_TITLES[currentPage];
-  const status = connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : 'Reconnecting';
+  const { snapshotAt } = useLive();
+  const status =
+    connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : connection === 'snapshot' ? 'Demo snapshot, read-only' : 'Reconnecting';
+  const snapshotWhen = snapshotAt ? new Date(snapshotAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 
   const toggle = (on: boolean) =>
     `px-2.5 py-1.5 border text-xs font-medium transition-colors ${
@@ -79,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
         <span>Greater Chennai</span>
         <span className={`font-medium ${CONNECTION_STYLE[connection]}`}>
           {status}
-          {lastUpdate ? `, updated ${ago(lastUpdate.toISOString())}` : ''}
+          {connection === 'snapshot' ? (snapshotWhen ? `, taken ${snapshotWhen}` : '') : lastUpdate ? `, updated ${ago(lastUpdate.toISOString())}` : ''}
         </span>
       </div>
 

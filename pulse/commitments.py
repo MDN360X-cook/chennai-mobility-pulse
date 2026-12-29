@@ -90,7 +90,8 @@ def add(con, title, place, deadline, department, actor):
 
 
 def listing(con):
-    init(con); extract(con)
+    if not pipeline.DEMO:                              # the hosted snapshot is read-only and already holds the register
+        init(con); extract(con)
     today = datetime.now(timezone.utc).date()
     out = []
     for c in con.execute("SELECT * FROM commitments ORDER BY COALESCE(deadline,'9999'), id").fetchall():

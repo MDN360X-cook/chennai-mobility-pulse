@@ -15,15 +15,32 @@ from fastapi.staticfiles import StaticFiles
 import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
-import pipeline, review, interact, commitments, weather, roads, assess
+import sys
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx
+from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+if pipeline.DEMO:                                       # hosted read-only snapshot: every module sees the same frozen "now"
+    demo_ctx.freeze_clock(sys.modules[__name__], assess, commitments, review, interact)
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(title="Chennai Mobility Pulse")
 _stop = threading.Event()
 
+@app.middleware("http")
+async def read_only_demo(request, call_next):
+    """In the hosted snapshot nothing can be changed: every write is refused with a clear message."""
+    if pipeline.DEMO and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return JSONResponse({"detail": "This is a read-only demo snapshot. Run the project locally to add or change anything."}, status_code=403)
+    return await call_next(request)
+
+@app.get("/api/mode")
+def api_mode():
+    return {"demo": pipeline.DEMO, "snapshot_at": demo_ctx.SNAPSHOT_AT}
+
 @app.on_event("startup")
 def startup():
+    if pipeline.DEMO:
+        return                                          # no collectors, no analysis worker: a finished snapshot
     pipeline.db().close()                                   # make sure tables exist
     threading.Thread(target=pipeline.run_forever, args=(_stop,), daemon=True).start()
     if os.getenv("NO_COLLECTORS") != "1":
@@ -621,6 +638,8 @@ def incidents():
 
 @app.get("/events")
 async def events():
+    if pipeline.DEMO:
+        return Response(status_code=204)                # 204 tells the browser to stop reconnecting: a snapshot has no live updates
     async def stream():
         last = pipeline.now_iso()
         while True:

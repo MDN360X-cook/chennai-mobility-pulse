@@ -41,7 +41,7 @@ export interface InsightsResponse {
   status_changes: { at: string; incident_id: number; place: string; category: string; old_status: string; new_status: string; note: string }[];
 }
 
-export type Connection = 'connecting' | 'live' | 'reconnecting';
+export type Connection = 'connecting' | 'live' | 'reconnecting' | 'snapshot';
 
 interface LiveData {
   /** every active incident, people-reported and TomTom-only; the UI decides what to show */
@@ -54,6 +54,8 @@ interface LiveData {
   postsTotal: number;
   postsPending: number;
   connection: Connection;
+  /** set on the hosted read-only demo: when the snapshot was taken. There is no live stream then */
+  snapshotAt: string | null;
   lastUpdate: Date | null;
   demoData: boolean;
   /** true once the first /incidents request has finished (successfully or not); until then pages show placeholders */
@@ -85,6 +87,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [connection, setConnection] = useState<Connection>('connecting');
+  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const alive = useRef(true);
 
@@ -133,27 +136,40 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     refresh();
     const every = setInterval(refresh, 60_000);          // also drops incidents that aged out of the active window
 
-    // live updates: the server pushes only the incidents that changed
-    const es = new EventSource('/events');
-    es.onopen = () => setConnection('live');
-    es.onerror = () => setConnection('reconnecting');
-    es.onmessage = (ev) => {
-      try {
-        const rows: BackendIncident[] = JSON.parse(ev.data);
-        setRaw((prev) => {
-          const next = new Map(prev);
-          rows.forEach((r) => (dropped(r) ? next.delete(r.id) : next.set(r.id, r)));
-          return next;
-        });
-        setLastUpdate(new Date());
-      } catch {
-        /* ignore a malformed frame */
-      }
+    // live updates: the server pushes only the incidents that changed. A hosted read-only snapshot has no stream.
+    let es: EventSource | null = null;
+    const openStream = () => {
+      if (!alive.current) return;
+      es = new EventSource('/events');
+      es.onopen = () => setConnection('live');
+      es.onerror = () => setConnection('reconnecting');
+      es.onmessage = (ev) => {
+        try {
+          const rows: BackendIncident[] = JSON.parse(ev.data);
+          setRaw((prev) => {
+            const next = new Map(prev);
+            rows.forEach((r) => (dropped(r) ? next.delete(r.id) : next.set(r.id, r)));
+            return next;
+          });
+          setLastUpdate(new Date());
+        } catch {
+          /* ignore a malformed frame */
+        }
+      };
     };
+    getJSON<{ demo: boolean; snapshot_at: string | null }>('/api/mode')
+      .then((m) => {
+        if (!alive.current) return;
+        if (m.demo) {
+          setSnapshotAt(m.snapshot_at);
+          setConnection('snapshot');
+        } else openStream();
+      })
+      .catch(openStream);
     return () => {
       alive.current = false;
       clearInterval(every);
-      es.close();
+      es?.close();
     };
   }, [refresh]);
 
@@ -173,6 +189,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     postsTotal,
     postsPending,
     connection,
+    snapshotAt,
     lastUpdate,
     demoData,
     loaded,

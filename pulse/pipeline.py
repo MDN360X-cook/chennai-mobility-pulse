@@ -19,7 +19,12 @@ from dotenv import load_dotenv
 load_dotenv()
 log = logging.getLogger("pipeline")
 HERE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(HERE, "pulse.db")
+import sys
+import demo_ctx
+DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
+DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
+if DEMO:
+    demo_ctx.freeze_clock(sys.modules[__name__])       # "now" is the moment the snapshot was taken
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
 
 CATEGORIES = ["congestion", "accident", "road_blocked", "bus_delay", "bus_breakdown",
@@ -58,6 +63,10 @@ PLACE_CUE_RE = re.compile(r"neraya|romba|iruku|irukku|irukkudhu|problem|issue|wo
 
 # ---------------------------------------------------------------- database
 def db():
+    if DEMO:                                            # the snapshot is a finished file: read-only, no schema work
+        con = sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)
+        con.row_factory = sqlite3.Row
+        return con
     con = sqlite3.connect(DB, timeout=30)
     con.row_factory = sqlite3.Row
     try:
