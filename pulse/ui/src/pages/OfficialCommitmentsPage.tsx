@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { shortLabel } from '../api/Categories';
 import { ClipboardCheck, ExternalLink, Plus } from 'lucide-react';
-import { getJSON, getReviewer } from '../api/LiveData';
+import { getJSON, getReviewer, postChange } from '../api/LiveData';
 import { useDay } from '../api/Day';
 
 interface Commitment {
@@ -52,11 +52,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
-    const r = await fetch('/api/commitments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, actor: getReviewer() }),
-    });
+    const r = await postChange('/api/commitments', { ...form, actor: getReviewer() });
     if (!r.ok) { setFormError((await r.json().catch(() => ({}))).detail ?? 'Could not save.'); return; }
     setForm({ title: '', place: '', deadline: '', department: '' });
     setOpen(false);

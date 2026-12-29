@@ -18,3 +18,5 @@ pulse/ui/node_modules/
 
 # hosted demo package (rebuilt by pulse/make_vercel_demo.py)
 vercel_demo/
+*.db.lock
+*.db.part

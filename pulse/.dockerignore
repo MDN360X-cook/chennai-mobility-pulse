@@ -1,0 +1,13 @@
+# keys and data never go into an image
+.env
+.env.*
+*.db
+*.db-*
+*.lock
+backups
+__pycache__
+test_*.py
+ui
+benchmark
+tools
+Dockerfile

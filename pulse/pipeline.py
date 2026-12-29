@@ -20,12 +20,12 @@ load_dotenv()
 log = logging.getLogger("pipeline")
 HERE = os.path.dirname(os.path.abspath(__file__))
 import sys
-import demo_ctx, dates
+import demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
 import planned
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
-DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
+DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
     demo_ctx.freeze_clock(sys.modules[__name__])       # "now" is the moment the snapshot was taken
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}

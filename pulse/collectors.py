@@ -23,12 +23,12 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-import planned
+import planned, settings
 
 load_dotenv()
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse.db")
+DB = settings.DB
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
 CHENNAI_BBOX = (80.10, 12.85, 80.33, 13.23)        # minLon, minLat, maxLon, maxLat
 MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|pothole|road|diversion|"

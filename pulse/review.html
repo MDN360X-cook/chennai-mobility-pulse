@@ -103,7 +103,8 @@ async function msgAct(id, what) {
   if (!r.ok) { const j = await r.json().catch(() => ({})); $('om' + id).textContent = j.detail || ('Error ' + r.status); return; }
   loadOutbox();
 }
-async function stop(ref) { await fetch('/api/interactions/opt-out?author_ref=' + encodeURIComponent(ref), {method: 'POST'}); loadOutbox(); }
+async function stop(ref) { const r = await fetch('/api/interactions/opt-out', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({author_ref: ref, key: $('key').value})});
+  if (!r.ok) alert((await r.json().catch(() => ({}))).detail || 'Error ' + r.status); loadOutbox(); }
 
 async function loadOutbox() {
   const j = await (await fetch('/api/interactions?limit=30')).json();

@@ -269,6 +269,21 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 };
 
 // ---------------------------------------------------------------- reviewer actions (same endpoint as the classic review page)
+/** POST a change. A server that asks for a review key gets it from a prompt; it is kept until this tab closes. */
+export async function postChange(url: string, body: object): Promise<Response> {
+  const send = (key: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, key }) });
+  let r = await send(sessionStorage.getItem('cmp_review_key') ?? '');
+  if (r.status !== 403) return r;
+  const why = await r.clone().json().catch(() => ({}));
+  if (!/review key/i.test(why.detail ?? '')) return r;
+  sessionStorage.removeItem('cmp_review_key');
+  const key = window.prompt('This server asks for the review key.');
+  if (!key) return r;
+  r = await send(key);
+  if (r.status !== 403) sessionStorage.setItem('cmp_review_key', key);
+  return r;
+}
+
 const REVIEWER_KEY = 'cmp_reviewer';
 export const getReviewer = () => localStorage.getItem(REVIEWER_KEY) ?? '';
 export const setReviewer = (name: string) => localStorage.setItem(REVIEWER_KEY, name.trim());
@@ -281,11 +296,7 @@ export async function reviewAction(
   const actor = getReviewer();
   if (!actor) return { ok: false, message: 'Enter your reviewer name first.' };
   try {
-    const r = await fetch(`/api/review/${rawId}/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor, action, reason }),
-    });
+    const r = await postChange(`/api/review/${rawId}/action`, { actor, action, reason });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       return { ok: false, message: j.detail ?? `HTTP ${r.status}` };
@@ -299,9 +310,7 @@ export async function reviewAction(
 
 /** Pin or unpin an incident: pinned ones stay on the map with a permanent label. */
 export async function pinIncident(rawId: number, pinned: boolean): Promise<boolean> {
-  const r = await fetch(`/api/incidents/${rawId}/pin`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }),
-  });
+  const r = await postChange(`/api/incidents/${rawId}/pin`, { pinned });
   if (r.ok) window.dispatchEvent(new Event('pins-changed'));
   return r.ok;
 }

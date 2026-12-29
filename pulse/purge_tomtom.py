@@ -51,6 +51,10 @@ def rebuild(con, i):
         t = p.parse_time(r["posted_at"]) - p.timedelta(minutes=json.loads(r["analysis"] or "{}").get("minutes_ago") or 0)
         first, last = min(first or t, t), max(last or t, t)
     inc = con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone()
+    if not first:                                       # merged into another one, so its reports moved there: only the quotes are left to remove
+        con.execute("UPDATE incidents SET evidence='[]', verify_reason=NULL, status_note='' WHERE id=?", (i,))
+        con.execute("DELETE FROM claim_checks WHERE incident_id=?", (i,))
+        return
     if any(p.parse_time(r[0]) == p.parse_time(inc["first_seen"]) for r in con.execute("SELECT posted_at FROM incident_reports WHERE incident_id=? AND source != 'tomtom'", (i,))):
         first = p.parse_time(inc["first_seen"])         # the stored start is one of its own reports: an earlier notice may only have announced it
     g = next((x for x in p.GAZ.places if x["name"] == inc["place"]), None)       # TomTom may have placed it: use the place's own position
@@ -76,6 +80,8 @@ def delete(con, f, verify=True):
     con.commit()
     for i in f["recheck"] if verify else ():
         inc = con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone()
+        if inc["review_status"] == "merged":
+            continue
         if con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source != 'railway'", (i,)).fetchone():
             p.verify(con, dict(inc))
         else:

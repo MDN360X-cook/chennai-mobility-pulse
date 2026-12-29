@@ -12,16 +12,17 @@ from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 if pipeline.DEMO:                                       # hosted read-only snapshot: every module sees the same frozen "now"
-    demo_ctx.freeze_clock(sys.modules[__name__], assess, commitments, review, interact)
+    demo_ctx.freeze_clock(sys.modules[__name__], assess, commitments, review, interact, days, dates)
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(title="Chennai Mobility Pulse")
 _stop = threading.Event()
@@ -31,7 +32,11 @@ async def read_only_demo(request, call_next):
     """In the hosted snapshot nothing can be changed: every write is refused with a clear message."""
     if pipeline.DEMO and request.method not in ("GET", "HEAD", "OPTIONS"):
         return JSONResponse({"detail": "This is a read-only demo snapshot. Run the project locally to add or change anything."}, status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not settings.origin_ok(request.headers.get("origin"), request.headers.get("host")):
+        return JSONResponse({"detail": "This web page may not change data here. Add its address to ALLOWED_ORIGINS."}, status_code=403)
     return await call_next(request)
+
+app.add_middleware(CORSMiddleware, allow_origins=settings.ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 ALLOW_SIMULATED = os.getenv("ALLOW_SIMULATED") == "1"      # demo only: lets the report form send a made-up agency advisory
 
@@ -43,8 +48,12 @@ def api_mode():
 def startup():
     if pipeline.DEMO:
         return                                          # no collectors, no analysis worker: a finished snapshot
+    settings.check()                                        # not open to other computers without keys
+    settings.only_one()
     pipeline.db().close()                                   # make sure tables exist
-    threading.Thread(target=pipeline.run_forever, args=(_stop,), daemon=True).start()
+    app.state.worker = threading.Thread(target=pipeline.run_forever, args=(_stop,), daemon=True)
+    app.state.worker.start()
+    threading.Thread(target=settings.backup_forever, args=(_stop,), daemon=True).start()
     if os.getenv("NO_COLLECTORS") != "1":
         import collectors
         app.state.sched = collectors.start_background()
@@ -52,6 +61,24 @@ def startup():
 @app.on_event("shutdown")
 def shutdown():
     _stop.set()
+
+@app.get("/healthz")
+def healthz():
+    """For a server's health check: 200 while the database answers and the analysis worker runs, else 503."""
+    try:
+        con = pipeline.db()
+        try:
+            con.execute("SELECT 1 FROM incidents LIMIT 1").fetchone()
+            done = pipeline.last_success(con)
+        finally:
+            con.close()
+        database = True
+    except sqlite3.Error:
+        database, done = False, 0
+    worker = pipeline.DEMO or bool(getattr(app.state, "worker", None) and app.state.worker.is_alive())
+    ok = database and worker
+    return JSONResponse({"ok": ok, "database": database, "worker": worker, "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None},
+                        status_code=200 if ok else 503)
 
 def _date(text):
     """'2026-12-29' -> itself, '' -> None. A date that is not a date, or has not come yet, is refused."""
@@ -342,9 +369,7 @@ def api_review_queue(hours: int = 24):
 
 @app.post("/api/review/{inc_id}/action")
 def api_review_action(inc_id: int, a: ReviewAction):
-    expected = os.getenv("REVIEW_KEY")                        # optional shared key; real accounts are future work
-    if expected and a.key != expected:
-        raise HTTPException(403, "Wrong or missing review key.")
+    _check_key(a.key)                                         # optional shared key; real accounts are future work
     con = pipeline.db()
     try:
         out = review.act(con, inc_id, a.action, a.actor, a.reason, a.category, a.place, a.merge_into)
@@ -382,7 +407,7 @@ def api_planned_action(event_id: int, a: PlannedAction):
 
 def _check_key(key):
     expected = os.getenv("REVIEW_KEY")
-    if expected and key != expected:
+    if expected and not hmac.compare_digest((key or "").encode(), expected.encode()):
         raise HTTPException(403, "Wrong or missing review key.")
 
 class DraftReq(BaseModel):
@@ -432,9 +457,15 @@ def api_approve(inter_id: int, a: MsgAction):
 def api_msg_reject(inter_id: int, a: MsgAction):
     return _msg(lambda c, i: interact.reject(c, i, a.actor, a.reason), inter_id, a)
 
+class OptOut(BaseModel):
+    author_ref: str
+    key: str = ""
+
 @app.post("/api/interactions/opt-out")
-def api_opt_out(author_ref: str):
+def api_opt_out(b: OptOut):
     """Simulates the reporter replying STOP."""
+    _check_key(b.key)
+    author_ref = b.author_ref
     return _with_db(lambda c: interact.opt_out(c, author_ref))
 
 @app.get("/api/review/log")
