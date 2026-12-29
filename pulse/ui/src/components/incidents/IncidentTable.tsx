@@ -30,7 +30,6 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   emptyHint,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [severityFilter, setSeverityFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [sortField, setSortField] = useState<SortField>('priorityScore');
@@ -47,13 +46,12 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
         item.locality.toLowerCase().includes(searchTerm.toLowerCase()) ||
         item.id.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchCategory = categoryFilter === 'ALL' || item.category === categoryFilter;
       const matchSeverity = severityFilter === 'ALL' || item.severity === severityFilter;
       const matchStatus = statusFilter === 'ALL' || item.verificationStatus === statusFilter;
 
-      return matchSearch && matchCategory && matchSeverity && matchStatus;
+      return matchSearch && matchSeverity && matchStatus;
     });
-  }, [incidents, searchTerm, categoryFilter, severityFilter, statusFilter]);
+  }, [incidents, searchTerm, severityFilter, statusFilter]);
 
   // Sort
   const sortedData = useMemo(() => {
@@ -110,23 +108,6 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
         {/* Dropdown Filters */}
         <div className="flex items-center gap-2 flex-wrap text-xs md:text-sm">
           <select
-            value={categoryFilter}
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="px-2.5 py-1.5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[#FFC20E]"
-          >
-            <option value="ALL">All categories</option>
-            <option value="Traffic Congestion">Traffic congestion</option>
-            <option value="Waterlogging & Drainage">Waterlogging & drainage</option>
-            <option value="Potholes & Road Damage">Road damage</option>
-            <option value="Road Closures & Diversions">Road closures</option>
-            <option value="Accidents & Hazards">Accidents & hazards</option>
-            <option value="Public Transport Disruptions">Public transport</option>
-          </select>
-
-          <select
             value={severityFilter}
             onChange={(e) => {
               setSeverityFilter(e.target.value);
@@ -156,11 +137,10 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
             <option value="CONFLICTING">Conflicting</option>
           </select>
 
-          {(searchTerm || categoryFilter !== 'ALL' || severityFilter !== 'ALL' || statusFilter !== 'ALL') && (
+          {(searchTerm || severityFilter !== 'ALL' || statusFilter !== 'ALL') && (
             <button
               onClick={() => {
                 setSearchTerm('');
-                setCategoryFilter('ALL');
                 setSeverityFilter('ALL');
                 setStatusFilter('ALL');
                 setCurrentPage(1);
@@ -239,7 +219,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                       <div className="font-semibold text-sm text-[#14181F] group-hover:text-[#14181F] transition-colors truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#5A6472] truncate">{item.category}</div>
+                      <div className="text-xs text-[#5A6472] truncate">{item.category}{item.longDistance && ' · Long-distance train'}</div>
                     </td>
 
                     {/* Location */}

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Incident, Hotspot, IncidentCategory } from '../../types/mobility';
+import { Incident, Hotspot } from '../../types/mobility';
 import { CHENNAI_GCC_BOUNDARY, CHENNAI_OUTSIDE_MASK_GEOJSON } from '../../data/chennaiBoundary';
+import { iconOf } from '../../api/Categories';
 import { LiveTrafficLabel, useLiveTraffic } from '../../api/LiveTraffic';
 import { ZoomIn, ZoomOut, RotateCcw, Layers, MapPin } from 'lucide-react';
 
@@ -13,9 +14,6 @@ interface ChennaiLeafletMapProps {
   activeLayers: {
     incidents: boolean;
     hotspots: boolean;
-    trafficCongestion: boolean;
-    roadClosures: boolean;
-    waterlogging: boolean;
   };
   /** pinned incidents: a numbered badge on the map that stays, matched to the label cards */
   pins?: { n: number; id: number; lat: number; lon: number; band: string }[];
@@ -25,15 +23,6 @@ interface ChennaiLeafletMapProps {
   compactLegend?: boolean;
 }
 
-const CATEGORY_COLORS: Record<IncidentCategory, string> = {
-  'Traffic Congestion': '#14181F',
-  'Waterlogging & Drainage': '#0F8F47',
-  'Potholes & Road Damage': '#C77700',
-  'Road Closures & Diversions': '#566070',
-  'Accidents & Hazards': '#D12B1F',
-  'Public Transport Disruptions': '#0F8F47',
-};
-
 const SEVERITY_COLORS: Record<string, string> = {
   LOW: '#0F8F47',
   MEDIUM: '#C77700',
@@ -41,33 +30,9 @@ const SEVERITY_COLORS: Record<string, string> = {
   CRITICAL: '#D12B1F',
 };
 
-// One icon per kind of problem (Lucide icon shapes). Colour shows severity; the icon shows what the problem is.
-const CATEGORY_SVG: Record<IncidentCategory, string> = {
-  'Traffic Congestion':
-    '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
-  'Waterlogging & Drainage':
-    '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
-  'Potholes & Road Damage':
-    '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-  'Road Closures & Diversions':
-    '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
-  'Accidents & Hazards':
-    '<path d="M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
-  'Public Transport Disruptions':
-    '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
-};
-
-const svgIcon = (cat: IncidentCategory, color: string, size: number) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${CATEGORY_SVG[cat] ?? ''}</svg>`;
-
-const LEGEND_TYPES: [IncidentCategory, string][] = [
-  ['Traffic Congestion', 'Traffic'],
-  ['Waterlogging & Drainage', 'Waterlogging'],
-  ['Potholes & Road Damage', 'Road damage'],
-  ['Road Closures & Diversions', 'Closure'],
-  ['Accidents & Hazards', 'Accident / hazard'],
-  ['Public Transport Disruptions', 'Public transport'],
-];
+// One icon per kind of problem (from the category list). Colour shows severity; the icon shows what the problem is.
+const svgIcon = (svg: string, color: string, size: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`;
 
 export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   incidents,
@@ -80,6 +45,8 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   className = '',
   compactLegend = false,
 }) => {
+  // the legend explains only the icons that are on the map
+  const legendTypes = [...new Map(incidents.map((i) => iconOf(i.sub ?? i.categoryRaw)).map((x) => [x.key, x])).values()];
   const [legendOpen, setLegendOpen] = useState(!compactLegend);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -235,12 +202,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     // 2. Incident Markers
     if (activeLayers.incidents) {
       incidents.forEach((inc) => {
-        if (inc.category === 'Traffic Congestion' && !activeLayers.trafficCongestion) return;
-        if (inc.category === 'Road Closures & Diversions' && !activeLayers.roadClosures) return;
-        if (inc.category === 'Waterlogging & Drainage' && !activeLayers.waterlogging) return;
-
         const isSelected = selectedIncident?.id === inc.id;
-        const color = CATEGORY_COLORS[inc.category] || '#14181F';
         const isCritical = inc.severity === 'CRITICAL';
 
         // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
@@ -256,7 +218,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
               box-shadow: 0 1px 6px rgba(24, 50, 71, .5);
               display: flex; align-items: center; justify-content: center;
               cursor: pointer;
-            ">${svgIcon(inc.category, '#FFFFFF', isSelected ? 22 : 18)}</div>
+            ">${svgIcon(iconOf(inc.sub ?? inc.categoryRaw).svg, '#FFFFFF', isSelected ? 22 : 18)}</div>
           </div>
         `;
 
@@ -394,11 +356,11 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
           <span className="font-semibold text-[#14181F]">Problem</span>
-          {LEGEND_TYPES.map(([cat, label]) => (
-            <div key={cat} className="flex items-center gap-1.5">
+          {legendTypes.map(({ key, label, svg }) => (
+            <div key={key} className="flex items-center gap-1.5">
               <span
                 className="w-5 h-5 rounded-full bg-[#5A6472] flex items-center justify-center"
-                dangerouslySetInnerHTML={{ __html: svgIcon(cat, '#FFFFFF', 12) }}
+                dangerouslySetInnerHTML={{ __html: svgIcon(svg, '#FFFFFF', 12) }}
               />
               <span>{label}</span>
             </div>

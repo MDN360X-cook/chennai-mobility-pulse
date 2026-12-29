@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { Incident } from '../types/mobility';
 import { IncidentTable } from '../components/incidents/IncidentTable';
 import { Plus, FileDown, Send } from 'lucide-react';
+import { CategoryFilter } from '../api/Categories';
 import { sendTestReport, useLive } from '../api/LiveData';
 import { useToast } from '../components/ui/Toast';
 import { VERIFICATION_LABEL } from '../api/adapter';
 
 interface IncidentManagementPageProps {
+  /** before the category filter */
+  all: Incident[];
   incidents: Incident[];
   selectedIncident: Incident | null;
   onSelectIncident: (incident: Incident) => void;
@@ -16,6 +19,7 @@ interface IncidentManagementPageProps {
 }
 
 export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
+  all,
   incidents,
   selectedIncident,
   onSelectIncident,
@@ -50,13 +54,13 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   };
 
   const exportCsv = () => {
-    const headers = ['ID', 'Title', 'Category', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin'];
+    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = incidents.map((inc) => [
-      inc.id, inc.title, inc.category, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
+      inc.id, inc.title, inc.category, inc.main, inc.sub, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
       VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
     ].map(q).join(','));
-    const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\ufeff' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = `chennai_incidents_${new Date().toISOString().split('T')[0]}.csv`;
@@ -119,6 +123,8 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
           {reportMsg && <p className="text-xs text-[#5A6472]">{reportMsg}</p>}
         </form>
       )}
+
+      <CategoryFilter items={all} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">

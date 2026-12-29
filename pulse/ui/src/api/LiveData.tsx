@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Hotspot, Incident, SourceHealth } from '../types/mobility';
+import { useCategories } from './Categories';
 import { BackendCluster, BackendIncident, toHotspots, toIncident, withRelated } from './adapter';
 
 export async function getJSON<T>(url: string): Promise<T> {
@@ -30,14 +31,15 @@ export interface TrendDay {
 }
 export interface TrendsResponse {
   days: TrendDay[];
-  category_change: { category: string; recent: number; previous: number; change_pct: number | null }[];
+  /** by subcategory ID */
+  sub_change: { category: string; recent: number; previous: number }[];
   recent_window_days: number;
   note: string;
   demo_data?: boolean;
 }
 export interface InsightsResponse {
   emerging: { place: string; category: string; [k: string]: unknown }[];
-  recurring: { place: string; category: string; days: number; incidents: number }[];
+  recurring: { place: string; category: string; sub_category: string; days: number; incidents: number }[];
   status_changes: { at: string; incident_id: number; place: string; category: string; old_status: string; new_status: string; note: string }[];
 }
 
@@ -93,6 +95,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
   const [lastFetch, setLastFetch] = useState<string | null>(null);
   const [allowSimulated, setAllowSimulated] = useState(false);
+  const { ready: typesReady, query } = useCategories();
   const alive = useRef(true);
 
   const loadIncidents = useCallback(async () => {
@@ -113,10 +116,10 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const loadSecondary = useCallback(async () => {
     const [c, l, s, t, i] = await Promise.allSettled([
-      getJSON<{ clusters: BackendCluster[] }>('/api/map/clusters?hours=24'),
+      getJSON<{ clusters: BackendCluster[] }>(`/api/map/clusters?hours=24${query}`),
       getJSON<{ localities: LocalityStat[] }>('/api/analytics/localities?days=30'),
       getJSON<{ sources: SourceHealth[] }>('/api/sources'),
-      getJSON<TrendsResponse>('/api/analytics/trends?days=14'),
+      getJSON<TrendsResponse>(`/api/analytics/trends?days=14${query}`),
       getJSON<InsightsResponse>('/api/trends'),
     ]);
     if (!alive.current) return;
@@ -128,17 +131,18 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTrends(t.value);
     }
     if (i.status === 'fulfilled') setInsights(i.value);
-  }, []);
+  }, [query]);
 
   const refresh = useCallback(() => {
     loadIncidents();
     loadSecondary();
   }, [loadIncidents, loadSecondary]);
 
+  // on arrival, when the category filter changes, and every minute (which also drops incidents that aged out of the active window)
   useEffect(() => {
     alive.current = true;
-    refresh();
-    const every = setInterval(refresh, 60_000);          // also drops incidents that aged out of the active window
+    loadIncidents();
+    const every = setInterval(loadIncidents, 60_000);
 
     // live updates: the server pushes only the incidents that changed. A hosted read-only snapshot has no stream.
     let es: EventSource | null = null;
@@ -175,13 +179,19 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       clearInterval(every);
       es?.close();
     };
-  }, [refresh]);
+  }, [loadIncidents]);
+
+  useEffect(() => {
+    loadSecondary();
+    const every = setInterval(loadSecondary, 60_000);
+    return () => clearInterval(every);
+  }, [loadSecondary]);
 
   const incidents = useMemo(
     () => withRelated([...raw.values()].map(toIncident)).sort((a, b) => b.priorityScore - a.priorityScore),
-    [raw],
+    [raw, typesReady],               // the names come from the category list
   );
-  const hotspots = useMemo(() => toHotspots(clusters), [clusters]);
+  const hotspots = useMemo(() => toHotspots(clusters), [clusters, typesReady]);
 
   const value: LiveData = {
     incidents,

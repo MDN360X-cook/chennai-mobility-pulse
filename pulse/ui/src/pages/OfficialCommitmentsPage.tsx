@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { shortLabel } from '../api/Categories';
 import { ClipboardCheck, ExternalLink, Plus } from 'lucide-react';
 import { getJSON, getReviewer } from '../api/LiveData';
 
@@ -15,7 +16,7 @@ interface Commitment {
   state: 'upcoming' | 'no_deadline' | 'overdue_reported' | 'overdue_quiet';
   state_note: string;
   incident_count: number;
-  incidents: { id: number; category: string; place: string; last_seen: string; severity_band: string; summary: string }[];
+  incidents: { id: number; category: string; sub_category?: string | null; place: string; last_seen: string; severity_band: string; summary: string }[];
 }
 
 interface Props {
@@ -130,7 +131,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
                 {c.incidents.map((i) => (
                   <li key={i.id}>
                     <button onClick={() => onNavigateToIncident?.(String(i.id))} className="text-xs px-2 py-1 border border-[#DDE2E8] rounded-sm hover:bg-[#F3F5F8]">
-                      #{i.id} {i.category.replace(/_/g, ' ')} · {i.severity_band}
+                      #{i.id} {shortLabel(i.sub_category ?? i.category)} · {i.severity_band}
                     </button>
                   </li>
                 ))}

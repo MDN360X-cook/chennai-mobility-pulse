@@ -1,8 +1,9 @@
 import React from 'react';
 import { AlertTriangle, Flame, History, Repeat, Zap } from 'lucide-react';
 import { Incident } from '../types/mobility';
+import { pairLabel } from '../api/Categories';
 import { useLive } from '../api/LiveData';
-import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, uiCategory } from '../api/adapter';
+import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago } from '../api/adapter';
 
 interface AIIntelligencePageProps {
   incidents: Incident[];
@@ -99,9 +100,9 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
             <p className="text-sm text-[#5A6472]">No repeat problems yet. This needs more days of data.</p>
           ) : (
             (insights?.recurring ?? []).map((r) => (
-              <div key={r.place + r.category} className="text-sm flex items-center justify-between py-1.5 border-b border-[#DDE2E8] last:border-0">
+              <div key={r.place + r.sub_category} className="text-sm flex items-center justify-between py-1.5 border-b border-[#DDE2E8] last:border-0">
                 <span className="text-[#14181F]">
-                  <strong>{r.place}</strong> · {uiCategory(r.category)}
+                  <strong>{r.place}</strong> · {pairLabel(r.sub_category)}
                 </span>
                 <span className="text-xs text-[#5A6472]">
                   {r.days} days, {r.incidents} incidents

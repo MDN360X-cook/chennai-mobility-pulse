@@ -8,7 +8,6 @@ import {
   EvidenceRecord,
   Hotspot,
   Incident,
-  IncidentCategory,
   IncidentTimelineEvent,
   LifecycleStatus,
   RelatedIncidentSummary,
@@ -16,6 +15,7 @@ import {
   SourcePlatform,
   VerificationStatus,
 } from '../types/mobility';
+import { mainOf, pairLabel, shortLabel } from './Categories';
 
 // ---------------------------------------------------------------- backend shapes (only the fields we read)
 export interface BackendReport {
@@ -32,6 +32,11 @@ export interface BackendReport {
 export interface BackendIncident {
   id: number;
   category: string;
+  main_category?: string | null;
+  sub_category?: string | null;
+  category_note?: string | null;
+  long_distance?: number;
+  related?: { id: number; role: 'cause' | 'effect' }[];
   place: string;
   lat: number;
   lon: number;
@@ -76,36 +81,6 @@ export interface BackendIncident {
 }
 
 // ---------------------------------------------------------------- small maps and formatters
-const CATEGORY: Record<string, IncidentCategory> = {
-  congestion: 'Traffic Congestion',
-  accident: 'Accidents & Hazards',
-  road_blocked: 'Road Closures & Diversions',
-  waterlogging: 'Waterlogging & Drainage',
-  road_damage: 'Potholes & Road Damage',
-  bus_delay: 'Public Transport Disruptions',
-  bus_breakdown: 'Public Transport Disruptions',
-  overcrowding: 'Public Transport Disruptions',
-  metro_disruption: 'Public Transport Disruptions',
-  train_disruption: 'Public Transport Disruptions',
-  pedestrian: 'Accidents & Hazards',
-};
-
-export const uiCategory = (raw: string): IncidentCategory => CATEGORY[raw] ?? 'Traffic Congestion';
-
-const ISSUE_NAME: Record<string, string> = {
-  congestion: 'Traffic congestion',
-  accident: 'Accident',
-  road_blocked: 'Road blocked',
-  waterlogging: 'Waterlogging',
-  road_damage: 'Road damage / potholes',
-  bus_delay: 'Bus delay',
-  bus_breakdown: 'Bus breakdown',
-  overcrowding: 'Overcrowding',
-  metro_disruption: 'Metro disruption',
-  train_disruption: 'Train disruption',
-  pedestrian: 'Footpath / pedestrian problem',
-};
-
 const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: EvidenceRecord['sourceType'] }> = {
   reddit: { label: 'Reddit post', platform: 'Reddit', type: 'Social Discussion' },
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
@@ -235,7 +210,7 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
   const ev: { at: string; item: IncidentTimelineEvent }[] = [];
   ev.push({
     at: inc.first_seen,
-    item: { timestamp: fmtTime(inc.first_seen), event: `First detected as ${ISSUE_NAME[inc.category] ?? inc.category} at ${inc.place}`, actor: 'System', type: 'detection' },
+    item: { timestamp: fmtTime(inc.first_seen), event: `First detected as ${shortLabel(inc.sub_category ?? inc.category)} at ${inc.place}`, actor: 'System', type: 'detection' },
   });
   inc.reports.slice(0, 12).forEach((r) => {
     if (!r.posted_at) return;
@@ -272,7 +247,8 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
 }
 
 export function toIncident(inc: BackendIncident): Incident {
-  const cat = CATEGORY[inc.category] ?? 'Traffic Congestion';
+  // no subcategory means a person still has to decide (overcrowding with no bus, metro or train named)
+  const type = inc.sub_category ?? inc.category;
   const reports = inc.reports ?? [];
   const lang = (inc.language ?? reports[0]?.analysis?.language ?? 'english').toLowerCase();
   const verification = VERIFICATION[inc.verification] ?? 'UNVERIFIED';
@@ -301,8 +277,13 @@ export function toIncident(inc: BackendIncident): Incident {
   return {
     id: String(inc.id),
     rawId: inc.id,
-    title: `${ISSUE_NAME[inc.category] ?? inc.category} at ${inc.place}`,
-    category: cat,
+    title: `${shortLabel(type)} at ${inc.place}`,
+    category: pairLabel(type),
+    main: inc.sub_category ? mainOf(inc.sub_category) : null,
+    sub: inc.sub_category ?? null,
+    categoryNote: inc.category_note,
+    longDistance: !!inc.long_distance,
+    linked: inc.related ?? [],
     categoryRaw: inc.category,
     location: inc.place,
     locality: inc.place,
@@ -341,7 +322,7 @@ export function toIncident(inc: BackendIncident): Incident {
       extractedComplaint: inc.summary?.replace(/^\[DEMO\]\s*/, '') || reports[0]?.text || '',
       detectedLanguage: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : 'Tanglish / Mixed',
       infrastructureSentiment: topSentiment ? topSentiment[0].toUpperCase() + topSentiment.slice(1) : 'Not stated',
-      classification: `${ISSUE_NAME[inc.category] ?? inc.category}${inc.authority ? ` · routed to ${inc.authority}` : ''}`,
+      classification: `${pairLabel(type)}${inc.authority ? ` · routed to ${inc.authority}` : ''}`,
       locationExtraction: `${inc.place} (${inc.lat.toFixed(4)}° N, ${inc.lon.toFixed(4)}° E)`,
       duplicateDetectionCount: reports.filter((r) => r.relation && r.relation !== 'original').length,
     },
@@ -351,16 +332,16 @@ export function toIncident(inc: BackendIncident): Incident {
   };
 }
 
-/** Fill each incident's "related" list: other incidents within 1.5 km. Needs the whole list, so it runs after toIncident. */
+/** Fill each incident's "related" list: the ones the system linked to it, then others within 1.5 km. Needs the whole list, so it runs after toIncident. */
 export function withRelated(list: Incident[]): Incident[] {
   return list.map((inc) => {
     const related: RelatedIncidentSummary[] = list
       .filter((o) => o.id !== inc.id)
-      .map((o) => ({ o, d: haversine(inc.coordinates, o.coordinates) }))
-      .filter((x) => x.d <= 1500)
-      .sort((a, b) => a.d - b.d)
+      .map((o) => ({ o, d: haversine(inc.coordinates, o.coordinates), link: inc.linked.find((l) => String(l.id) === o.id)?.role }))
+      .filter((x) => x.link || x.d <= 1500)
+      .sort((a, b) => Number(!!b.link) - Number(!!a.link) || a.d - b.d)
       .slice(0, 5)
-      .map(({ o, d }) => ({ id: o.id, title: o.title, category: o.category, locality: o.locality, distanceMeters: Math.round(d), severity: o.severity }));
+      .map(({ o, d, link }) => ({ link, id: o.id, title: o.title, category: o.category, locality: o.locality, distanceMeters: Math.round(d), severity: o.severity }));
     return { ...inc, relatedIncidents: related };
   });
 }
@@ -372,13 +353,13 @@ export interface BackendCluster {
   incidents: number;
   reports: number;
   places: string[];
-  categories: Record<string, number>;
+  subs: Record<string, number>;
   max_severity: number;
 }
 
 export function toHotspots(clusters: BackendCluster[]): Hotspot[] {
   return clusters.map((c, i) => {
-    const top = Object.entries(c.categories).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'congestion';
+    const top = Object.entries(c.subs).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'congestion';
     return {
       id: `cluster-${i}`,
       name: c.places.join(', '),
@@ -387,7 +368,7 @@ export function toHotspots(clusters: BackendCluster[]): Hotspot[] {
       coordinates: [c.lat, c.lon] as [number, number],
       activeIncidentCount: c.incidents,
       trend: `${c.incidents} incident${c.incidents === 1 ? '' : 's'} · ${c.reports} report${c.reports === 1 ? '' : 's'}`,
-      primaryCategory: CATEGORY[top] ?? 'Traffic Congestion',
+      primaryCategory: pairLabel(top),
       confidence: 0,
       riskLevel: c.max_severity >= 80 ? 'CRITICAL' : c.max_severity >= 55 ? 'ELEVATED' : 'MODERATE',
       speedReductionPercent: 0,

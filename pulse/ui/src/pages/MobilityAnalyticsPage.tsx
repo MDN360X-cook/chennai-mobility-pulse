@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AnalyticsCharts, Range } from '../components/analytics/AnalyticsCharts';
+import { CategoryFilter } from '../api/Categories';
 import { Incident } from '../types/mobility';
 
 const RANGES: { id: Range; label: string }[] = [
@@ -9,7 +10,7 @@ const RANGES: { id: Range; label: string }[] = [
   { id: 90, label: '90 days' },
 ];
 
-export const MobilityAnalyticsPage: React.FC<{ incidents: Incident[] }> = ({ incidents }) => {
+export const MobilityAnalyticsPage: React.FC<{ all: Incident[]; incidents: Incident[] }> = ({ all, incidents }) => {
   const [days, setDays] = useState<Range>(14);
 
   return (
@@ -32,6 +33,8 @@ export const MobilityAnalyticsPage: React.FC<{ incidents: Incident[] }> = ({ inc
           ))}
         </div>
       </div>
+
+      <CategoryFilter items={all} />
 
       <AnalyticsCharts days={days} incidents={incidents} />
     </div>

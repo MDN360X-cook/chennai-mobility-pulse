@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
+import { CategoryFilter } from '../api/Categories';
 import { useLive } from '../api/LiveData';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
@@ -16,6 +17,8 @@ import {
 } from 'lucide-react';
 
 interface OverviewPageProps {
+  /** before the category filter */
+  all: Incident[];
   incidents: Incident[];
   hotspots: Hotspot[];
   onSelectIncident: (incident: Incident) => void;
@@ -25,6 +28,7 @@ interface OverviewPageProps {
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
+  all,
   incidents,
   hotspots,
   onSelectIncident,
@@ -34,14 +38,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 }) => {
   const live = useLive();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
   const [activeLayers] = useState({
     incidents: true,
     hotspots: true,
-    trafficCongestion: true,
-    roadClosures: true,
-    waterlogging: true,
   });
 
   // Top 4 critical / high priority incidents for "Needs attention"
@@ -51,12 +51,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   const top = needsAttentionIncidents[0];
   const week = live.trends?.days.slice(-7) ?? [];
-
-  // Filter map incidents based on category filter
-  const mapIncidents = incidents.filter((inc) => {
-    if (selectedCategory === 'ALL') return true;
-    return inc.category === selectedCategory;
-  });
 
   const handleItemClick = (inc: Incident) => {
     setSelectedIncident(inc);
@@ -76,6 +70,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </button>
       </div>
 
+      <CategoryFilter items={all} />
+
       {/* 2. Key numbers as one ledger row (counted from the live data) */}
       {!live.loaded ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#FFFFFF] border border-[#DDE2E8] divide-x divide-[#DDE2E8]" aria-busy="true">
@@ -93,7 +89,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <span className="text-xs text-[#5A6472] block">Active incidents</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">{incidents.length}</span>
           <span className="text-[11px] text-[#5A6472]">
-            {live.incidents.filter((i) => !i.feedOnly).length} reported, {live.incidents.filter((i) => i.feedOnly).length} from railway records only
+            {incidents.length === all.length ? `${incidents.filter((i) => !i.feedOnly).length} reported, ${live.incidents.filter((i) => i.feedOnly).length} more from railway records only` : `of ${all.length} in all categories`}
           </span>
         </div>
         <div className="px-4 py-3">
@@ -111,7 +107,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Waiting for a reviewer</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
-            {live.incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length}
+            {incidents.filter((i) => !i.feedOnly && i.reviewStatus === 'pending').length}
           </span>
           <a href="/review" target="_blank" rel="noreferrer" className="text-[11px] text-[#14181F] underline">Open review queue</a>
         </div>
@@ -130,29 +126,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {/* Category Filter Pills */}
-                <div className="flex flex-wrap items-center gap-1">
-                  {[
-                    { id: 'ALL', label: 'All' },
-                    { id: 'Traffic Congestion', label: 'Traffic' },
-                    { id: 'Waterlogging & Drainage', label: 'Waterlogging' },
-                    { id: 'Potholes & Road Damage', label: 'Road damage' },
-                    { id: 'Road Closures & Diversions', label: 'Closures' },
-                  ].map((cat) => (
-                    <button
-                      key={cat.id}
-                      onClick={() => setSelectedCategory(cat.id)}
-                      className={`px-2 py-0.5 text-xs rounded-sm font-medium transition-colors ${
-                        selectedCategory === cat.id
-                          ? 'bg-[#FFC20E] text-[#14181F]'
-                          : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-
                 <button
                   onClick={onNavigateToMap}
                   className="text-xs font-semibold text-[#14181F] hover:underline flex items-center gap-1 pl-1"
@@ -167,7 +140,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="relative flex-1 min-h-[430px] lg:min-h-[460px] w-full rounded-sm overflow-hidden border border-[#DDE2E8]">
             <div className="absolute inset-0">
             <ChennaiLeafletMap
-              incidents={mapIncidents}
+              incidents={incidents}
               hotspots={hotspots}
               selectedIncident={selectedIncident}
               onSelectIncident={handleItemClick}

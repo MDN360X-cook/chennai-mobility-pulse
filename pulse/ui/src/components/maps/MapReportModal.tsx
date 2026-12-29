@@ -93,7 +93,7 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
     ]);
 
     const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
@@ -120,7 +120,7 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
             <div>
               <h3 className="text-lg font-bold text-[#14181F]">Generate Mobility Incident Report</h3>
               <p className="text-xs text-[#5A6472]">
-                Official PDF brief & structured CSV data export for Greater Chennai Corporation
+                PDF brief and CSV export, made from public posts and feeds
               </p>
             </div>
           </div>
@@ -238,7 +238,7 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-[11px] font-mono text-[#5A6472] uppercase tracking-wider block">
-                  GREATER CHENNAI CORPORATION · MOBILITY COMMAND
+                  CHENNAI MOBILITY PULSE
                 </span>
                 <h2 className="text-xl font-bold text-[#14181F] mt-0.5">
                   Urban Mobility Incident Intelligence Report
@@ -250,7 +250,7 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
 
               <div className="text-right">
                 <span className="inline-block px-2.5 py-1 rounded-sm bg-[#E8ECF1] text-xs font-semibold text-[#14181F] border border-[#DDE2E8]">
-                  OFFICIAL CIVIC BRIEF
+                  NOT AN OFFICIAL DOCUMENT
                 </span>
                 <span className="text-[11px] text-[#5A6472] block mt-1">
                   Scope: {reportScope === 'all' ? 'All GCC Zones' : reportScope === 'critical' ? 'Critical Issues' : selectedLocality}
@@ -358,7 +358,7 @@ export const MapReportModal: React.FC<MapReportModalProps> = ({
         {/* Modal Actions Footer */}
         <div className="p-4 bg-[#F3F5F8] border-t border-[#DDE2E8] flex items-center justify-between">
           <span className="text-xs text-[#5A6472]">
-            Formats supported: Official Printable PDF & Structured CSV Data
+            Formats supported: Printable PDF and CSV
           </span>
 
           <div className="flex items-center gap-2">

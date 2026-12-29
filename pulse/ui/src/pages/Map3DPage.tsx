@@ -6,7 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { RotateCcw, Rotate3d, Play, Square } from 'lucide-react';
 import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
 import { getJSON } from '../api/LiveData';
-import { uiCategory } from '../api/adapter';
+import { CategoryFilter, mainOf, pairLabel, useCategories } from '../api/Categories';
 
 /**
  * 3D density map. Incidents are binned into hexagons; each hexagon is raised into a column whose height and colour show how much
@@ -19,6 +19,7 @@ interface Point {
   id: number;
   place: string;
   category: string;
+  sub_category: string | null;
   lat: number;
   lon: number;
   n_reports: number;
@@ -32,16 +33,6 @@ const METRICS: { id: Metric; label: string; note: string }[] = [
   { id: 'heat', label: 'Severity-weighted', note: 'Each incident counts by its severity (0 to 1), so one critical incident outweighs a minor one.' },
   { id: 'count', label: 'Incidents', note: 'Number of separate incidents in the area.' },
   { id: 'reports', label: 'Reports', note: 'Number of public reports behind those incidents.' },
-];
-
-const KINDS: { id: string; label: string }[] = [
-  { id: 'ALL', label: 'All' },
-  { id: 'Traffic Congestion', label: 'Traffic' },
-  { id: 'Waterlogging & Drainage', label: 'Waterlogging' },
-  { id: 'Potholes & Road Damage', label: 'Road damage' },
-  { id: 'Road Closures & Diversions', label: 'Closures' },
-  { id: 'Accidents & Hazards', label: 'Accidents' },
-  { id: 'Public Transport Disruptions', label: 'Transport' },
 ];
 
 const WINDOWS: { hours: number; label: string }[] = [
@@ -124,7 +115,7 @@ function bin(points: Point[], size: number, metric: Metric): Cell[] {
     c.reports += p.n_reports;
     c.value += metric === 'heat' ? (p.severity || 0) / 100 : metric === 'count' ? 1 : p.n_reports;
     c.places.set(p.place, (c.places.get(p.place) ?? 0) + 1);
-    c.cats.set(p.category, (c.cats.get(p.category) ?? 0) + 1);
+    c.cats.set(p.sub_category ?? p.category, (c.cats.get(p.sub_category ?? p.category) ?? 0) + 1);
   }
   return [...cells.values()];
 }
@@ -156,7 +147,7 @@ function toFeats(cells: Cell[], size: number, max: number, hotKeys: Set<string>,
       hot: hotKeys.has(`${c.q},${c.r}`),
       phase: (c.q * 7 + c.r * 13) % 6.28,
       delay: stagger ? Math.min(1100, (Math.hypot(x - hx, y - hy) / 25000) * 1100) : 0,
-      props: { value: Math.round(c.value * 100) / 100, n: c.n, reports: c.reports, places: top(c.places).join(', '), category: uiCategory(top(c.cats, 1)[0] ?? 'congestion') },
+      props: { value: Math.round(c.value * 100) / 100, n: c.n, reports: c.reports, places: top(c.places).join(', '), category: pairLabel(top(c.cats, 1)[0]) },
       ring: hexPolygon(c.q, c.r, size * 0.96),        // a little smaller than the cell, so columns stay distinct
       center: c.center,
     };
@@ -196,13 +187,14 @@ export const Map3DPage: React.FC = () => {
   const traffic = useLiveTraffic();
   const [metric, setMetric] = useState<Metric>('heat');
   const [size, setSize] = useState(900);
-  const [kind, setKind] = useState('ALL');
+  const { match } = useCategories();
   const [spin, setSpin] = useState(false);
   const [error, setError] = useState('');
   const [replay, setReplay] = useState<{ from: number; to: number } | null>(null);
   const [cut, setCut] = useState(0);
 
-  const ofKind = useMemo(() => (kind === 'ALL' ? points : points.filter((p) => uiCategory(p.category) === kind)), [points, kind]);
+  const typed = useMemo(() => points.map((p) => ({ ...p, sub: p.sub_category, main: mainOf(p.sub_category) })), [points]);
+  const ofKind = useMemo(() => typed.filter(match), [typed, match]);
   const full = useMemo(() => bin(ofKind, size, metric), [ofKind, size, metric]);
   const fullMax = useMemo(() => Math.max(1e-9, ...full.map((c) => c.value)), [full]);
   // while replaying, only incidents first seen up to the playhead are counted, but heights stay scaled to the final picture
@@ -475,13 +467,7 @@ export const Map3DPage: React.FC = () => {
 
         <div>
           <span className="font-semibold text-[#5A6472] block mb-1">Kind of problem</span>
-          <div className="flex flex-wrap gap-1">
-            {KINDS.map((k) => (
-              <button key={k.id} onClick={() => setKind(k.id)} className={btn(kind === k.id)}>
-                {k.label}
-              </button>
-            ))}
-          </div>
+          <CategoryFilter compact items={typed} />
         </div>
 
         <div>

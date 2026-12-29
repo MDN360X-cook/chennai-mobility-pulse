@@ -21,28 +21,27 @@ log = logging.getLogger("pipeline")
 HERE = os.path.dirname(os.path.abspath(__file__))
 import sys
 import demo_ctx, dates
+import taxonomy as tx
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
 if DEMO:
     demo_ctx.freeze_clock(sys.modules[__name__])       # "now" is the moment the snapshot was taken
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
 
-CATEGORIES = ["congestion", "accident", "road_blocked", "bus_delay", "bus_breakdown",
-              "metro_disruption", "overcrowding", "waterlogging", "road_damage", "pedestrian", "train_disruption"]
-AUTHORITY = {"congestion": "GCTP", "accident": "GCTP", "road_blocked": "GCTP",
-             "bus_delay": "MTC", "bus_breakdown": "MTC", "overcrowding": "MTC",
-             "metro_disruption": "CMRL", "train_disruption": "Southern Railway", "waterlogging": "GCC", "road_damage": "GCC",
-             "pedestrian": "GCC"}
-BASE_SEVERITY = {"accident": 40, "road_blocked": 40, "waterlogging": 30, "congestion": 25,
-                 "metro_disruption": 30, "train_disruption": 30, "bus_breakdown": 20, "bus_delay": 15,
-                 "overcrowding": 15, "road_damage": 15, "pedestrian": 10}
+CATEGORIES = tx.OLD                                       # the 11 names used before; incidents.category still holds the closest one
+# which General problems at one place are one incident. Different main categories never merge: they are linked as related instead
 COMPATIBLE = {"accident": {"accident", "congestion", "road_blocked"},
-              "congestion": {"congestion", "accident", "road_blocked", "waterlogging", "bus_delay", "bus_breakdown"},
-              "road_blocked": {"road_blocked", "accident", "congestion", "waterlogging", "bus_delay", "bus_breakdown"},
-              "waterlogging": {"waterlogging", "congestion", "road_blocked", "bus_delay", "bus_breakdown"},
-              # a bus problem at the same place is usually the road problem seen from the bus's side
-              "bus_delay": {"bus_delay", "waterlogging", "road_blocked", "congestion", "accident"},
-              "bus_breakdown": {"bus_breakdown", "waterlogging", "road_blocked", "congestion"}}
+              "congestion": {"congestion", "accident", "road_blocked", "waterlogging"},
+              "road_blocked": {"road_blocked", "accident", "congestion", "waterlogging"},
+              "waterlogging": {"waterlogging", "congestion", "road_blocked"}}
+# a problem -> what it often causes, across main categories. Used only to link incidents at the same place and time
+_ROAD_HITS = {"bus_delay", "bus_route_change", "bus_overcrowding", "bus_low_frequency"}
+CAUSES = {"waterlogging": _ROAD_HITS | {"bus_breakdown", "suburban_delay", "suburban_cancelled", "suburban_signal_fault", "metro_station"},
+          **{k: _ROAD_HITS for k in ("congestion", "accident", "road_closed", "road_work", "signal_not_working", "obstruction", "pothole", "illegal_parking")},
+          "bus_accident": {"congestion", "road_closed"}, "bus_breakdown": {"congestion", "road_closed"},
+          "suburban_cancelled": {"bus_overcrowding", "metro_overcrowding"}, "suburban_line_block": {"bus_overcrowding", "metro_overcrowding"},
+          "suburban_derailment": {"bus_overcrowding", "metro_overcrowding", "congestion"},
+          "metro_stopped": {"bus_overcrowding", "suburban_overcrowding"}}
 MERGE_WINDOW_MIN, MIN_RADIUS_M = 60, 500
 ACTIVE_HOURS = int(os.getenv("ACTIVE_HOURS") or 24)      # how long an incident stays on the live map after its last report
 HISTORY_HOURS = max(48, ACTIVE_HOURS)                    # reports older than ACTIVE_HOURS but newer than this go to history only
@@ -58,7 +57,7 @@ MOBILITY_RE = re.compile(
     r"vandi|vellam|mazhai|rain|kuzhi|pallam|nikkudhu|nikkuthu|nerisal|lorry|flyover|junction|vehicle|"
     # more Tanglish that carries a report with no English word: bridge, collided, fell, tree, closed, way, street, not moving
     r"paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|"
-    r"ambulance|breakdown|\bm?emus?\b|mrts|suburban|"
+    r"ambulance|breakdown|derail|தடம் ?புர|\bm?emus?\b|mrts|suburban|"
     r"plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt|signel|waterloging|"
     # Tamil script: congestion, flood, rain, pothole, train, bus (பஸ்), vehicle, signal, water standing, stuck, closed / closure, flyover
     r"நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|நிற்க|மூடப்ப|மூடல்|மேம்பால", re.I)
@@ -111,6 +110,7 @@ def db():
         old_state TEXT, new_state TEXT, reason TEXT, details TEXT);
     CREATE TABLE IF NOT EXISTS status_log(
         incident_id INTEGER, at TEXT, old_status TEXT, new_status TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS related(cause_id INTEGER, effect_id INTEGER, at TEXT, PRIMARY KEY(cause_id, effect_id));
     CREATE TABLE IF NOT EXISTS evidence_log(
         incident_id INTEGER, at TEXT, n_reports INTEGER, n_independent INTEGER, verification TEXT, confidence REAL);
     """)
@@ -128,6 +128,9 @@ def db():
                      ("incidents", "recirculated INTEGER DEFAULT 0"),
                      ("incidents", "pinned INTEGER DEFAULT 0"),
                      ("incidents", "stays INTEGER DEFAULT 0"),            # a closure or road works: open until someone says it reopened
+                     ("incidents", "main_category TEXT"), ("incidents", "sub_category TEXT"),      # IDs from taxonomy.py
+                     ("incidents", "category_note TEXT"),                 # why a person should check the category; NULL when it is clear
+                     ("incidents", "long_distance INTEGER DEFAULT 0"),    # a long-distance train, not a suburban one
                      ("raw_posts", "is_test INTEGER DEFAULT 0"), ("incident_reports", "is_test INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
@@ -312,7 +315,7 @@ Return JSON: {"results": [ one object per post, same order ]}.
 Each object:
 {"i": <post index>, "is_mobility": true/false,
  "relevance": 0.0-1.0 (how sure this is a genuine, current mobility problem),
- "category": one of %s or null,
+ "sub_category": one ID from the list below, or "overcrowding" when it does not say bus, metro or train, or null,
  "language": "english" | "tamil" | "tanglish" | "mixed",
  "sentiment": "urgent" | "frustrated" | "concerned" | "neutral",
  "location_mentions": [place names exactly as written],
@@ -332,37 +335,39 @@ Rules: use null for anything the post does not say - never guess. "claims" holds
 Only current, real incidents count as mobility. Opinions, jokes, old news, ads, general discussion -> is_mobility false.
 BUT a complaint about a concrete road or transport problem at a named place IS a mobility report even when it is angry or
 blames the government. Judge the concrete problem and ignore the political tone ("Nanganallur road is in a terrible state,
-what is the government doing" -> road_damage at Nanganallur). Only posts with no concrete road/transport problem at all
+what is the government doing" -> pothole at Nanganallur). Only posts with no concrete road/transport problem at all
 (pure politics, "everything is bad", "roads are bad everywhere in India") are false.
 A post saying an incident has just cleared / reopened / normalised IS a mobility report: is_mobility true, status "resolved".
 NOT mobility (is_mobility false): memes and jokes, retrospectives about past events or past years, comparisons or opinions
 about other cities, petitions and advocacy, weather forecasts, classifieds, prices, travel tips, praise or general chat.
-Category guide: congestion = slow or stuck traffic, signal failure; accident = collision or crash;
-road_blocked = road closed, fallen tree, stalled lorry or diversion blocking the road; waterlogging = water standing
-or flooding on a road; road_damage = potholes or broken road; bus_delay = bus late or not arriving;
-bus_breakdown = a bus itself stalled; overcrowding = crowded bus, train or station; train_disruption = a train (not the Chennai Metro) late, cancelled or diverted; metro_disruption = metro delay or
-stoppage; pedestrian = footpath, crossing or pavement problems. When a post names a root problem and its effects
-(flooding AND buses not coming), choose the root problem.
+Problem types, as ID = meaning:
+%s
+How to choose: a road, flyover or bridge closed for metro construction is road_closed or road_work, never a metro_ ID: metro_ is the
+passenger service only. An accident involving an MTC (city) bus is bus_accident; a private, omni, TNSTC, SETC or unnamed "government" bus
+is accident. Any train derailment or collision is suburban_derailment, also a long-distance train; other long-distance train problems use
+the suburban_ IDs too. A traffic signal that does not work is signal_not_working; a railway signal failure is suburban_signal_fault.
+Crowding goes to the bus, metro or train that is named. When a post names a root problem and its effects (flooding AND buses not coming),
+choose the root problem.
 status: "ongoing" when the post describes the problem happening now (stuck, not moving, blocked, still rising),
 "resolved" when it says cleared, "unknown" only when nothing indicates either.
 Tanglish = Tamil written in English letters, mixed with English. Spelling is not fixed (nikkudhu/nikkuthu/nikudhu,
 varala/varalai/varavae illa, la/le/ila = "in"), so read by sound. Judge what the post says is happening, not the language.
 Glossary - traffic: "semma traffic"/"jam"=heavy, "vandi nagara matengudhu"=vehicles not moving, "nikkudhu"=standing/stuck,
-"slow ah pogudhu"=moving slowly, "signal work aagala"=signal not working (congestion).
+"slow ah pogudhu"=moving slowly, "signal work aagala"=signal not working (signal_not_working).
 Water: "thanni nikkudhu/thengi irukku/theengi irukku"=water standing, "vellam"=flood.
 Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "plot hole"/"pot hole"/"plothole"=a common misspelling of pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
-bad condition (road_damage), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
+bad condition (pothole), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
 through, "maram vizhundhuduchu"=a tree fell, "paalam"=bridge, "diversion la anuppuraanga"=being diverted.
 Accident: "mothiduchu/mothi"=collided, "vizhundhutaanga"=people fell, "adi pattuduchu"=got hurt, "ambulance vandhuruku"=ambulance came.
 Bus/train/metro: "bus varala/varavae illa"=bus not coming (bus_delay), "late ah varudhu"=coming late, "break down aagiduchu"=stalled,
-"romba crowd/kootam"=very crowded, "nikka idam illa"=no room to stand (overcrowding).
+"romba crowd/kootam"=very crowded, "nikka idam illa"=no room to stand (overcrowding of that vehicle).
 Time: "10 nimisham munnadi"=10 minutes ago, "1 mani neram aachu"=it has been 1 hour, "ippo thaan"=just now, "kaalaila"=this morning.
 Status: "clear aayiduchu/ippo clear/normal aagiduchu"=cleared (resolved), "innum/ippavum nikkudhu"=still happening (ongoing).
 Negation and filler: "illa/illai/venam"=not, "da/di/bro/machan/sir/pls"=filler. "ena panudhu/enna pannuraanga"=what are they doing (a
 rhetorical jab, not a report by itself), "mokka/kalaai"=a lame joke or teasing.
 Examples (these are only illustrations):
 "Ashok Nagar la pipe udanju road la thanni oduthu, bike poga mudiyala" -> mobility, waterlogging, Ashok Nagar, ongoing.
-"Mogappair la road mosama irukku, corporation enna pannuthu?" -> mobility (angry but a concrete road problem), road_damage, Mogappair.
+"Mogappair la road mosama irukku, corporation enna pannuthu?" -> mobility (angry but a concrete road problem), pothole, Mogappair.
 "Alwarpet la jam ippo clear, vandi poguthu" -> mobility, congestion, Alwarpet, status resolved.
 "Bus stop pakkam romba traffic" -> mobility, congestion, but the place is vague so location_ambiguous true.
 "Perambur la 20 nimisham munnadi accident aachu" -> accident, minutes_ago 20.
@@ -371,6 +376,7 @@ NOT mobility (a price opinion). "Naalaiku mazhai varum nu sonnanga" -> NOT mobil
 
 Posts:
 %s"""
+SUB_GUIDE = "\n".join(f"{s['id']} = {tx.MAIN_LABEL[s['main']]}: {s['label']}" for s in tx.SUBS.values())
 
 TAMIL_RE = re.compile(r"[஀-௿]")
 TANGLISH_RE = re.compile(r"\b(romba|semma|varala|nikkudhu|nikkuthu|aayiduchu|aachu|irukku|illa|mosama|"
@@ -407,24 +413,13 @@ def normalize(ext, text):
     ext["location_ambiguous"] = bool(ext.get("location_ambiguous"))
     return ext
 
-RULES = [("accident", r"accident|crash|collision|விபத்து|accident aayiduchu|hit by"),
-         ("waterlogging", r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|சூழ்)|தேங்கி.{0,12}நீர்"),
-         ("road_blocked", r"road block|blocked|road closed|closure|diversion|tree fell|fallen tree|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)|\b(flyover|bridge|subway|underpass|road)\b.{0,40}\b(closed|shut)\b"),
-         ("metro_disruption", r"metro.*(delay|stopp|halt|disrupt|not running)|cmrl"),
-         ("train_disruption", r"train.*(delay|late|cancel|divert|not running)|(suburban|\bm?emus?\b|mrts).*(cancel|delay|divert|line block)|ரயில்.*தாமதம்"),
-         ("bus_breakdown", r"bus.*(breakdown|broke down|broken)"),
-         ("bus_delay", r"bus.*(varala|not (come|arriv)|late|delay|waiting)|no bus"),
-         ("overcrowding", r"overcrowd|crowded|packed|romba crowd"),
-         ("road_damage", r"pothole|damaged road|road damage|craters?|worst road|குண்டும் குழியும்|(சாலை|ரோடு).{0,20}(பள்ளம்|பள்ளங்|குழி)"),
-         ("pedestrian", r"footpath|pavement|crossing|streetlight|wheelchair"),
-         ("congestion", r"traffic|jam|congest|slow.moving|bumper|semma traffic|போக்குவரத்து")]
-
 def rule_extract(text):
     """No-LLM fallback so the system never stops."""
     t = text.lower()
-    cat = next((c for c, rx in RULES if re.search(rx, t)), None)
+    sub, unclear = tx.classify(text)
     m = re.search(r"(\d+)\s*(min|mins|minutes)\s*(ago|back)", t)
-    return {"is_mobility": cat is not None, "category": cat, "location_mentions": [text],
+    return {"is_mobility": bool(sub or unclear), "sub_category": sub or ("overcrowding" if unclear else None),
+            "category": tx.SUBS[sub]["old"] if sub else "overcrowding" if unclear else None, "location_mentions": [text],
             "minutes_ago": int(m.group(1)) if m else None,
             "evidence": {"road_blocked": bool(re.search(r"block|closed", t)),
                          "vehicles_stuck": "stuck" in t, "injury": bool(re.search(r"injur|hurt|ambulance", t)),
@@ -432,6 +427,20 @@ def rule_extract(text):
             "direction": (lambda d: d.group(1) or d.group(2) if d else None)(
                 re.search(r"towards?\s+([a-z]+)|([a-z]+)\s+side", t)),
             "summary": text[:80]}
+
+def set_type(ext, text):
+    """Settle the subcategory: the AI's ID if it is on the list, else the keyword rules; then the fixed rules. The main category and the
+    old category name are looked up from it. "overcrowding" with no vehicle named stays undecided, for a person."""
+    sub = ext.get("sub_category")
+    if sub not in tx.SUBS and sub != "overcrowding":
+        sub = rule_extract(text)["sub_category"]
+    ext["category_note"] = None
+    if sub:
+        sub, ext["category_note"] = tx.settle(sub, text)
+    ext["sub_category"], ext["main_category"] = sub, tx.main_of(sub)
+    ext["category"] = tx.SUBS[sub]["old"] if sub else "overcrowding" if ext["category_note"] else None
+    ext["long_distance"] = int(ext["main_category"] == "suburban" and tx.long_distance(text))
+    return ext
 
 def clean_text(t):
     """Remove HTML from a feed item. Google News adds a long link that only repeats the headline: it tripled the AI tokens per post
@@ -442,7 +451,7 @@ def clean_text(t):
 
 def extract_batch(con, posts):
     numbered = "\n".join(f"[{i}] {p['text'][:600]}" for i, p in enumerate(posts))
-    out = llm_json(con, EXTRACT_PROMPT % (CATEGORIES, numbered))
+    out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:
@@ -453,6 +462,8 @@ def extract_batch(con, posts):
         e = results.get(i)
         if e is None:                                   # LLM missed this post (or is down): rules keep the system alive
             e = dict(rule_extract(post["text"]), _fallback=True)
+        e = dict(e)
+        e = set_type(e, post["text"]) if e.get("is_mobility") else {**e, "sub_category": None, "category": None}
         exts.append(normalize(e, post["text"]))
     n_rules = sum(1 for e in exts if e.get("_fallback"))
     log.info("extract: %d post(s) -> %d by LLM, %d by rules%s", len(exts), len(exts) - n_rules, n_rules,
@@ -721,7 +732,7 @@ def check_claims(con, inc, claims, reports, evidence):
         evidence_block = "\n".join(
             f"E{i + 1} ({x.get('name') or x['source']}{at(x)}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
             for i, x in enumerate(evidence)) or "(none)"
-        out = llm_json(con, CLAIM_PROMPT % (inc["category"], inc["place"], ist(inc["first_seen"]), ist(inc["last_seen"]),
+        out = llm_json(con, CLAIM_PROMPT % (tx.label(inc.get("sub_category") or inc["category"]), inc["place"], ist(inc["first_seen"]), ist(inc["last_seen"]),
                                             claims_block, reports_block, evidence_block))
         for c, v in ((out or {}).get("claims") or {}).items():
             if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
@@ -1017,9 +1028,9 @@ def impact_of(flags, category, claims=()):
     if flags.get("road_blocked"): factors.append("road blocked")
     if flags.get("injury"): factors.append("injury reported")
     if flags.get("vehicles_stuck"): factors.append("vehicles stuck")
-    if category in ("bus_delay", "bus_breakdown", "overcrowding"): factors.append("bus service affected")
-    if category == "metro_disruption": factors.append("metro service affected")
-    if category == "train_disruption": factors.append("train service affected")
+    main = tx.main_of(category)                     # a subcategory ID, or an old category name
+    if main in ("mtc_bus", "metro", "suburban"):
+        factors.append({"mtc_bus": "bus", "metro": "metro", "suburban": "train"}[main] + " service affected")
     for c in claims:
         if c.get("claim") == "service_impact" and c.get("claimed"):
             factors.append("service impact reported")
@@ -1036,11 +1047,16 @@ PEOPLE = ("AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=inci
 def _since(days=0, hours=0):
     return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
 
-def locality_stats(con, days=30, include_feed=False):
+def _only(subs):
+    """SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query."""
+    good = [s for s in subs or () if s in tx.SUBS]
+    return "" if subs is None else " AND sub_category IN (%s)" % ",".join(f"'{s}'" for s in good)
+
+def locality_stats(con, days=30, include_feed=False, subs=None):
     """Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days)."""
-    rows = con.execute("SELECT place, category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
+    rows = con.execute("SELECT place, category, sub_category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
                        "FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
-                       + ("" if include_feed else PEOPLE), (_since(days),)).fetchall()
+                       + ("" if include_feed else PEOPLE) + _only(subs), (_since(days),)).fetchall()
     by = collections.defaultdict(list)
     for r in rows:
         by[r["place"]].append(r)
@@ -1053,6 +1069,7 @@ def locality_stats(con, days=30, include_feed=False):
                     "reports": sum(r["n_reports"] or 0 for r in rs), "independent": ev,
                     "verified_share": round(good / len(rs), 2),
                     "top_category": collections.Counter(r["category"] for r in rs).most_common(1)[0][0],
+                    "top_sub": collections.Counter(r["sub_category"] or r["category"] for r in rs).most_common(1)[0][0],
                     "avg_severity": round(sum(r["severity"] or 0 for r in rs) / len(rs)),
                     "lat": round(sum(r["lat"] for r in rs) / len(rs), 5),
                     "lon": round(sum(r["lon"] for r in rs) / len(rs), 5),
@@ -1060,11 +1077,11 @@ def locality_stats(con, days=30, include_feed=False):
                     "hotspot": len(rs) >= 3 or len(seen) >= 2})
     return sorted(out, key=lambda x: -x["score"])
 
-def clusters(con, hours=6, radius_m=1500, include_feed=False):
+def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
-    rows = con.execute("SELECT id, place, category, lat, lon, n_reports, severity FROM incidents "
+    rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
                        "WHERE " + OPEN_SQL + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND status != 'resolved' "
-                       + ("" if include_feed else PEOPLE) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
+                       + ("" if include_feed else PEOPLE) + _only(subs) + " ORDER BY severity DESC", (_since(hours=hours),)).fetchall()
     groups = []
     for r in rows:
         for g in groups:
@@ -1080,6 +1097,7 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False):
                     "reports": sum(i["n_reports"] or 0 for i in g["items"]),
                     "places": sorted({i["place"] for i in g["items"]}),
                     "categories": dict(collections.Counter(i["category"] for i in g["items"])),
+                    "subs": dict(collections.Counter(i["sub_category"] or i["category"] for i in g["items"])),
                     "max_severity": max(i["severity"] or 0 for i in g["items"]), "radius_m": radius_m}
                    for g in groups), key=lambda x: -x["incidents"])
 
@@ -1092,7 +1110,7 @@ def heat_points(con, days=7, category=None, include_feed=False):
     return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
             for r in con.execute(q, args)]
 
-def trends_over_time(con, days=14, include_feed=False):
+def trends_over_time(con, days=14, include_feed=False, subs=None):
     """Incidents and reports per day, plus per-category change between the two halves of the window."""
     now = datetime.now(timezone.utc)
     labels = [(now - timedelta(days=d)).date().isoformat() for d in range(days - 1, -1, -1)]
@@ -1100,14 +1118,16 @@ def trends_over_time(con, days=14, include_feed=False):
     half = max(1, days // 2)
     cut = (now - timedelta(days=half - 1)).date().isoformat()          # dates >= cut are the recent half
     recent, prev = collections.Counter(), collections.Counter()
-    for r in con.execute("SELECT category, first_seen FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
-                         + ("" if include_feed else PEOPLE), (_since(days),)):
+    recent_sub, prev_sub = collections.Counter(), collections.Counter()
+    for r in con.execute("SELECT category, sub_category, first_seen FROM incidents WHERE first_seen > ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                         + ("" if include_feed else PEOPLE) + _only(subs), (_since(days),)):
         d = str(r["first_seen"])[:10]
         if d in per:
             per[d]["incidents"] += 1
         (recent if d >= cut else prev)[r["category"]] += 1
+        (recent_sub if d >= cut else prev_sub)[r["sub_category"] or r["category"]] += 1
     for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
-                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?",
+                         "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND i.first_seen > ?" + _only(subs),
                          (_since(days),)):
         d = parse_time(r["posted_at"]).astimezone(timezone.utc).date().isoformat()
         if d in per:
@@ -1115,7 +1135,8 @@ def trends_over_time(con, days=14, include_feed=False):
     change = [{"category": c, "recent": recent[c], "previous": prev[c],
                "change_pct": round(100 * (recent[c] - prev[c]) / prev[c]) if prev[c] else None}
               for c in sorted(set(recent) | set(prev))]
-    return {"days": [{"date": d, **per[d]} for d in labels], "category_change": change, "recent_window_days": half,
+    return {"days": [{"date": d, **per[d]} for d in labels], "category_change": change,
+            "sub_change": [{"category": c, "recent": recent_sub[c], "previous": prev_sub[c]} for c in sorted(set(recent_sub) | set(prev_sub))], "recent_window_days": half,
             "note": "Counts of reports and incidents, not measured traffic. Dates are UTC; coverage depends on the sources collected."}
 
 IMPACT_W = {"low": 0.2, "moderate": 0.6, "high": 1.0}
@@ -1134,10 +1155,18 @@ def rank_score(inc, impact_level, fresh_score):
 def band(score):
     return "Critical" if score >= 75 else "High" if score >= 55 else "Medium" if score >= 30 else "Low"
 
+def base_severity(x):
+    """Starting severity of a subcategory ID or an old category name."""
+    s = tx.SUBS.get(x) or tx.SUBS.get(tx.FROM_OLD.get(x))
+    return s["severity"] if s else 15 if x == "overcrowding" else 10
+
+def authority_of(sub):
+    return tx.SUBS[sub]["authority"] if sub in tx.SUBS else None
+
 def rescore(con, inc_id):
     inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
     flags = json.loads(inc["flags"] or "{}")
-    score = (BASE_SEVERITY.get(inc["category"], 10) + 10 * math.log2(1 + (inc["n_independent"] or inc["n_sources"]))
+    score = (base_severity(inc["sub_category"] or inc["category"]) + 10 * math.log2(1 + (inc["n_independent"] or inc["n_sources"]))
              + 15 * bool(flags.get("road_blocked")) + 15 * bool(flags.get("injury"))
              + 5 * bool(flags.get("vehicles_stuck"))
              + 20 * (inc["verification"] == "corroborated") + 25 * (inc["verification"] == "agency_confirmed")
@@ -1152,6 +1181,7 @@ def recount(con, inc_id):
     """Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports
     never add an independent one, so nobody can raise the severity by sending more of them."""
     rows = con.execute("SELECT source, author_hash, relation, COALESCE(is_test, 0) AS is_test FROM incident_reports WHERE incident_id=?", (inc_id,)).fetchall()
+    rows = [r for r in rows if r["source"] != "tomtom"] or rows       # an old copy of the database may still hold some
     rows = [r for r in rows if not r["is_test"]] or rows
     free = sum(r["relation"] == "original" and r["source"] not in TYPED for r in rows)
     con.execute("UPDATE incidents SET n_reports=?, n_sources=?, n_independent=? WHERE id=?",
@@ -1161,7 +1191,9 @@ def fuse(con, post, ext, place, lat, lon, radius):
     t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
     if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS):
         return None, False                              # old report: stored, never an incident
-    cat = ext["category"]
+    if "sub_category" not in ext:                       # a caller that knows only the old names
+        ext = {**ext, "sub_category": tx.FROM_OLD.get(ext["category"])}
+    cat, sub, main, far = ext["category"], ext["sub_category"], tx.main_of(ext["sub_category"]), ext.get("long_distance") or 0
     window = timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
     best = None
@@ -1173,7 +1205,10 @@ def fuse(con, post, ext, place, lat, lon, radius):
                            "WHERE (last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check')) AND first_seen < ? "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')",
                            ((t - window).isoformat(), (t - window).isoformat(), (t + window).isoformat())):
-        if inc["category"] not in COMPATIBLE.get(cat, {cat}):
+        inc_sub = inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"]))
+        if tx.main_of(inc_sub) != main:
+            continue                                    # never merged: a related one is linked instead
+        if inc["category"] not in COMPATIBLE.get(cat, {cat}) if main == "general" else (inc_sub, inc["long_distance"] or 0) != (sub, far):
             continue
         if not inc["recent"] and cat != "road_blocked":
             continue                                    # an old closure takes in news of the closure, not today's jam beside it
@@ -1196,10 +1231,10 @@ def fuse(con, post, ext, place, lat, lon, radius):
             flags[k] = flags.get(k) or bool(v)
         con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
                     (t.isoformat(), t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
-        if person and inc["feed_only"] and inc["n_reports"] and BASE_SEVERITY.get(cat, 0) >= BASE_SEVERITY.get(inc["category"], 0):
+        if person and inc["feed_only"] and inc["n_reports"] and base_severity(sub) >= base_severity(inc_sub):
             # the first person to report it says what it is: "Adyar flyover closed" must not stay filed as "[jam] stationary traffic"
-            con.execute("UPDATE incidents SET category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
-                        (cat, ext.get("summary") or post["text"][:80], place, lat, lon, radius, AUTHORITY.get(cat, "GCTP"), inc["id"]))
+            con.execute("UPDATE incidents SET category=?, sub_category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
+                        (cat, sub, ext.get("summary") or post["text"][:80], place, lat, lon, radius, authority_of(sub), inc["id"]))
         added = [k for k in ("road_blocked", "injury") if flags.get(k) and not before.get(k)]
         if added:                                       # a worse detail appeared after the first report
             con.execute("UPDATE incidents SET escalation=?, escalated_at=? WHERE id=?",
@@ -1208,9 +1243,10 @@ def fuse(con, post, ext, place, lat, lon, radius):
     else:
         cur = con.execute(
             "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
-            "flags, summary, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (cat, place, lat, lon, radius, t.isoformat(), t.isoformat(), AUTHORITY.get(cat, "GCTP"),
-             json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso()))
+            "flags, summary, updated_at, main_category, sub_category, category_note, long_distance) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (cat, place, lat, lon, radius, t.isoformat(), t.isoformat(), authority_of(sub),
+             json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso(),
+             main, sub, ext.get("category_note"), far))
         inc_id, created = cur.lastrowid, True
         if recirculated(con, post, lat, lon):
             con.execute("UPDATE incidents SET recirculated=1 WHERE id=?", (inc_id,))
@@ -1229,7 +1265,70 @@ def fuse(con, post, ext, place, lat, lon, radius):
     refresh_status(con, inc_id)
     rescore(con, inc_id)
     log_evidence(con, inc_id)
+    link_related(con, inc_id)
     return inc_id, created
+
+def link_related(con, inc_id):
+    """Link this incident with those of another main category that it probably caused, or was caused by: a kind of problem that often leads
+    to the other, at the same place, at the same time. It is an inference from place and time, and is shown as one."""
+    con.execute("DELETE FROM related WHERE cause_id=? OR effect_id=?", (inc_id, inc_id))
+    a = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+    if not a["sub_category"] or a["review_status"] in ("rejected", "merged"):
+        return
+    for b in con.execute("SELECT * FROM incidents WHERE id != ? AND main_category IS NOT NULL AND main_category != ? AND verification != 'rejected' "
+                         "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') " + PEOPLE, (inc_id, a["main_category"])).fetchall():
+        for cause, effect in ((a, b), (b, a)):
+            if effect["sub_category"] not in CAUSES.get(cause["sub_category"], ()):
+                continue
+            slack = timedelta(hours=ACTIVE_HOURS if cause["category"] in LONG_LASTING else 3)
+            if haversine_m(a["lat"], a["lon"], b["lat"], b["lon"]) <= max(MIN_RADIUS_M, a["radius_m"], b["radius_m"]) and \
+                    parse_time(cause["first_seen"]) - timedelta(hours=1) <= parse_time(effect["last_seen"]) and \
+                    parse_time(effect["first_seen"]) <= parse_time(cause["last_seen"]) + slack:
+                con.execute("INSERT OR IGNORE INTO related VALUES(?,?,?)", (cause["id"], effect["id"], now_iso()))
+
+def reclassify(con):
+    """Give incidents stored before the subcategories existed their main and subcategory, from their report text by rules only (no AI).
+    Where the rules disagree with the stored category, or see nothing, the closest subcategory is kept and a person is asked to check.
+    A category a reviewer set is never changed. Touches only incidents that have no main category and no note, so it can run again."""
+    done = []
+    fixed = {r["incident_id"] for r in con.execute("SELECT incident_id, details FROM review_actions WHERE action='correct'")
+             if "category" in json.loads(r["details"] or "{}")}
+    for inc in con.execute("SELECT * FROM incidents WHERE main_category IS NULL AND category_note IS NULL").fetchall():
+        old, note = inc["category"], None
+        reports = con.execute("SELECT source, text FROM incident_reports WHERE incident_id=? AND source != 'tomtom' "
+                              "ORDER BY COALESCE(is_test, 0), posted_at", (inc["id"],)).fetchall()
+        votes = [s for s in (tx.settle(s, r["text"])[0] for r in reports for s in [tx.classify(r["text"])[0]] if s) if s]
+        same = collections.Counter(s for s in votes if tx.SUBS[s]["old"] == old)
+        sub = tx.FROM_OLD.get(old)
+        moves = {"suburban_derailment", "bus_accident"}              # the fixed rules file these differently from before
+        if inc["id"] in fixed:
+            pass                                        # the reviewer's category stands
+        elif reports and all(r["source"] == "railway" for r in reports):
+            sub = collections.Counter(railway_sub(r["text"]) for r in reports).most_common(1)[0][0]
+        elif same:
+            sub = same.most_common(1)[0][0]
+        elif votes and votes[0] in moves:
+            sub = votes[0]
+        elif reports:
+            note = tx.UNDECIDED if not sub else ("The rules read this as " + tx.label(votes[0]) if votes else "The rules could not tell the kind of problem from the text") + "; kept as " + tx.label(sub)
+        elif not sub:
+            note = tx.UNDECIDED
+        main = tx.main_of(sub)
+        far = int(main == "suburban" and bool(reports) and sum(tx.long_distance(r["text"]) for r in reports) * 2 > len(reports))
+        reviewed = inc["review_status"] in ("confirmed", "rejected", "resolved", "merged")
+        con.execute("UPDATE incidents SET main_category=?, sub_category=?, category=?, authority=?, category_note=?, long_distance=? WHERE id=?",
+                    (main, sub, tx.SUBS[sub]["old"] if sub else old, authority_of(sub), None if reviewed else note, far, inc["id"]))
+        done.append(inc["id"])
+        if any(r["source"] not in FEEDS for r in reports):
+            rescore(con, inc["id"])
+    for i in done:
+        link_related(con, i)
+    con.commit()
+    return done
+
+def railway_sub(text):
+    """A railway record says what happened in fixed words, so no AI is needed."""
+    return "suburban_cancelled" if re.search(r"cancel|divert", text, re.I) else "suburban_delay"
 
 # ---------------------------------------------------------------- worker
 SECOND_LOOK = {"road_blocked", "train_disruption", "metro_disruption", "waterlogging", "accident", "road_damage"}
@@ -1284,7 +1383,7 @@ def process_batch(con, limit=10):
             # structured train data (cancelled, diverted, rescheduled or badly delayed): no AI model needed, the station gives the place
             place = GAZ.match(p["text"] or "", fuzzy=False)
             if place:
-                ext = {"category": "train_disruption", "summary": (p["text"] or "")[:80], "evidence": {}}
+                ext = {"category": "train_disruption", "sub_category": railway_sub(p["text"]), "long_distance": int(tx.long_distance(p["text"])), "summary": (p["text"] or "")[:80], "evidence": {}}
                 inc_id, _ = fuse(con, p, ext, place["name"], place["lat"], place["lon"], place["radius_m"])
                 if inc_id:
                     mark_feed_only(con, inc_id)
@@ -1317,7 +1416,7 @@ def process_batch(con, limit=10):
                 continue
             con.execute("UPDATE raw_posts SET processed=1 WHERE source=? AND source_id=?", (p["source"], p["source_id"]))
             how = "rules fallback" if ext.get("_fallback") else "LLM"
-            if not ext.get("is_mobility") or ext.get("category") not in CATEGORIES or ext["relevance"] < 0.5:
+            if not ext.get("is_mobility") or not ext.get("category") or ext["relevance"] < 0.5:
                 reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}")
                 continue                                # noise: not a genuine mobility report
             if ext["location_ambiguous"]:
@@ -1389,6 +1488,8 @@ def reverify_due(con, last_reverify, now):
 
 def run_forever(stop=None):
     con = db()
+    if (done := reclassify(con)):
+        log.info("gave %d stored incident(s) a subcategory", len(done))
     last_reverify = time.time() if DAILY else 0
     last_sweep = 0
     while not (stop and stop.is_set()):

@@ -16,7 +16,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -62,6 +62,8 @@ def incident_rows(con, since_updated=None, ids=None):
         q, args = ("SELECT * FROM incidents WHERE (" + pipeline.OPEN_SQL + " OR pinned=1) AND (NOT EXISTS (SELECT 1 FROM incident_reports t "
                    "WHERE t.incident_id=incidents.id AND t.is_test=1) OR EXISTS (SELECT 1 FROM incident_reports t WHERE t.incident_id=incidents.id "
                    "AND COALESCE(t.is_test, 0)=0))"), [active_since]
+        q += (" AND (NOT EXISTS (SELECT 1 FROM incident_reports t WHERE t.incident_id=incidents.id) OR EXISTS (SELECT 1 FROM incident_reports t "
+              "WHERE t.incident_id=incidents.id AND t.source != 'tomtom'))")          # old TomTom records are never listed or counted
         if since_updated:
             q += " AND updated_at > ?"; args.append(since_updated)
     out = []
@@ -71,7 +73,11 @@ def incident_rows(con, since_updated=None, ids=None):
         d["flags"] = json.loads(d["flags"] or "{}")
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
             "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
-            "ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
+            "AND source != 'tomtom' ORDER BY posted_at DESC LIMIT 20", (inc["id"],))]
+        d["related"] = [dict(r) for r in con.execute(
+            "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
+            "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
+        d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
                                          (inc["id"],)).fetchone()
         d["claims"] = [{**dict(r), "supporting": json.loads(r["supporting"] or "[]"),
@@ -84,7 +90,7 @@ def incident_rows(con, since_updated=None, ids=None):
         d["freshness"] = pipeline.freshness(inc["last_seen"])
         d["duration_min"] = max(0, int((pipeline.parse_time(inc["last_seen"]) -
                                         pipeline.parse_time(inc["first_seen"])).total_seconds() / 60))
-        d["impact"] = pipeline.impact_of(d["flags"], inc["category"], d["claims"])
+        d["impact"] = pipeline.impact_of(d["flags"], inc["sub_category"] or inc["category"], d["claims"])
         d["trend"] = None if d["feed_only"] else pipeline.trend(con, inc["id"])
         d["recurrence"] = None if d["feed_only"] else pipeline.recurrence(con, inc)
         d["rank"] = pipeline.rank_score(d, d["impact"]["level"], d["freshness"]["score"])
@@ -125,13 +131,13 @@ def api_reports(limit: int = 1000):
     try:
         rows = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM_R + " AS platform, r.posted_at, r.text, r.url, r.image_url, r.analysis, r.relation, r.similarity, r.is_test, "
-            "i.id AS incident_id, i.category, i.place, i.lat, i.lon, i.severity, i.severity_band, "
+            "i.id AS incident_id, i.category, i.main_category, i.sub_category, i.place, i.lat, i.lon, i.severity, i.severity_band, "
             "i.verification, i.verify_reason, i.authority, i.n_reports, i.n_sources, i.status, i.direction, i.cause, i.language "
-            "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id "
+            "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id WHERE r.source != 'tomtom' "
             "ORDER BY r.posted_at DESC LIMIT ?", (limit,))]
         by_platform = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM + " AS platform, count(*) AS collected, sum(processed) AS processed "
-            "FROM raw_posts GROUP BY platform ORDER BY collected DESC")]
+            "FROM raw_posts WHERE source != 'tomtom' GROUP BY platform ORDER BY collected DESC")]
         return {"reports": rows, "by_platform": by_platform}
     finally:
         con.close()
@@ -177,10 +183,10 @@ def api_sources():
         rows = {r["platform"]: dict(r) for r in c.execute(
             "SELECT " + PLATFORM + " AS platform, count(*) AS collected, "
             "sum(CASE WHEN fetched_at > ? THEN 1 ELSE 0 END) AS last24h, sum(processed) AS processed, "
-            "max(fetched_at) AS last_fetch FROM raw_posts GROUP BY platform", (day,))}
+            "max(fetched_at) AS last_fetch FROM raw_posts WHERE source != 'tomtom' GROUP BY platform", (day,))}
         used = {r["platform"]: r["n"] for r in c.execute(
             "SELECT " + PLATFORM_R + " AS platform, count(*) AS n FROM incident_reports ir "
-            "JOIN raw_posts r ON r.source=ir.source AND r.source_id=ir.source_id GROUP BY platform")}
+            "JOIN raw_posts r ON r.source=ir.source AND r.source_id=ir.source_id WHERE r.source != 'tomtom' GROUP BY platform")}
         out = []
         for key in dict.fromkeys(list(SOURCE_INFO) + list(rows)):
             name, kind, how, every = SOURCE_INFO.get(key, (key.title(), "Other", "", 0))
@@ -201,7 +207,7 @@ def api_sources():
                         "collected": r["collected"] if r else 0, "last24h": r["last24h"] or 0 if r else 0,
                         "in_incidents": used.get(key, 0), "last_new": last,
                         "simulated": key == "demo"})
-        tot = c.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts").fetchone()
+        tot = c.execute("SELECT count(*) n, sum(processed=0) pending FROM raw_posts WHERE source != 'tomtom'").fetchone()
         return {"sources": out, "posts_total": tot["n"], "posts_pending": tot["pending"] or 0}
     return _with_db(run)
 
@@ -304,7 +310,7 @@ def api_review_queue(hours: int = 24):
             "SELECT id FROM incidents WHERE last_seen > ? AND status='resolved' AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + pipeline.PEOPLE, (since,))]
         resolved = incident_rows(c, ids=res_ids) if res_ids else []
-        return {"queue": rows, "resolved": resolved, "categories": pipeline.CATEGORIES,
+        return {"queue": rows, "resolved": resolved, "categories": [{"id": s, "label": taxonomy.label(s)} for s in taxonomy.SUBS],
                 "places": sorted(x["name"] for x in pipeline.GAZ.places), "key_required": bool(os.getenv("REVIEW_KEY"))}
     return _with_db(run)
 
@@ -393,14 +399,23 @@ def _with_db(fn):
     finally:
         con.close()
 
+@app.get("/api/taxonomy")
+def api_taxonomy():
+    """The 4 main categories and 33 subcategories with labels, severity, authority and icons."""
+    return taxonomy.public()
+
+def _subs(text):
+    """'waterlogging,metro_delay' -> the list to keep, or None for no filter."""
+    return [s for s in text.split(",") if s] or None
+
 @app.get("/api/analytics/localities")
-def api_localities(days: int = 30, feed: int = 0):
-    return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed))})
+def api_localities(days: int = 30, feed: int = 0, subs: str = ""):
+    return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed), _subs(subs))})
 
 @app.get("/api/analytics/trends")
-def api_trend_series(days: int = 14, feed: int = 0):
+def api_trend_series(days: int = 14, feed: int = 0, subs: str = ""):
     def run(c):
-        out = pipeline.trends_over_time(c, min(max(days, 2), 90), bool(feed))
+        out = pipeline.trends_over_time(c, min(max(days, 2), 90), bool(feed), _subs(subs))
         out["demo_data"] = bool(c.execute("SELECT 1 FROM incidents WHERE summary LIKE '[DEMO]%'").fetchone())
         return out
     return _with_db(run)
@@ -415,7 +430,7 @@ def api_map_points(hours: int = 168, feed: int = 0):
     def run(c):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
-            "SELECT id, place, category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
+            "SELECT id, place, category, sub_category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
             "FROM incidents WHERE first_seen > ? AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
             (pipeline._since(hours=hours_),)).fetchall()
@@ -423,8 +438,8 @@ def api_map_points(hours: int = 168, feed: int = 0):
     return _with_db(run)
 
 @app.get("/api/map/clusters")
-def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0):
-    return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed))})
+def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = ""):
+    return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed), _subs(subs))})
 
 @app.get("/api/trends")
 def api_trends():
@@ -433,13 +448,14 @@ def api_trends():
     try:
         since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         recurring = [dict(r) for r in con.execute(
-            "SELECT place, category, count(DISTINCT substr(first_seen, 1, 10)) AS days, count(*) AS incidents "
+            "SELECT place, category, COALESCE(sub_category, category) AS sub_category, count(DISTINCT substr(first_seen, 1, 10)) AS days, count(*) AS incidents "
             "FROM incidents WHERE first_seen > ? AND EXISTS (SELECT 1 FROM incident_reports r "
             "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
-            "GROUP BY place, category HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since,))]
+            "GROUP BY place, COALESCE(sub_category, category) HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since,))]
         changes = [dict(r) for r in con.execute(
-            "SELECT l.at, l.incident_id, i.place, i.category, l.old_status, l.new_status, l.note "
-            "FROM status_log l JOIN incidents i ON i.id=l.incident_id ORDER BY l.rowid DESC LIMIT 20")]
+            "SELECT l.at, l.incident_id, i.place, i.category, i.sub_category, l.old_status, l.new_status, l.note "
+            "FROM status_log l JOIN incidents i ON i.id=l.incident_id WHERE EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id "
+            "AND r.source != 'tomtom') ORDER BY l.rowid DESC LIMIT 20")]
         return {"emerging": pipeline.emerging(con), "recurring": recurring, "status_changes": changes}
     finally:
         con.close()
@@ -571,7 +587,7 @@ def _pin_card(inc):
         ctx = safe(lambda: assess.context_for(con, d)) or {}
         supported = sum(c["status"] == "supported" for c in claims)
         kinds = {x["kind"] for x in reports if x["kind"] != "Demonstration report"} | {x["source"] for x in outside}
-        return {"id": d["id"], "category": d["category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
+        return {"id": d["id"], "category": d["category"], "sub_category": d["sub_category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
                 "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
                 "claims": claims, "outside": outside[:6], "all_reports": reports[:12],

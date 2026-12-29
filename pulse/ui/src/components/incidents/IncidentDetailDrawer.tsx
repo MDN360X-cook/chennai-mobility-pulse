@@ -282,7 +282,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       </div>
 
       <div className="p-5 lg:p-6 border-b border-[#DDE2E8] bg-[#FFFFFF] shrink-0">
-        <span className="text-xs font-semibold text-[#14181F] uppercase tracking-wider block mb-1">{incident.category}</span>
+        <span className="text-xs font-semibold text-[#14181F] block mb-1">{incident.category}{incident.longDistance && ' · Long-distance train'}</span>
         <h2 className="text-lg lg:text-xl font-bold text-[#14181F] leading-snug">{incident.title}</h2>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-sm text-[#5A6472]">
           <span className="flex items-center gap-1.5 text-[#14181F] font-semibold">
@@ -512,6 +512,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                     <span className="font-mono text-xs text-[#14181F] font-bold">#{rel.id}</span>
                     <h3 className="font-bold text-sm md:text-base text-[#14181F] mt-0.5">{rel.title}</h3>
                     <span className="text-xs text-[#5A6472] mt-1 block">
+                      {rel.link && <strong className="text-[#14181F]">{rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
                       {rel.locality} · ~{rel.distanceMeters} m away
                     </span>
                   </div>

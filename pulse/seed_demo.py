@@ -87,7 +87,7 @@ def seed(con, days=DAYS, seed_value=42):
                 "status_note, resolved_at, language, completeness, updated_at) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (cat, place, lat, lon, g["radius_m"], start.isoformat(), end.isoformat(), n_reports, n_ind, n_ind,
-                 p.AUTHORITY.get(cat, "GCTP"), ver, round(rng.uniform(0.5, 0.9), 2) if ver != "unverified" else 0.3,
+                 p.authority_of(p.tx.FROM_OLD.get(cat)), ver, round(rng.uniform(0.5, 0.9), 2) if ver != "unverified" else 0.3,
                  "Sample data for demonstration", json.dumps(flags), f"[DEMO] {place}: {PHRASES[cat]}", status,
                  "sample data", (end + timedelta(minutes=45)).isoformat() if status == "resolved" else None,
                  rng.choice(["english", "english", "tanglish", "tamil"]), None, p.now_iso()))

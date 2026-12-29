@@ -56,9 +56,9 @@ $('actor').onchange = () => { try { localStorage.setItem('reviewer', $('actor').
 
 function card(i) {
   const claims = (i.claims || []).map(c => `<span class="s-${c.status}">${c.status === 'supported' ? '✔' : c.status === 'contradicted' ? '✘' : '?'} ${esc(label(c.claim))}</span>`).join(' · ');
-  const others = Q.filter(x => x.id !== i.id).map(x => `<option value="${x.id}">#${x.id} ${esc(x.place)} · ${esc(label(x.category))}</option>`).join('');
+  const others = Q.filter(x => x.id !== i.id).map(x => `<option value="${x.id}">#${x.id} ${esc(x.place)} · ${esc(x.category_label)}</option>`).join('');
   return `<div class="card" id="c${i.id}">
-    <div class="row"><b style="text-transform:capitalize">${esc(label(i.category))} — ${esc(i.place)}</b>
+    <div class="row"><b>${esc(i.category_label)} — ${esc(i.place)}</b>
       <span class="pill">${esc(label(i.status || 'unknown'))}</span>
       <span class="pill">${esc(label(i.verification))}${i.verify_confidence ? ' ' + Math.round(i.verify_confidence * 100) + '%' : ''}</span>
       <span class="pill">severity ${i.severity}</span><span class="mut">priority ${i.rank} · #${i.id}</span></div>
@@ -79,7 +79,7 @@ function card(i) {
     <div class="extra" id="m${i.id}"><div class="row">Merge into <select id="mt${i.id}">${others || '<option value="">(no other incident in the queue)</option>'}</select>
       <button onclick="act(${i.id}, 'merge', {merge_into: Number($('mt${i.id}').value)})">Merge</button></div></div>
     <div class="extra" id="e${i.id}"><div class="row">
-      <select id="ec${i.id}"><option value="">(keep category)</option>${META.categories.map(c => `<option value="${c}">${label(c)}</option>`).join('')}</select>
+      <select id="ec${i.id}"><option value="">(keep category)</option>${META.categories.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join('')}</select>
       <input id="ep${i.id}" list="places" placeholder="(keep place)">
       <button onclick="act(${i.id}, 'correct', {category: $('ec${i.id}').value || null, place: $('ep${i.id}').value || null})">Apply correction</button></div></div>
     <div class="msg" id="msg${i.id}"></div></div>`;
@@ -137,7 +137,7 @@ async function load() {
   open.forEach(id => { const e = $(id); if (e) e.style.display = 'block'; });
   Object.entries(typed).forEach(([id, v]) => { const e = $(id); if (e) e.value = v; });
   $('resolved').innerHTML = (j.resolved || []).map(i => `<div class="row" style="margin:8px 0">
-      <b style="text-transform:capitalize">${esc(label(i.category))} — ${esc(i.place)}</b><span class="mut">#${i.id} · ${esc(i.status_note || 'resolved')}</span>
+      <b>${esc(i.category_label)} — ${esc(i.place)}</b><span class="mut">#${i.id} · ${esc(i.status_note || 'resolved')}</span>
       <button style="margin-left:auto" onclick="draft(${i.id}, 'resolution_notice')">Draft resolution notice</button>
       <span class="msg" id="rmsg${i.id}"></span></div>`).join('') || '<div class="mut">No resolved incidents yet. Resolve one above, or wait for reports to say it has cleared.</div>';
   loadOutbox();

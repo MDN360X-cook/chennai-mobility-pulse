@@ -4,6 +4,7 @@ import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { RightNow } from '../components/incidents/RightNow';
 import { PinButton, RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
+import { CategoryFilter, useCategories } from '../api/Categories';
 import { ReviewPins, usePins } from '../components/maps/ReviewPins';
 import { MapReportModal } from '../components/maps/MapReportModal';
 import {
@@ -23,6 +24,8 @@ import {
 import { VERIFICATION_LABEL } from '../api/adapter';
 
 interface LiveIntelligenceMapPageProps {
+  /** before the category filter */
+  all: Incident[];
   incidents: Incident[];
   hotspots: Hotspot[];
   selectedIncident: Incident | null;
@@ -33,15 +36,17 @@ interface LiveIntelligenceMapPageProps {
 export type IncidentPanelMode = 'closed' | 'compact' | 'expanded';
 
 export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = ({
+  all,
   incidents,
   hotspots,
   selectedIncident,
   onSelectIncident,
   onOpenFullDetail,
 }) => {
-  const pins = usePins();
+  const { match } = useCategories();
+  const allPins = usePins();
+  const pins = useMemo(() => allPins.filter((p) => match({ sub: p.sub_category })), [allPins, match]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedVerification, setSelectedVerification] = useState<string>('ALL');
   const [selectedDateRange, setSelectedDateRange] = useState<string>('today');
@@ -57,9 +62,6 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
   const [activeLayers] = useState({
     incidents: true,
     hotspots: true,
-    trafficCongestion: true,
-    roadClosures: true,
-    waterlogging: true,
   });
 
   // Whenever a marker is selected from the map, ensure panel is at least compact
@@ -79,16 +81,14 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
         inc.locality.toLowerCase().includes(searchTerm.toLowerCase()) ||
         inc.id.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchCategory = selectedCategory === 'ALL' || inc.category === selectedCategory;
       const matchSeverity = selectedSeverity === 'ALL' || inc.severity === selectedSeverity;
       const matchVerification = selectedVerification === 'ALL' || inc.verificationStatus === selectedVerification;
 
-      return matchSearch && matchCategory && matchSeverity && matchVerification;
+      return matchSearch && matchSeverity && matchVerification;
     });
-  }, [incidents, searchTerm, selectedCategory, selectedSeverity, selectedVerification]);
+  }, [incidents, searchTerm, selectedSeverity, selectedVerification]);
 
   const activeFiltersCount =
-    (selectedCategory !== 'ALL' ? 1 : 0) +
     (selectedSeverity !== 'ALL' ? 1 : 0) +
     (selectedVerification !== 'ALL' ? 1 : 0);
 
@@ -110,7 +110,8 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
       <ReviewPins pins={pins} onOpen={(p) => { const inc = incidents.find((i) => i.rawId === p.id); if (inc) handleMarkerSelect(inc); }} />
 
       {/* 2. TOP FLOATING CONTROLS: Compact and Accessible */}
-      <div className="absolute top-3.5 left-3.5 z-[400] flex flex-wrap items-center gap-2">
+      <div className="absolute top-3.5 left-3.5 z-[400] space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* Compact Search */}
         <div className="flex items-center bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm px-3 py-1.5 w-64 md:w-72">
           <Search className="w-4 h-4 text-[#5A6472] mr-2 shrink-0" />
@@ -158,6 +159,8 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           <span>Export Report</span>
         </button>
       </div>
+      <CategoryFilter compact items={all} className="w-fit max-w-[calc(100vw-9.5rem)] md:max-w-xl p-1.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm" />
+      </div>
 
       {/* 3. COLLAPSIBLE FILTER PANEL */}
       {showFilterDrawer && (
@@ -170,23 +173,6 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             >
               <X className="w-3.5 h-3.5" />
             </button>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-semibold text-[#5A6472] block mb-1">Category</label>
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-2.5 py-1 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[#FFC20E]"
-            >
-              <option value="ALL">All categories</option>
-              <option value="Traffic Congestion">Traffic congestion</option>
-              <option value="Waterlogging & Drainage">Waterlogging & drainage</option>
-              <option value="Potholes & Road Damage">Road damage</option>
-              <option value="Road Closures & Diversions">Road closures</option>
-              <option value="Accidents & Hazards">Accidents & hazards</option>
-              <option value="Public Transport Disruptions">Public transport</option>
-            </select>
           </div>
 
           <div>
@@ -228,7 +214,6 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
             {activeFiltersCount > 0 && (
               <button
                 onClick={() => {
-                  setSelectedCategory('ALL');
                   setSelectedSeverity('ALL');
                   setSelectedVerification('ALL');
                   setSelectedDateRange('today');

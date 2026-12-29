@@ -103,7 +103,7 @@ def listing(con):
             start = min(start, datetime(dl.year, dl.month, dl.day, tzinfo=timezone.utc) - timedelta(days=30))
         since = start.isoformat()
         near = []
-        for i in con.execute("SELECT id, category, place, lat, lon, first_seen, last_seen, severity_band, summary FROM incidents "
+        for i in con.execute("SELECT id, category, sub_category, place, lat, lon, first_seen, last_seen, severity_band, summary FROM incidents "
                              "WHERE last_seen > ? AND verification != 'rejected' " + pipeline.PEOPLE, (since,)):
             if pipeline.haversine_m(c["lat"], c["lon"], i["lat"], i["lon"]) <= reach:
                 near.append(dict(i))

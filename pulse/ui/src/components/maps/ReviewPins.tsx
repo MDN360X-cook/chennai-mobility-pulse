@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { shortLabel } from '../../api/Categories';
 import { createPortal } from 'react-dom';
 import { CloudRain, ExternalLink, FileText, MapPin, Pin, Play, Star } from 'lucide-react';
 import { getJSON } from '../../api/LiveData';
@@ -6,7 +7,7 @@ import { fmtTime } from '../../api/adapter';
 import { CaseFile } from './CaseFile';
 
 export interface PinCard {
-  n: number; id: number; category: string; place: string; lat: number; lon: number; severity: number; band: string;
+  n: number; id: number; category: string; sub_category?: string | null; place: string; lat: number; lon: number; severity: number; band: string;
   verification: string; reports: number; summary: string | null; n_sources: number;
   sources: { kind: string; name: string; title: string; url: string | null }[];
   rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; url?: string } | null;
@@ -79,8 +80,8 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                 <button onClick={() => onOpen(p)} className="w-full flex items-center gap-2 text-left">
                   <span className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-white font-bold" style={{ background: col }}>{p.n}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold text-[#14181F] capitalize truncate">
-                      {p.category.replace(/_/g, ' ')} · {p.place}
+                    <span className="block font-bold text-[#14181F] truncate">
+                      {shortLabel(p.sub_category ?? p.category)} · {p.place}
                       {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#FFC20E] text-[10px] font-bold normal-case"><Star className="w-3 h-3" />Best evidence</span>}
                     </span>
                     <span className="block text-[#5A6472] truncate">{VERIF[p.verification] ?? p.verification} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>

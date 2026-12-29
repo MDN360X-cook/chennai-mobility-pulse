@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, BarChart2, PieChart, ShieldCheck, Languages, Info } from 'lucide-react';
 import { Incident, VerificationStatus } from '../../types/mobility';
+import { mainOf, pairLabel, useCategories } from '../../api/Categories';
 import { LocalityStat, TrendsResponse, getJSON } from '../../api/LiveData';
-import { VERIFICATION_LABEL, uiCategory } from '../../api/adapter';
+import { VERIFICATION_LABEL } from '../../api/adapter';
 
 export type Range = 7 | 14 | 30 | 90;
 
@@ -11,14 +12,7 @@ interface AnalyticsChartsProps {
   incidents: Incident[];
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
-  'Traffic Congestion': '#14181F',
-  'Waterlogging & Drainage': '#0F8F47',
-  'Potholes & Road Damage': '#C77700',
-  'Road Closures & Diversions': '#566070',
-  'Accidents & Hazards': '#D12B1F',
-  'Public Transport Disruptions': '#0F8F47',
-};
+const MAIN_COLORS: Record<string, string> = { mtc_bus: '#0F8F47', metro: '#1D6FE0', suburban: '#C77700', general: '#14181F' };
 
 const STATUS_COLORS: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: '#1D6FE0',
@@ -32,6 +26,7 @@ const tally = <T,>(items: T[], key: (x: T) => string) =>
   Object.entries(items.reduce<Record<string, number>>((a, x) => ({ ...a, [key(x)]: (a[key(x)] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
 
 export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incidents }) => {
+  const { query } = useCategories();
   const [areaSort, setAreaSort] = useState<'count' | 'severity'>('count');
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [localities, setLocalities] = useState<LocalityStat[]>([]);
@@ -40,7 +35,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
   useEffect(() => {
     let cancelled = false;
     setError('');
-    Promise.all([getJSON<TrendsResponse>(`/api/analytics/trends?days=${days}`), getJSON<{ localities: LocalityStat[] }>(`/api/analytics/localities?days=${days}`)])
+    Promise.all([getJSON<TrendsResponse>(`/api/analytics/trends?days=${days}${query}`), getJSON<{ localities: LocalityStat[] }>(`/api/analytics/localities?days=${days}${query}`)])
       .then(([t, l]) => {
         if (cancelled) return;
         setTrends(t);
@@ -50,7 +45,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [days, query]);
 
   const series = trends?.days ?? [];
   const maxIncidents = Math.max(1, ...series.map((d) => d.incidents));
@@ -62,16 +57,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
   const maxLoc = Math.max(1, ...localities.map((l) => l.incidents));
 
   const people = incidents.filter((i) => !i.feedOnly);
-  const byCategory = tally(incidents, (i) => i.category);
+  const byCategory = tally(incidents, (i) => i.sub ?? i.categoryRaw);
   const byStatus = tally(incidents, (i) => i.verificationStatus) as [VerificationStatus, number][];
   const byLanguage = tally(people, (i) => i.aiInterpretation.detectedLanguage);
   const bySentiment = tally(people, (i) => i.aiInterpretation.infrastructureSentiment);
-  // per-category change between the two halves of the window, grouped by the names shown in this UI
-  const changeByLabel = (trends?.category_change ?? []).reduce<Record<string, { recent: number; previous: number }>>((acc, c) => {
-    const k = uiCategory(c.category);
-    acc[k] = { recent: (acc[k]?.recent ?? 0) + c.recent, previous: (acc[k]?.previous ?? 0) + c.previous };
-    return acc;
-  }, {});
+  // change per subcategory between the two halves of the window
+  const change = Object.fromEntries((trends?.sub_change ?? []).map((c) => [c.category, c]));
 
   return (
     <div className="space-y-4">
@@ -192,19 +183,19 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           </div>
           <div className="space-y-2">
             {byCategory.map(([cat, n]) => {
-              const c = changeByLabel[cat];
+              const c = change[cat];
               const pct = c && c.previous ? Math.round((100 * (c.recent - c.previous)) / c.previous) : null;
               return (
                 <div key={cat} className="text-xs">
                   <div className="flex items-center justify-between mb-1 text-[#14181F]">
-                    <span className="truncate">{cat}</span>
+                    <span className="truncate" title={pairLabel(cat)}>{pairLabel(cat)}</span>
                     <span className="font-semibold text-[#5A6472] text-[11px]">
                       {n}
                       {pct != null && <span className={pct > 0 ? 'text-[#D12B1F]' : 'text-[#0F8F47]'}> {pct > 0 ? '+' : ''}{pct}%</span>}
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#F3F5F8] rounded-full overflow-hidden border border-[#DDE2E8]">
-                    <div style={{ width: `${(n / Math.max(1, incidents.length)) * 100}%`, backgroundColor: CATEGORY_COLORS[cat] ?? '#566070' }} className="h-full rounded-full" />
+                    <div style={{ width: `${(n / Math.max(1, incidents.length)) * 100}%`, backgroundColor: MAIN_COLORS[mainOf(cat) ?? ''] ?? '#566070' }} className="h-full rounded-full" />
                   </div>
                 </div>
               );

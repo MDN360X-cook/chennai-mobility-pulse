@@ -2,14 +2,6 @@ export type DataOrigin = 'REAL DATA' | 'SIMULATED DATA' | 'UNVERIFIED CLAIM';
 
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
-export type IncidentCategory =
-  | 'Potholes & Road Damage'
-  | 'Waterlogging & Drainage'
-  | 'Traffic Congestion'
-  | 'Accidents & Hazards'
-  | 'Road Closures & Diversions'
-  | 'Public Transport Disruptions';
-
 // The backend's five verification statuses (see the verification engine), not a simplified verified/unverified pair.
 export type VerificationStatus =
   | 'AGENCY_CONFIRMED'
@@ -88,16 +80,18 @@ export interface IncidentTimelineEvent {
 export interface RelatedIncidentSummary {
   id: string;
   title: string;
-  category: IncidentCategory;
+  category: string;                 // "General Issues › Waterlogging"
   locality: string;
   distanceMeters: number;
   severity: SeverityLevel;
+  /** the system linked them: this one probably caused, or was caused by, the open incident */
+  link?: 'cause' | 'effect';
 }
 
 export interface Incident {
   id: string;
   title: string;
-  category: IncidentCategory;
+  category: string;                 // "General Issues › Waterlogging"
   location: string;
   locality: string;
   zone: string;
@@ -125,6 +119,11 @@ export interface Incident {
   officialCommitmentId?: string;
   // ---- real data from the verification engine ----
   rawId: number;                    // numeric id in the backend
+  main: string | null;              // main category ID, null when a person still has to decide
+  sub: string | null;               // subcategory ID
+  categoryNote?: string | null;     // why the category needs a check
+  longDistance: boolean;            // a long-distance train, not a suburban one
+  linked: { id: number; role: 'cause' | 'effect' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"
   firstDetectedAt: string;          // ISO
   lastSeenAt: string;               // ISO
@@ -161,7 +160,7 @@ export interface Hotspot {
   coordinates: [number, number];
   activeIncidentCount: number;
   trend: string;
-  primaryCategory: IncidentCategory;
+  primaryCategory: string;
   confidence: number;
   riskLevel: 'CRITICAL' | 'ELEVATED' | 'MODERATE';
   speedReductionPercent: number;

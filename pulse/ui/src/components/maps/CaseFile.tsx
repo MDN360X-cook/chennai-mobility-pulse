@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
 import { RightNow } from '../incidents/RightNow';
@@ -44,7 +45,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         <div className="flex items-start gap-3 p-5 border-b border-[#DDE2E8]">
           <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-white font-bold" style={{ background: col }}>{pin.n}</span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold capitalize">{pin.category.replace(/_/g, ' ')} · {pin.place}</h2>
+            <h2 className="text-lg font-bold">{shortLabel(pin.sub_category ?? pin.category)} · {pin.place}</h2>
             <p className="text-xs text-[#5A6472]">
               Incident #{pin.id} · first reported {when(pin.timeline.first_seen)} · {(pin.timeline.status ?? 'unknown').replace(/_/g, ' ')}
             </p>

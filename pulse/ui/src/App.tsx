@@ -11,6 +11,7 @@ import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
+import { CategoryProvider, filterQuery, useCategories } from './api/Categories';
 import { LiveTrafficProvider } from './api/LiveTraffic';
 import { Incident } from './types/mobility';
 
@@ -37,17 +38,14 @@ interface Route {
 }
 
 const parseHash = (): Route => {
-  const [a = '', b] = window.location.hash.replace(/^#\/?/, '').split('/');
+  const [a = '', b] = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   if (a === 'incident' && b) return { page: 'incidents', incident: decodeURIComponent(b) };
   return { page: (PAGES as string[]).includes(a) ? (a as NavigationPage) : 'overview', incident: null };
 };
 
 const go = (path: string) => {
-  window.location.hash = '#/' + path;
+  window.location.hash = '#/' + path + filterQuery();          // the chosen categories stay when the page changes
 };
-
-// The dashboard lists the 16 highest-priority incidents. The rest stay in the system and still count in analytics.
-const MAX_SHOWN = 16;
 
 function Dashboard() {
   const live = useLive();
@@ -99,12 +97,14 @@ function Dashboard() {
     return () => window.removeEventListener('keydown', on);
   }, []);
 
-  const incidents = useMemo(() => {
-    // pinned incidents are always shown; the cap applies to the rest
+  // everything people reported, before the category filter: the counts on the filter buttons come from this list
+  const all = useMemo(() => {
     const pinned = live.incidents.filter((i) => i.pinned);
     const rest = live.incidents.filter((i) => !i.pinned && !i.feedOnly && (!onlyYouTube || i.fromYouTube));
-    return [...pinned, ...rest.slice(0, Math.max(0, MAX_SHOWN - pinned.length))];
+    return [...pinned, ...rest];
   }, [live.incidents, onlyYouTube]);
+  const { match } = useCategories();
+  const incidents = useMemo(() => all.filter(match), [all, match]);
   const openId = route.incident ?? selectedId;
   const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
 
@@ -137,7 +137,7 @@ function Dashboard() {
         onSelectPage={(p) => go(p)}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-        incidentCount={incidents.length}
+        incidentCount={all.length}
       />
 
       <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
@@ -173,6 +173,7 @@ function Dashboard() {
         <main id="main" className="flex-1 overflow-y-auto bg-[#F3F5F8]">
           {currentPage === 'overview' && (
             <OverviewPage
+              all={all}
               incidents={incidents}
               hotspots={live.hotspots}
               onSelectIncident={(inc) => {
@@ -186,6 +187,7 @@ function Dashboard() {
 
           {currentPage === 'map' && (
             <LiveIntelligenceMapPage
+              all={all}
               incidents={incidents}
               hotspots={live.hotspots}
               selectedIncident={selectedIncident}
@@ -202,6 +204,7 @@ function Dashboard() {
 
           {currentPage === 'incidents' && (
             <IncidentManagementPage
+              all={all}
               incidents={incidents}
               selectedIncident={selectedIncident}
               onSelectIncident={select}
@@ -210,8 +213,8 @@ function Dashboard() {
             />
           )}
 
-          {currentPage === 'analytics' && <MobilityAnalyticsPage incidents={incidents} />}
-          {currentPage === 'ai' && <AIIntelligencePage incidents={incidents} onNavigateToIncident={openIncident} />}
+          {currentPage === 'analytics' && <MobilityAnalyticsPage all={all} incidents={incidents} />}
+          {currentPage === 'ai' && <AIIntelligencePage incidents={all} onNavigateToIncident={openIncident} />}
           {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
         </main>
@@ -228,9 +231,11 @@ function Dashboard() {
 export default function App() {
   return (
     <ToastProvider>
-      <LiveDataProvider>
-        <Dashboard />
-      </LiveDataProvider>
+      <CategoryProvider>
+        <LiveDataProvider>
+          <Dashboard />
+        </LiveDataProvider>
+      </CategoryProvider>
     </ToastProvider>
   );
 }

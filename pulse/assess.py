@@ -7,11 +7,8 @@ KNOWN factors. Weights and thresholds are proposals that have not been calibrate
 This sits beside the incident's stored severity (the one on the map); it does not replace it.
 """
 import pipeline, weather
+import taxonomy as tx
 
-GROUP = {"congestion": "Traffic congestion", "waterlogging": "Waterlogging & drainage", "road_damage": "Road damage",
-         "road_blocked": "Road closures", "accident": "Accidents & hazards", "pedestrian": "Accidents & hazards",
-         "bus_delay": "Public transport", "bus_breakdown": "Public transport", "overcrowding": "Public transport",
-         "metro_disruption": "Public transport", "train_disruption": "Public transport"}
 LEVELS = ["Low", "Moderate", "High", "Severe", "Critical"]
 FRC_SCORE = {"FRC0": 100, "FRC1": 100, "FRC2": 80, "FRC3": 60, "FRC4": 40, "FRC5": 20, "FRC6": 20}   # TomTom functional road class
 
@@ -59,6 +56,10 @@ def factors_for(group, inc, ctx):
     def block_or_stuck(n):
         return _f(n, 100 if blocked else 60 if stuck else None, "Road blocked in the reports" if blocked else "Vehicles stuck in the reports" if stuck else "Nothing reported either way", "Reports")
 
+    # low frequency, station, ticket and stop complaints do not say that the service itself failed
+    hit = inc.get("category") == "overcrowding" or (inc.get("sub_category") or tx.FROM_OLD.get(inc.get("category"))) in (
+        "bus_breakdown", "bus_route_change", "metro_delay", "metro_stopped", "suburban_delay", "suburban_cancelled", "suburban_line_block", "suburban_signal_fault")
+
     table = {
         "Speed drop": speed, "Road importance": importance, "Duration": duration, "Reports from different sources": reports,
         "TomTom reported delay": (_f("TomTom reported delay", None, "Shown live only, never used here", "TomTom incidents") if ctx.get("delay_s") is None else
@@ -83,14 +84,15 @@ def factors_for(group, inc, ctx):
         "Service affected and officially confirmed": _f("Service affected and officially confirmed", 100 if official else None,
                                                         "An official source confirms" if official else "No operator confirmation yet", "Official sources"),
         "Delay length": unknown("Delay length", "No operator delay data connected"),
-        "Overcrowding or service impact": _f("Overcrowding or service impact", 70 if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption", "train_disruption") else None,
-                                             "Service impact reported" if inc.get("category") in ("overcrowding", "bus_breakdown", "metro_disruption", "train_disruption") else "Not reported", "Reports"),
+        "Overcrowding or service impact": _f("Overcrowding or service impact", 70 if hit else None,
+                                             "Service impact reported" if hit else "Not reported", "Reports"),
     }
     return [{**table[name], "weight": w} for name, w in WEIGHTS[group]]
 
 def assess(inc, ctx):
     """-> the assessment dict. Pure: all outside data arrives through ctx."""
-    group = GROUP.get(inc["category"], "Traffic congestion")
+    s = tx.SUBS.get(inc.get("sub_category") or tx.FROM_OLD.get(inc["category"]))
+    group = s["group"] if s else tx.TRANSIT              # only overcrowding with no vehicle named has no subcategory
     factors = factors_for(group, inc, ctx)
     known = [f for f in factors if f["score"] is not None]
     wk = sum(f["weight"] for f in known)

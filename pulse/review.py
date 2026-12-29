@@ -7,6 +7,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 """
 import json
 import pipeline as p
+import taxonomy as tx
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -37,6 +38,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
 
     if action == "confirm":
         new = "confirmed"
+        con.execute("UPDATE incidents SET category_note=NULL WHERE id=?", (inc_id,))
     elif action == "keep_pending":
         new = "pending"
     elif action == "reject":
@@ -54,11 +56,14 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         if not category and not place:
             raise ReviewError("Give a corrected category and/or place.")
         if category:
-            if category not in p.CATEGORIES:
+            sub = category if category in tx.SUBS else tx.FROM_OLD.get(category)      # an ID from the list, or an old name
+            if not sub:
                 raise ReviewError(f"Unknown category '{category}'.")
-            details["category"] = [inc["category"], category]
-            con.execute("UPDATE incidents SET category=?, authority=? WHERE id=?",
-                        (category, p.AUTHORITY.get(category, "GCTP"), inc_id))
+            details["category"] = [inc["sub_category"] or inc["category"], sub]
+            s = tx.SUBS[sub]
+            con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, "
+                        "long_distance=CASE WHEN ?='suburban' THEN long_distance ELSE 0 END WHERE id=?",
+                        (s["old"], s["main"], sub, s["authority"], s["main"], inc_id))
         if place:
             g = p.GAZ.match(place)
             if not g:
@@ -81,6 +86,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         con.execute("UPDATE incidents SET review_status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? "
                     "WHERE id=?", (new, actor, now, reason or None, now, inc_id))
         p.rescore(con, inc_id)
+    p.link_related(con, inc_id)
     _log(con, inc_id, actor, action, old, new, reason, details)
     con.commit()
     return {"id": inc_id, "action": action, "review_status": new, "reviewed_by": actor}
@@ -121,6 +127,8 @@ def why(d):
         out.append("High severity but not verified")
     if "disagree" in (d.get("status_note") or ""):
         out.append("Reports disagree about the status")
+    if d.get("category_note"):
+        out.append("Category to check. " + d["category_note"])
     if d.get("status") == "needs_check":
         out.append("Closure with no report for a week: is it still closed?")
     if d.get("escalation"):
@@ -134,7 +142,7 @@ def queue_ids(con, hours=24):
     """Incidents a person should look at: reported by people, recent, and not yet decided."""
     since = p._since(hours=hours)
     return [r["id"] for r in con.execute(
-        "SELECT id FROM incidents WHERE " + p.OPEN_SQL + " AND COALESCE(review_status, 'pending') = 'pending' "
+        "SELECT id FROM incidents WHERE (" + p.OPEN_SQL + " OR category_note IS NOT NULL) AND COALESCE(review_status, 'pending') = 'pending' "
         "AND verification != 'rejected' " + p.PEOPLE, (since,))]
 
 
