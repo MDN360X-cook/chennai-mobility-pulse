@@ -23,6 +23,7 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
+import planned
 
 load_dotenv()
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
@@ -684,7 +685,10 @@ def poll_railways():
         if r.status_code != 200:
             logging.warning("railradar %s: HTTP %s", path, r.status_code); continue
         for sid, text in parse(r.json()):
-            new += save(con, "railway", sid, text, "railradar", iso(datetime.now(timezone.utc)), "https://railradar.in/")
+            added = save(con, "railway", sid, text, "railradar", iso(datetime.now(timezone.utc)), "https://railradar.in/")
+            new += added
+            if not added:
+                planned.relisted(con, sid)               # announced earlier for today, and still listed today
         if left is not None and left.isdigit() and int(left) < 5:
             logging.warning("railradar: only %s requests left this month", left); break
     con.commit(); logging.info("railways: +%d (%d request(s))", new, len(calls))

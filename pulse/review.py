@@ -8,6 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
+import planned
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -46,6 +47,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             raise ReviewError("A reason is required to reject an incident.")
         new = "rejected"
         con.execute("UPDATE incidents SET verification='rejected' WHERE id=?", (inc_id,))
+        planned.follow(con, inc_id)
     elif action == "resolve":
         new = "resolved"
         con.execute("INSERT INTO status_log VALUES(?,?,?,?,?)",
@@ -78,6 +80,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
     elif action == "merge":
         new = "merged"
         details = _merge(con, inc, merge_into)
+        planned.follow(con, inc_id, merge_into)
 
     if action == "merge":                             # the source row is now a tombstone
         con.execute("UPDATE incidents SET review_status='merged', merged_into=?, reviewed_by=?, reviewed_at=?, "

@@ -58,14 +58,16 @@ for llm in (stub, lambda con, prompt: None):
 def says(**kw):
     return lambda con, prompt: {"results": [{"i": 0, "is_mobility": True, "relevance": 0.9, "location_mentions": [], **kw}]}
 def single(text, **kw):
-    con = fresh(); add(con, text); one_by_one(con, says(**kw)); return con.execute("SELECT * FROM incidents").fetchone()
+    con = fresh(); add(con, text); one_by_one(con, says(**kw))
+    return con.execute("SELECT * FROM incidents").fetchone() or con.execute("SELECT * FROM planned_events").fetchone()      # Phase 7: a coming day is a plan, not an incident
 i = single("Chennai buses late in the morning", sub_category="bus_delay", route_no="99Z")
 assert i["route_no"] is None                                        # a route number that is not in the text is not believed
 i = single("Chennai suburban trains to be cancelled for works", sub_category="suburban_cancelled", start_date="2026-12-30", end_date="2026-12-29")
-assert i["start_date"] is None                                      # impossible dates are dropped
+assert i["start_date"] is None and i["status"] == "review"          # impossible dates are dropped, and a person sets the right one
 i = single(HEAD[0][0], sub_category="suburban_cancelled", line="Beach - Tambaram"); assert i["scope"] == "network"       # seen with the real AI: a line nobody named
 i = single("Chennai suburban trains between Beech and Tambarm to be cancelled this weekend", sub_category="suburban_cancelled", line="Beach - Tambaram", start_date="2027-01-02", end_date="2027-01-03")
-assert (i["scope"], i["line_id"], i["place"], i["status"], i["start_date"]) == ("line", "suburban_south", "Beach – Tambaram", "planned", "2027-01-02")
+# changed on purpose in Phase 7: posted on a Sunday, "this weekend" could mean that day or the next Saturday, so a person sets the date
+assert (i["scope"], i["line_id"], i["place"], i["status"], i["start_date"]) == ("line", "suburban_south", "Beach – Tambaram", "review", None) and "2 Jan 2027" in i["note"]
 i = single("Accident at Porur today, road blocked", sub_category="accident"); assert i["end_date"] is None      # "today" is not an end date for an accident
 
 # seen with the real AI: a cancellation called a complaint, and "resume" read as "resolved"
@@ -107,11 +109,13 @@ add(con, "Beach - Tambaram suburban trains cancelled today", "3", author="A"); a
 add(con, "21G bus late at Saidapet", "5", author="D"); add(con, "21G bus very late, no bus at Guindy for an hour", "6", author="E"); add(con, "29C bus late at Saidapet", "7", author="F")
 one_by_one(con, rules)
 rows = con.execute("SELECT id, sub_category, place, n_reports, start_date, status FROM incidents ORDER BY id").fetchall()
-assert [(r["n_reports"], r["start_date"]) for r in rows] == [(2, "2026-12-27"), (1, "2026-12-27"), (1, "2026-12-30"), (2, None), (1, None)], [tuple(r) for r in rows]
-assert ON(con) == {1, 2, 4, 5} and rows[2]["status"] == "planned"       # Wednesday's cancellation is not happening on Sunday
-Clock.at += timedelta(days=3); p.refresh_statuses(con)
-assert ON(con) == {3} and con.execute("SELECT status, status_note FROM incidents WHERE id=1").fetchone()[:] == ("resolved", "the stated end date, 27 Dec 2026, has passed")
-assert con.execute("SELECT status FROM incidents WHERE id=3").fetchone()[0] == "ongoing"
+assert [(r["n_reports"], r["start_date"]) for r in rows] == [(2, "2026-12-27"), (1, "2026-12-27"), (2, None), (1, None)], [tuple(r) for r in rows]
+# changed on purpose in Phase 7: Wednesday's cancellation is a plan on Sunday, and becomes an incident only when Wednesday's news says so
+assert ON(con) == {1, 2, 3, 4} and con.execute("SELECT start_date, status FROM planned_events").fetchall()[0][:] == ("2026-12-30", "planned")
+Clock.at += timedelta(days=3); p.refresh_statuses(con); assert ON(con) == set()
+add(con, "Chennai suburban trains cancelled today", "8", author="G"); one_by_one(con, rules)
+assert ON(con) == {5} and con.execute("SELECT status, status_note FROM incidents WHERE id=1").fetchone()[:] == ("resolved", "the stated end date, 27 Dec 2026, has passed")
+assert con.execute("SELECT incident_id FROM planned_events").fetchone()[0] == 5
 
 # ---- a complaint stays for 7 days after its latest report, a delay for one day
 con = fresh(); add(con, "Chennai bus shortage, commuters demand more buses", "1"); add(con, "Chennai Metro trains delayed", "2"); one_by_one(con, rules)

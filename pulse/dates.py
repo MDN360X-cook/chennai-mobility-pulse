@@ -48,7 +48,7 @@ def stated_end(text, posted_at):
     return None
 
 
-_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+_DAY = r"\d{1,2}(?!\d)(?:st|nd|rd|th)?"
 _LIST = [(re.compile(_M_EN + r"\s*(" + _DAY + r"(?:\s*(?:,|and|&)\s*" + _DAY + r"\b)*)(?!\s*(?:am|pm|:|\.\d))" + _Y, re.I), 0),
          (re.compile(r"\b(" + _DAY + r"(?:\s*(?:,|and|&)\s*" + _DAY + r")*)\s+" + _M_EN + _Y, re.I), 1),
          (re.compile(_M_TA + r"\s*(\d{1,2}(?:\s*,\s*\d{1,2})*)" + _Y), 0)]
@@ -92,6 +92,55 @@ def stated_range(text, posted_at, weekdays=True):
             d = posted + timedelta(days=(i - posted.weekday()) % 7)
             return d, d
     return None, None
+
+
+# "reopens on 5 January" dates the end of a closure, not its start
+_REOPEN = re.compile(r"\b(?:re-?open\w*|resum\w*|restor\w*|complet\w*|normal\w*|ready)\b[^.;|]{0,40}|[^.;|,]{0,30}(?:மீண்டும் ?)?திறக்க\S*|[^.;|,]{0,30}திறப்பு", re.I)
+_VAGUE = re.compile(r"\bnext (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:next|this|coming) (?:week|month|year|few days)\b|\b(?:soon|shortly|in the coming days)\b|அடுத்த ?(?:வார|மாத)|விரைவில்", re.I)
+_SLASH = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)\b")
+_BARE_WEEKDAY = re.compile(r"(?<!last )(?<!every )(?<!previous )(?<!until )(?<!till )(?<!through )(?<!since )\b(" + "|".join(_WEEK_EN) + r")\b", re.I)
+
+
+def plan_range(text, posted_at):
+    first, last, why = _plan_range(text, posted_at)
+    if first and first == last and re.search(r"\b(?:from|starting|effective|commencing|onwards)\b|முதல்", text or "", re.I):
+        last = None                                       # "from Thursday": the end is not stated
+    return first, last, why
+
+
+def _plan_range(text, posted_at):
+    """-> (first day, last day, why not clear) of a notice about the future. The first day is None when the text leaves room for doubt: it is
+    never guessed. "Tomorrow" and "Sunday" count from the day of posting."""
+    posted, t = posted_at.astimezone(IST).date(), _REOPEN.sub(" ", text or "")
+    t = _SLASH.sub(lambda m: f"{m[1]} {_EN[int(m[2]) - 1]} {m[3]}" if 1 <= int(m[2]) <= 12 else m[0], t)
+    if re.search(r"\bday after tomorrow\b|நாளை ?மறுநா|நாளை ?மறுதின", t, re.I):
+        return posted + timedelta(days=2), posted + timedelta(days=2), None
+    first, last = stated_range(t, posted_at, weekdays=False)
+    if first or last:
+        return (first, last, None) if first else (None, last, "the notice gives an end date but no start date")
+    if m := _VAGUE.search(t):
+        return None, None, f'"{m[0].strip()}" does not name a day'
+    if re.search(r"\b(?:this |the |coming )?weekend\b|வார ?இறுதி", t, re.I):
+        sat = posted + timedelta(days=(5 - posted.weekday()) % 7)
+        return (sat, sat + timedelta(days=1), None) if posted.weekday() < 5 else (None, None, "posted during a weekend, so it could mean this one or the next")
+    found = sorted({i for i, (en, ta) in enumerate(zip(_WEEK_EN, _WEEK_TA)) if ta in t or en in {m.lower() for m in _BARE_WEEKDAY.findall(t)}},
+                   key=lambda i: (i - posted.weekday()) % 7)
+    if not found:
+        return None, None, None
+    days = [posted + timedelta(days=(i - posted.weekday()) % 7) for i in found]
+    if days[0] == posted:
+        return None, None, "it names the weekday it was posted on: that day or a week later"
+    if len(days) > 2 or len(days) == 2 and days[1] - days[0] != timedelta(days=1):
+        return None, None, "it names several separate weekdays"
+    return days[0], days[-1], None
+
+
+def after_move(text):
+    """The part of "closure on 29 December postponed to 5 January" that holds the new date."""
+    if m := re.search(_M_TA + r"\s*(\d{1,2})\s*(?:-?\s*(?:ஆம்|ம்)?\s*தேதி)?\s*-?க்கு", text or ""):
+        return m[0]
+    m = re.search(r"\b(?:postponed?|deferred|put off|rescheduled|pushed (?:back)?|preponed|advanced|brought forward)\b(.*)", text or "", re.I | re.S)
+    return re.sub(r"^\s*from\b.*?\bto\b", " ", m[1], flags=re.I | re.S) if m else ""
 
 
 def today():

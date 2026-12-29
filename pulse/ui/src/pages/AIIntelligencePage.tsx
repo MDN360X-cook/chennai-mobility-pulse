@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, Flame, History, Repeat, Zap } from 'lucide-react';
 import { Incident } from '../types/mobility';
 import { pairLabel } from '../api/Categories';
+import { UpcomingSection } from '../components/incidents/Upcoming';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago } from '../api/adapter';
@@ -91,6 +92,8 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
           </div>
         </section>
       </div>
+
+      <UpcomingSection />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <section className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">

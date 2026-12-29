@@ -16,7 +16,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days
+import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -103,6 +103,7 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
+        d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
                                          (inc["id"],)).fetchone()
         d["claims"] = [{**dict(r), "supporting": json.loads(r["supporting"] or "[]"),
@@ -335,7 +336,7 @@ def api_review_queue(hours: int = 24):
             "SELECT id FROM incidents WHERE last_seen > ? AND status='resolved' AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + pipeline.PEOPLE, (since,))]
         resolved = incident_rows(c, ids=res_ids) if res_ids else []
-        return {"queue": rows, "resolved": resolved, "categories": [{"id": s, "label": taxonomy.label(s)} for s in taxonomy.SUBS],
+        return {"queue": rows, "resolved": resolved, "planned": planned.queue(c), "categories": [{"id": s, "label": taxonomy.label(s)} for s in taxonomy.SUBS],
                 "places": sorted(x["name"] for x in pipeline.GAZ.places), "key_required": bool(os.getenv("REVIEW_KEY"))}
     return _with_db(run)
 
@@ -356,6 +357,28 @@ def api_review_action(inc_id: int, a: ReviewAction):
         raise HTTPException(400, str(e))
     finally:
         con.close()
+
+class PlannedAction(BaseModel):
+    actor: str
+    action: str                                         # set_dates, cancel or dismiss
+    start: str | None = None
+    end: str | None = None
+    reason: str = ""
+    key: str = ""
+
+@app.get("/api/planned")
+def api_planned(date: str = ""):
+    """Announced closures and cancellations, soonest first. They are plans, never counted as incidents."""
+    on = _date(date)
+    return _with_db(lambda c: planned.listing(c, on if on != pipeline.today().isoformat() else None))
+
+@app.post("/api/planned/{event_id}/action")
+def api_planned_action(event_id: int, a: PlannedAction):
+    _check_key(a.key)
+    try:
+        return _with_db(lambda c: planned.act(c, event_id, a.action, a.actor, a.start, a.end, a.reason))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 def _check_key(key):
     expected = os.getenv("REVIEW_KEY")
@@ -961,6 +984,7 @@ def report_problem(b: Problem, request: Request):
         ext = {"sub_category": sub["id"], "category": sub["old"], "relevance": 1.0, "status": "ongoing", "language": pipeline.detect_language(note or text), "summary": what[:120],
                "claims": {"issue": sub["label"], "location": spot["place"], "service_impact": f"waited {b.minutes} minutes" if b.minutes else None}, "evidence": {}}
         inc_id, _ = pipeline.fuse(con, post, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"], spot)
+        planned.confirm(con, inc_id, post)
         con.execute("UPDATE incidents SET verified_at=NULL WHERE id=? AND verification != 'agency_confirmed'", (inc_id,))      # the worker checks it against other sources
         days.update_incident(con, inc_id)
         con.commit()

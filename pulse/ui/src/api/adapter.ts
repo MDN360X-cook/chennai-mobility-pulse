@@ -50,6 +50,8 @@ export interface BackendIncident {
   end_date?: string | null;
   /** this incident in the record of the chosen date */
   day?: { date: string; state: 'new' | 'continuing' | 'resolved'; day_no: number; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
+  /** the notice that announced it beforehand */
+  planned?: { start_date: string | null; end_date: string | null; announced_at: string; sources: { source: string; url: string; text: string | null }[]; history: { at: string; what: string }[] } | null;
   first_seen: string;
   last_seen: string;
   n_reports: number;
@@ -321,6 +323,7 @@ export function toIncident(inc: BackendIncident): Incident {
     startDate: inc.start_date,
     endDate: inc.end_date,
     dayNote: dayNote(inc),
+    announced: inc.planned ? { on: fmtTime(inc.planned.announced_at), url: inc.planned.sources.find((s) => s.url)?.url ?? null, changes: inc.planned.history.map((h) => h.what) } : null,
     dayState: inc.day?.state,
     dayNo: inc.day?.day_no,
     linked: inc.related ?? [],

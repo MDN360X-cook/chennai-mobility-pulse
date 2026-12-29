@@ -23,6 +23,7 @@ import sys
 import demo_ctx, dates
 import taxonomy as tx
 import transit as tr
+import planned
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else os.path.join(HERE, "pulse.db")
 if DEMO:
@@ -154,6 +155,7 @@ def db():
         except sqlite3.OperationalError: pass
     import days
     days.init(con)
+    planned.init(con)
     return con
 
 def now_iso():
@@ -378,6 +380,9 @@ blames the government. Judge the concrete problem and ignore the political tone 
 what is the government doing" -> pothole at Nanganallur). Only posts with no concrete road/transport problem at all
 (pure politics, "everything is bad", "roads are bad everywhere in India") are false.
 A post saying an incident has just cleared / reopened / normalised IS a mobility report: is_mobility true, status "resolved".
+A NOTICE that a named Chennai road, flyover, bridge, bus or train service or station will be closed, diverted or cancelled on a coming day
+("Adyar flyover to be closed on 29 December", "மேம்பாலம் நாளை மூடல்"), or that such a plan is called off or postponed, IS a mobility report too:
+is_mobility true, the sub_category of what was planned, status "unknown". A new road or service that will open is not.
 NOT mobility (is_mobility false): memes and jokes, retrospectives about past events or past years, comparisons or opinions
 about other cities, petitions and advocacy, weather forecasts, classifieds, prices, travel tips, praise or general chat.
 Bus, metro and suburban train posts. ACCEPT (is_mobility true), also when only a headline and when no exact place is given but it is
@@ -1528,8 +1533,12 @@ def fuse_railway(con, p, any_age=False):
     num, src, dst = (m[1], m[2].strip(), m[3].strip()) if m else (None, None, None)
     ext = {"category": "train_disruption", "sub_category": railway_sub(text), "long_distance": int(tx.long_distance(text)), "kind": "incident",
            "summary": re.sub(r"^\[.*?\] *", "", text)[:120], "evidence": {}, "start_date": d and d[1], "end_date": d and d[1], "_any_age": any_age}
-    inc_id, _ = fuse(con, p, ext, f"Train {num}, {src} to {dst}" if m else tr.NETWORK, None, None, 0,
-                     {"scope": "line" if m else "network", "train_no": num, "from_stop": src, "to_stop": dst})
+    name, spot = f"Train {num}, {src} to {dst}" if m else tr.NETWORK, {"scope": "line" if m else "network", "train_no": num, "from_stop": src, "to_stop": dst}
+    if d and d[1] > _day(p["posted_at"]) and not any_age:      # a cancellation of a coming day is a plan until that day's record lists it again
+        day = datetime.strptime(d[1], "%Y-%m-%d").date()
+        planned.save(con, p, ext, {"what": "plan", "start": day, "end": day, "why": None}, {**spot, "place": name, "lat": None, "lon": None, "radius_m": 0})
+        return -1
+    inc_id, _ = fuse(con, p, ext, name, None, None, 0, spot)
     if inc_id:
         mark_feed_only(con, inc_id)
     return inc_id
@@ -1621,6 +1630,22 @@ def place_transit(con, p, ext):
             spot.update(scope="route", place=f"Route {spot['route_no']}")
     return spot
 
+def file(con, p, ext, name, lat, lon, radius, spot=None):
+    """Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident.
+    -> (incident id or None, why the post was not used or None)"""
+    plan, where = planned.read(ext, p), {**(spot or {}), "place": name, "lat": lat, "lon": lon, "radius_m": radius}
+    if plan and ext["sub_category"] and not (plan["what"] == "plan" and plan["start"] and planned.in_force(con, ext["sub_category"], where, plan["start"])):
+        ev, why = planned.save(con, p, ext, plan, where)
+        if ev or ext.get("status") != "resolved":
+            return None, why
+    if ext.get("start_date") and ext["start_date"] > _day(p["posted_at"]):
+        ext["start_date"] = None                        # "closed, reopens on 5 January": that date is not when it starts
+    inc_id, _ = fuse(con, p, ext, name, lat, lon, radius, spot)
+    if not inc_id:
+        return None, f"Too old, or a 'cleared' report with nothing active · {tx.label(ext['sub_category']) if spot else ext['category']} at {name}"
+    planned.confirm(con, inc_id, p)
+    return inc_id, None
+
 def process_batch(con, limit=10):
     # while the free AI limit is used up, only what needs no AI (railway) or a quick answer (typed) is handled; the rest waits, for a day at most
     hold = time.time() < _ai["until"]
@@ -1647,8 +1672,10 @@ def process_batch(con, limit=10):
             # structured train data (cancelled, diverted, rescheduled or badly delayed): no AI model needed, the station gives the place
             place = GAZ.match(p["text"] or "", fuzzy=False)
             if place:
-                if not fuse_railway(con, p):
+                if not (inc_id := fuse_railway(con, p)):
                     reject(p, "Railway record too old")
+                elif inc_id > 0:
+                    planned.confirm(con, inc_id, p)
             else:
                 reject(p, "No Chennai station found in the railway record")
         elif p["source"] == "news" and tx.vehicles(p["text"] or "") and tr.OTHER_CITY.search(p["text"] or "") and not tr.CHENNAI.search(p["text"] or "") \
@@ -1687,11 +1714,11 @@ def process_batch(con, limit=10):
                 if not spot:
                     reject(p, f"No Chennai line, route or place found · {tx.label(ext['sub_category'])}")
                     continue
-                inc_id, created = fuse(con, p, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"] or 0, spot)
+                inc_id, why = file(con, p, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"] or 0, spot)
                 if inc_id:
                     to_verify.add(inc_id)
-                else:
-                    reject(p, f"Too old, or a 'cleared' report with nothing active · {tx.label(ext['sub_category'])}, {spot['place']}")
+                elif why:
+                    reject(p, why)
                 continue
             if ext["location_ambiguous"]:
                 reject(p, f"Location too vague to map · {ext['category']}")
@@ -1710,11 +1737,11 @@ def process_batch(con, limit=10):
                     continue                            # no location: keep the post, keep it off the map
                 lat, lon = hit
                 name, radius = (ext["location_mentions"][0][:40]), 800
-            inc_id, created = fuse(con, p, ext, name, lat, lon, radius)
+            inc_id, why = file(con, p, ext, name, lat, lon, radius)
             if inc_id:
                 to_verify.add(inc_id)
-            else:
-                reject(p, f"Too old, or a 'cleared' report with nothing active · {ext['category']} at {name}")
+            elif why:
+                reject(p, why)
     con.commit()
     for inc_id in to_verify:
         inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()

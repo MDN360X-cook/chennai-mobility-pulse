@@ -34,6 +34,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 <div class="wrap">
   <div class="mut" style="margin-bottom:12px">The AI proposes, a person decides. Each incident shows why it needs a look. Every action is recorded with your name and reason,
     and a rejected, merged or resolved incident is never changed back by automation. <span id="count"></span></div>
+  <div class="card" id="plannedbox" style="display:none"><b>Upcoming notices to settle</b>
+    <div class="mut">Announced closures and cancellations whose date is not clear, or that somebody typed. They are shown on the dashboard only after you set the date.</div>
+    <div id="planned"></div></div>
   <div id="queue"></div>
   <div class="card"><b>Resolved: tell the reporters</b>
     <div class="mut">Drafts a short message to each person who reported it. A person reviews and approves every message below.</div>
@@ -125,6 +128,24 @@ async function act(id, action, extra = {}) {
   load();
 }
 
+function plannedCard(e) {
+  return `<div class="rep" style="margin:12px 0"><b>${esc(e.category_label)} — ${esc(e.place)}</b> <span class="mut">announced ${when(e.announced_at)}</span>
+    <div class="why">⚑ ${esc(e.note || '')}</div>
+    ${e.sources.map(s => `<div>${esc(s.source)} · ${esc(s.text || '')} ${/^https?:/.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noreferrer">open</a>` : ''}</div>`).join('')}
+    <div class="actions">Start <input type="date" id="rps${e.id}"> End (if stated) <input type="date" id="rpe${e.id}">
+      <button class="ok" onclick="plannedAct(${e.id}, 'set_dates')">Set dates</button>
+      <input id="rpr${e.id}" placeholder="reason (required to remove)" style="flex:1;min-width:180px">
+      <button onclick="plannedAct(${e.id}, 'cancel')">Called off</button>
+      <button class="bad" onclick="plannedAct(${e.id}, 'dismiss')">Remove</button></div>
+    <div class="msg" id="pmsg${e.id}"></div></div>`;
+}
+async function plannedAct(id, action) {
+  const body = {actor: $('actor').value.trim(), key: $('key').value, action, start: $('rps' + id).value || null, end: $('rpe' + id).value || null, reason: $('rpr' + id).value.trim()};
+  const r = await fetch(`/api/planned/${id}/action`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); $('pmsg' + id).textContent = j.detail || ('Error ' + r.status); return; }
+  load();
+}
+
 async function load() {
   const j = await (await fetch('/api/review/queue')).json();
   Q = j.queue; META = j;
@@ -134,6 +155,8 @@ async function load() {
   const open = new Set([...document.querySelectorAll('.extra')].filter(e => e.style.display === 'block').map(e => e.id));
   const typed = Object.fromEntries([...document.querySelectorAll('[id^=r]')].filter(e => e.tagName === 'INPUT').map(e => [e.id, e.value]));
   $('queue').innerHTML = Q.length ? Q.map(card).join('') : '<div class="card mut">Nothing waiting for review. New reported incidents appear here automatically.</div>';
+  $('plannedbox').style.display = (j.planned || []).length ? '' : 'none';
+  $('planned').innerHTML = (j.planned || []).map(plannedCard).join('');
   open.forEach(id => { const e = $(id); if (e) e.style.display = 'block'; });
   Object.entries(typed).forEach(([id, v]) => { const e = $(id); if (e) e.value = v; });
   $('resolved').innerHTML = (j.resolved || []).map(i => `<div class="row" style="margin:8px 0">

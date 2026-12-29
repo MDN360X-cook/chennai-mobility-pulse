@@ -300,6 +300,15 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <Clock className="w-3.5 h-3.5" />
             {incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong> · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
           </span>
+          {incident.announced && (
+            <>
+              <span>·</span>
+              <span title={incident.announced.changes.join(' → ')}>
+                Announced beforehand, {incident.announced.on}
+                {incident.announced.url && <>, <a href={incident.announced.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">notice</a></>}
+              </span>
+            </>
+          )}
         </div>
       </div>
 

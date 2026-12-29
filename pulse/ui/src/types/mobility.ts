@@ -132,6 +132,8 @@ export interface Incident {
   toStop?: string | null;
   startDate?: string | null;        // YYYY-MM-DD, Chennai date, when a notice gives one
   endDate?: string | null;
+  /** the notice that announced it, when there was one */
+  announced: { on: string; url: string | null; changes: string[] } | null;
   dayNote: string;                  // "Continuing, day 3" in the record of the chosen date
   dayState?: 'new' | 'continuing' | 'resolved';
   dayNo?: number;

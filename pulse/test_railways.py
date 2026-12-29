@@ -47,8 +47,9 @@ def rec(sid, num, day):
 today, tomorrow = p.today().isoformat(), (p.today() + p.timedelta(days=1)).isoformat()
 rec("DIVERTED", "12622", today); assert con.execute("SELECT count(*), max(n_reports) FROM incidents").fetchone()[:] == (1, 2)
 rec("X", "66070", today); rec("X", "12622", tomorrow)
-assert [(r["train_no"], r["start_date"]) for r in con.execute("SELECT * FROM incidents ORDER BY id")] == [("12622", today), ("66070", today), ("12622", tomorrow)]
-assert {r[0] for r in con.execute("SELECT id FROM incidents WHERE " + p.OPEN_SQL, (p._since(hours=24),))} == {1, 2}        # tomorrow's is not active yet
+assert [(r["train_no"], r["start_date"]) for r in con.execute("SELECT * FROM incidents ORDER BY id")] == [("12622", today), ("66070", today)]
+# changed on purpose in Phase 7: tomorrow's cancellation is a plan, not an incident, until that day's record lists it again (test_planned.py)
+assert [(r["train_no"], r["start_date"], r["status"]) for r in con.execute("SELECT * FROM planned_events")] == [("12622", tomorrow, "planned")]
 # the keyword rules (used when no AI model is available) know about trains too
 assert p.rule_extract("Chennai Egmore train delayed 2 hours")["category"] == "train_disruption"
 print("railways ok")

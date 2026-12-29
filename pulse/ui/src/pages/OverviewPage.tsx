@@ -6,6 +6,7 @@ import { CategoryFilter } from '../api/Categories';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { ReportProblem } from '../components/incidents/ReportProblem';
+import { UpcomingSection } from '../components/incidents/Upcoming';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
@@ -264,6 +265,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
       </div>
+
+      <UpcomingSection />
 
       {/* 4. What is changing */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
