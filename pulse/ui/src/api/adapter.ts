@@ -44,7 +44,7 @@ export interface BackendIncident {
   severity_band: string;
   authority?: string;
   verification: string;
-  verify_reason?: string;
+  verify_reason?: string | null;
   verify_confidence?: number | null;
   completeness?: number | null;
   summary?: string;
@@ -115,7 +115,7 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   mastodon: { label: 'Mastodon post', platform: 'Mastodon', type: 'Social Discussion' },
   bluesky: { label: 'Bluesky post', platform: 'Bluesky', type: 'Social Discussion' },
   telegram: { label: 'Telegram post', platform: 'Telegram', type: 'Social Discussion' },
-  official: { label: 'Agency advisory (simulated)', platform: 'Official advisory', type: 'Government Portal' },
+  official: { label: 'Official notice', platform: 'Official advisory', type: 'Government Portal' },
   citizen: { label: 'Test report typed into the dashboard', platform: 'Test report', type: 'Citizen App' },
   demo: { label: 'Demo history (synthetic)', platform: 'Demo history', type: 'Citizen App' },
 };
@@ -155,7 +155,8 @@ export const sourceName = (raw: string) => {
 };
 
 /** The backend explains itself in sentences like "3 independent reports agree". The dashboard shows them without the word. */
-export const noIndependent = (t = ''): string => t.replace(/\bindependent\s+/gi, '');
+// null, not only undefined: an incident has no reason yet during the seconds before its first verification
+export const noIndependent = (t?: string | null): string => (t ?? '').replace(/\bindependent\s+/gi, '');
 
 export const isSolid = (v: VerificationStatus) => v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
 
@@ -200,7 +201,12 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
   return {
     id: `${inc.id}-${idx}`,
     sourceText: r.text,
-    sourceName: isYouTube(r) && r.source === 'news' ? 'YouTube news-video headline' : p.label,
+    sourceName:
+      isYouTube(r) && r.source === 'news'
+        ? 'YouTube news-video headline'
+        : r.source === 'official' && isSimulatedReport(r)
+          ? 'Agency advisory (simulated)'
+          : p.label,
     sourcePlatform: platform,
     sourceType: p.type,
     publishedAt: fmtTime(r.posted_at),

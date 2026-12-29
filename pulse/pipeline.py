@@ -153,9 +153,10 @@ def haversine_m(lat1, lon1, lat2, lon2):
 # ---------------------------------------------------------------- gazetteer
 def alias_rx(alias):
     """Whole-word search for a place name. \\b cannot be used for Tamil: it does not count vowel signs as letters, so a Tamil name
-    never matched. Tamil also adds case endings (ஆவடி -> ஆவடியில், போரூர் -> போரூரில்), so its last sign may change."""
+    never matched. Tamil also adds case endings (ஆவடி -> ஆவடியில், போரூர் -> போரூரில், தாம்பரம் -> தாம்பரத்தில்),
+    so the end of the name may change."""
     if re.search(r"[஀-௿]", alias):
-        return re.compile(r"(?<![\w஀-௿])" + re.escape(alias.rstrip("ு்")))
+        return re.compile(r"(?<![\w஀-௿])" + re.escape(alias.removesuffix("ம்").rstrip("ு்")))
     return re.compile(rf"\b{re.escape(alias)}\b")
 
 class Gazetteer:
@@ -1045,8 +1046,8 @@ def fuse(con, post, ext, place, lat, lon, radius):
         before = dict(flags)
         for k, v in ev.items():
             flags[k] = flags.get(k) or bool(v)
-        con.execute("UPDATE incidents SET last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
-                    (t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
+        con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
+                    (t.isoformat(), t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
         if person and inc["feed_only"] and inc["n_reports"] and BASE_SEVERITY.get(cat, 0) >= BASE_SEVERITY.get(inc["category"], 0):
             # the first person to report it says what it is: "Adyar flyover closed" must not stay filed as "[jam] stationary traffic"
             con.execute("UPDATE incidents SET category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
