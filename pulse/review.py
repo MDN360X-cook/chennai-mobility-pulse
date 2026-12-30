@@ -22,7 +22,7 @@ def _log(con, inc_id, actor, action, old, new, reason, details=None):
                 "VALUES(?,?,?,?,?,?,?,?)", (inc_id, p.now_iso(), actor, action, old, new, reason, json.dumps(details or {})))
 
 
-def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_into=None):
+def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_into=None, facts=None):
     """Apply one reviewer action. Returns the incident's review fields. Raises ReviewError on invalid requests."""
     actor, reason = (actor or "").strip(), (reason or "").strip()
     if not actor:
@@ -55,8 +55,15 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         con.execute("UPDATE incidents SET status='resolved', status_note=?, resolved_at=? WHERE id=?",
                     (f"closed by reviewer {actor}", now, inc_id))
     elif action == "correct":
-        if not category and not place:
+        if not category and not place and not facts:
             raise ReviewError("Give a corrected category and/or place.")
+        if facts:                                     # {"cause", "summary", "injury"}: what the AI misread in the text
+            flags = json.loads(inc["flags"] or "{}")
+            details["facts"] = {k: [flags.get(k) if k == "injury" else inc[k], v] for k, v in facts.items()}
+            if "injury" in facts:
+                flags["injury"] = bool(facts["injury"])
+            con.execute("UPDATE incidents SET cause=?, summary=?, flags=? WHERE id=?",
+                        (facts.get("cause", inc["cause"]), facts.get("summary", inc["summary"]), json.dumps(flags), inc_id))
         if category:
             sub = category if category in tx.SUBS else tx.FROM_OLD.get(category)      # an ID from the list, or an old name
             if not sub:
