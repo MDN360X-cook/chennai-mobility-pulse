@@ -111,8 +111,10 @@ def run(posts, llm=None, cache=CACHE, pause=45):
     src = p.db()
     p.DB = os.path.join(tempfile.mkdtemp(), "run.db")
     con = p.db()
-    for t in ("geo_cache", "tax_mains", "tax_subs", "tax_keywords"):                 # known positions and the staff's own categories
+    for t in ("geo_cache", "tax_mains", "tax_subs", "tax_keywords", "yt_videos", "article_extracts"):                 # known positions and the staff's own categories
         cols = [c[1] for c in src.execute(f"PRAGMA table_info({t})")]
+        if cols and not con.execute("SELECT 1 FROM sqlite_master WHERE name=?", (t,)).fetchone():
+            con.execute(src.execute("SELECT sql FROM sqlite_master WHERE name=?", (t,)).fetchone()[0])
         if cols:
             con.execute(f"DELETE FROM {t}"); con.executemany(f"INSERT INTO {t} VALUES({','.join('?' * len(cols))})", [tuple(r) for r in src.execute(f"SELECT * FROM {t}")])
     con.commit(); src.close()
@@ -126,6 +128,10 @@ def run(posts, llm=None, cache=CACHE, pause=45):
         @classmethod
         def now(cls, tz=None):
             return cls.at.astimezone(tz) if tz else cls.at.replace(tzinfo=None)
+    import articles, reading                            # only pages that are already stored: every run then reads the same words
+    articles.own_link = articles.find_page = lambda *a: None
+    articles.body = lambda link: ""
+    reading._news = lambda *a: []
     p.verify = lambda con, inc: con.execute("UPDATE incidents SET verified_at='x' WHERE id=?", (inc["id"],))
     p.datetime = Clock
     calls = [0]

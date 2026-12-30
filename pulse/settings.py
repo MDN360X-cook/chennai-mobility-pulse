@@ -32,6 +32,7 @@ def _hour(name, default, low=0):
 DAY_START = _hour("DAY_START", 6)
 FETCH_HOUR = _hour("FETCH_HOUR", 6, DAY_START)           # not before the day has ended
 PUBLISH_HOUR = _hour("PUBLISH_HOUR", 9, FETCH_HOUR)
+NEW_READING = os.getenv("NEW_READING") == "1"           # the new way of reading posts (reading.py): off until it is measured on the checked posts
 PUBLISH_CONFIRMED_ONLY = os.getenv("PUBLISH_CONFIRMED_ONLY") == "1"      # off until CUMTA decides who reviews and when
 
 

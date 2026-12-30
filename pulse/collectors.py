@@ -23,7 +23,7 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-import kept, people, planned, settings, taxonomy
+import kept, people, planned, reading, settings, taxonomy
 from settings import DAY_START, FETCH_HOUR
 
 load_dotenv()
@@ -908,7 +908,7 @@ def find_yt_news_videos():
             if rank == 0:                                             # the headline is itself a report
                 import pipeline
                 named = pipeline.GAZ.match(title, fuzzy=False)
-                text = title if named or not intro else f"{title}. {intro}"      # the place is often only in the description
+                text = reading.described(title, intro) if reading.ON else title if named or not intro else f"{title}. {intro}"      # the place is often only in the description
                 new += save(con, "news", f"yt:{vid}", f"{text} ({name})", name, at, f"https://www.youtube.com/watch?v={vid}")
     set_cursor(con, "yt_news", json.dumps(vids))
     con.commit(); logging.info("youtube news videos: %d tracked, +%d headlines", len(vids), new)

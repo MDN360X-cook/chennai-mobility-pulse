@@ -25,7 +25,7 @@ c.NEWS_CHANNELS = {"T": "UCx"}
 c.find_yt_news_videos()
 con = c.db()
 rows = [r[0] for r in con.execute("SELECT text FROM raw_posts")]
-assert rows == ["சென்னையில் போக்குவரத்து மாற்றம்!. Guindy Kathipara junction diversion today. (T)"], rows
+assert rows == ["சென்னையில் போக்குவரத்து மாற்றம்!. " + ("Description: " if c.reading.ON else "") + "Guindy Kathipara junction diversion today. (T)"], rows
 assert list(json.loads(c.get_cursor(con, "yt_news"))) == ["a", "b"]
 for t in ("Chennai Street Food | Local Roadside Food", "Exploring the flavours of Chennai at Zaitoon, Mount Road!"):
     assert not c.YT_TROUBLE.search(t), t

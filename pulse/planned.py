@@ -74,6 +74,8 @@ def read(ext, post):
     if first and first > day:
         return {"what": "plan", "start": first, "end": last, "why": None}
     said = FUTURE.search(text)
+    if not first and not said and ext.get("certainty") == "planned" and (ext.get("event_date") or "") > day.isoformat():
+        return {"what": "plan", "start": None, "end": last, "why": f"the notice gives no clear start date. The AI reads it as {_span(ext['event_date'], None)}"}
     if first or not (said or why == dates.MONTH_ONLY) or re.search(r"\btoday\b|இன்று|\btonight\b", text, re.I) or said and re.search(r"remain|stay", said[0], re.I):
         return None                                     # it says today, an earlier day, or that it is in force ("to remain closed until 3 January")
     why = why or "the notice gives no start date"

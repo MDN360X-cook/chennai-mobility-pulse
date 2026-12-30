@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import kept, places, planned, publishers, story
+import kept, places, planned, publishers, reading, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -176,6 +176,7 @@ def db():
     details.init(con)
     busspeed.init(con)
     kept.init(con)
+    reading.init(con)
     kept.once(con)
     return con
 
@@ -316,11 +317,13 @@ def search_place(con, names, text, local=False):
                 outside = True
     return None, outside
 
-def known_spot(p, names):
+def known_spot(p, names, ext=None):
     """A bus stop, a road or a Tamil area name from our own files (places.py) -> a place like those of our list, or None. Only for a post that is about this area."""
     text = p["text"] or ""
     if not cma.about(text, is_local(p)) or cma.another_city(text) or tr.OTHER_CITY.search(text) and not tr.CHENNAI.search(text):
         return None
+    if (r := (ext or {}).get("road_en")):                # a road written in Tamil: the map has its English name
+        text, names = f"{text} . {r['name']}", [*names, r["name"]]
     return places.find(text, names)
 
 # ---------------------------------------------------------------- LLM
@@ -489,6 +492,8 @@ NOT mobility (a price opinion). "Naalaiku mazhai varum nu sonnanga" -> NOT mobil
 Posts:
 %s"""
 
+NEW_PROMPT = reading.prompt(EXTRACT_PROMPT)
+
 TAMIL_RE = re.compile(r"[஀-௿]")
 TANGLISH_RE = re.compile(r"\b(romba|semma|varala|nikkudhu|nikkuthu|aayiduchu|aachu|irukku|illa|mosama|"
                          r"vandi|thanni|pannunga|ennada|enna|inga|anga|sari|konjam)\b", re.I)
@@ -557,6 +562,8 @@ def set_type(ext, text):
             ext["category_note"] = f"An exclude keyword says it is not {tx.label(sub)}"
         elif said in tx.SUBS and not ext.get("_fallback") and by_words and by_words != sub and not tx.is_hidden(by_words):
             ext["category_note"] = f"The AI reads it as {tx.label(sub)}, the keywords as {tx.label(by_words)}"
+    if sub == "bus_accident" and "certainty" in ext and reading.operator({**ext, "main_category": "mtc_bus"}, text) != "MTC":
+        sub = "accident"                                # "MTC" only in the hashtags, or another company's bus: a road accident
     ext["tags"] = tx.tags(text) if sub == tx.NOWHERE else None
     ext["sub_category"], ext["main_category"] = sub, tx.main_of(sub)
     ext["category"] = tx.SUBS[sub]["old"] if sub else "overcrowding" if ext["category_note"] else None
@@ -625,24 +632,46 @@ def misplaced(e, text):
     said = [_norm(str(x)) for x in e.get("evidence_spans") or [] if x and _norm(str(x))]
     return bool(said) and max(fuzz.partial_ratio(x, _norm(text)) if len(x) <= len(_norm(text)) else fuzz.ratio(x, _norm(text)) for x in said) < 85
 
-def _ask(con, posts):
+def _ask(con, posts, look=False):
     """-> {index: answer} for the posts the AI answered, without the answers that belong to another post."""
-    numbered = "\n".join(f"[{i}] {posted_note(p)}{p['text'][:600]}" for i, p in enumerate(posts))
-    out = llm_json(con, EXTRACT_PROMPT % (tx.guide(), numbered))
+    numbered = "\n".join(f"[{i}] {posted_note(p)}{reading.shown(con, p, look) if reading.ON else p['text'][:600]}" for i, p in enumerate(posts))
+    con.commit()                                         # do not hold the write lock while waiting for the AI
+    out = llm_json(con, (NEW_PROMPT if reading.ON else EXTRACT_PROMPT) % (tx.guide(), numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:
             if isinstance(r, dict) and isinstance(r.get("i"), int) and 0 <= r["i"] < len(posts):
-                results[r["i"]] = r
+                results[r["i"]] = {**r, "certainty": r.get("certainty")} if reading.ON else r
     return {i: r for i, r in results.items() if not misplaced(r, posts[i]["text"])}, bool(results)
 
-def extract_batch(con, posts):
-    results, answered = _ask(con, posts)
+def _ask_once(con, posts, look=False, fresh=False):
+    """_ask, but the same headline from several papers is asked once and gets one answer; so does one that was read in the last two days."""
+    if not reading.ON:
+        return _ask(con, posts)
+    out, first, same = {}, {}, {}
+    for i, p in enumerate(posts):
+        k = reading.head(p)
+        if k and not look and not fresh and (old := reading.known(con, p)):
+            out[i] = old
+        elif k and k in first:
+            same[i] = first[k]
+        else:
+            first[k or i] = i
+    ask = sorted(first.values())
+    got, answered = _ask(con, [posts[i] for i in ask], look) if ask else ({}, True)
+    for n, r in got.items():
+        out[ask[n]] = r
+        reading.remember(con, posts[ask[n]], r)
+    out.update({i: out[j] for i, j in same.items() if j in out})
+    return out, answered
+
+def extract_batch(con, posts, look=False, fresh=False):
+    results, answered = _ask_once(con, posts, look, fresh)
     lost = [i for i in range(len(posts)) if i not in results]
     if answered and lost and len(posts) > 1 and _extra_call(con):      # it answers a few posts more reliably than ten
         log.info("extract: %d of %d answers were missing or about another post, asking again", len(lost), len(posts))
         con.commit()                                     # do not hold the write lock while waiting for the AI
-        for n, r in _ask(con, [posts[i] for i in lost])[0].items():
+        for n, r in _ask_once(con, [posts[i] for i in lost])[0].items():
             results[lost[n]] = r
     exts = []
     for i, post in enumerate(posts):
@@ -651,7 +680,7 @@ def extract_batch(con, posts):
             e = dict(rule_extract(post["text"]), _fallback=True)
         e = dict(e)
         e = set_type(e, post["text"]) if e.get("is_mobility") else {**e, "said_sub": e.get("sub_category"), "sub_category": None, "category": None}
-        exts.append(set_when(normalize(e, post["text"]), post))
+        exts.append(set_when(reading.clean(normalize(e, post["text"]), post), post))
     n_rules = sum(1 for e in exts if e.get("_fallback"))
     log.info("extract: %d post(s) -> %d by LLM, %d by rules%s", len(exts), len(exts) - n_rules, n_rules,
              "  <-- LLM unavailable or rate-limited" if n_rules else "")
@@ -1673,6 +1702,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     relation, sim = classify_report(con, inc_id, post)
     analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
                                          "location_confidence", "claims", "evidence_spans", "summary", "minutes_ago")}
+    analysis.update({k: ext[k] for k in ("certainty", "event_date", "event_date_basis", "event_en", "operator", "stop", "station", "train_no", "old_news") if ext.get(k)})
     con.execute("INSERT OR IGNORE INTO incident_reports(incident_id, source, source_id, text, url, author_hash, "
                 "posted_at, image_url, analysis, relation, similarity, is_test) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (inc_id, post["source"], post["source_id"], post["text"][:1000], post["url"],
@@ -1815,6 +1845,18 @@ def _extra_call(con):
     con.execute("INSERT OR REPLACE INTO cursors VALUES('second_look', ?)", (f"{key}|{n + 1}",))
     return True
 
+def ask_with_article(con, p, ext):
+    """An unclear news item is read once more, alone and with the start of its article. The second answer counts unless it is no clearer."""
+    if not reading.unclear(p, ext) or not reading.article(con, p, look=True) or not _extra_call(con):
+        return ext
+    con.commit()
+    again = extract_batch(con, [p], look=True)[0]
+    log.info("read again with the article: %s -> %s", (p["text"] or "")[:60], "accepted" if again.get("is_mobility") else "not accepted")
+    if again.get("_fallback") or reading.unclear(p, again):
+        note = "Unclear, also after reading the article"
+        return {**ext, "category_note": ext.get("category_note") or note} if ext.get("is_mobility") else ext       # a person decides: the review queue, or Low information
+    return again
+
 def second_look(con, p, ext):
     """In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when
     asked about it alone. When the keyword rules see one at a known Chennai place, ask once more. The AI still decides."""
@@ -1832,7 +1874,7 @@ def second_look(con, p, ext):
         log.info("second look: limit of %d reached, not asked again: %s", SECOND_LOOK_MAX, (p["text"] or "")[:60])
         return ext
     con.commit()                                         # do not hold the write lock while waiting for the AI
-    again = extract_batch(con, [p])[0]
+    again = extract_batch(con, [p], fresh=True)[0]
     log.info("second look: %s -> %s", (p["text"] or "")[:60], "accepted" if again.get("is_mobility") else "rejected again")
     return ext if again.get("_fallback") else again
 
@@ -1842,7 +1884,7 @@ def place_transit(con, p, ext):
     names = [str(m) for m in ext.get("location_mentions") or [] if m and str(m) != text]
     place = GAZ.match(text, fuzzy=False) or next((g for g in (GAZ.match(m) for m in names) if g), None)
     if main == "mtc_bus" and not place:
-        place = known_spot(p, names)
+        place = known_spot(p, names, ext)
     if main == "mtc_bus" and not place and not tr.OTHER_CITY.search(text):
         for m in names:                                 # a bus stop our place list lacks
             if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := search_place(con, [m], text, is_local(p))[0]):
@@ -1887,6 +1929,12 @@ def not_here(p, ext, name, spot=None):
 def file(con, p, ext, name, lat, lon, radius, spot=None):
     """Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident.
     -> (incident id or None, why the post was not used or None)"""
+    if (at := reading.first_told(p, ext, name, parse_time(p["posted_at"]))):       # an old story that the news site gave a new date
+        if datetime.now(timezone.utc) - at > timedelta(hours=HISTORY_HOURS):
+            return None, f"Old news · first reported on {at.astimezone(IST):%d %b %Y}"
+        ext["minutes_ago"] = int((parse_time(p["posted_at"]) - at).total_seconds() // 60)
+        ext["event_date"], ext["event_date_basis"] = at.astimezone(IST).date().isoformat(), "inferred"
+        ext["old_news"] = True
     plan, where = planned.read(ext, p), {**(spot or {}), "place": name, "lat": lat, "lon": lon, "radius_m": radius}
     if plan and ext["sub_category"] and not (plan["what"] == "plan" and plan["start"] and planned.in_force(con, ext["sub_category"], where, plan["start"])):
         ev, why = planned.save(con, p, ext, plan, where)
@@ -1962,7 +2010,7 @@ def process_batch(con, limit=10):
     if llm_posts:
         exts = extract_batch(con, llm_posts)
         if len(llm_posts) > 1:
-            exts = [second_look(con, p, e) for p, e in zip(llm_posts, exts)]
+            exts = [ask_with_article(con, p, second_look(con, p, e)) for p, e in zip(llm_posts, exts)]
             con.commit()                                # release the lock taken by the LLM cache before the writes below
         for p, ext in zip(llm_posts, exts):
             tries = p.get("llm_tries") or 0
@@ -1974,6 +2022,10 @@ def process_batch(con, limit=10):
                 continue
             con.execute("UPDATE raw_posts SET processed=1 WHERE source=? AND source_id=?", (p["source"], p["source_id"]))
             how = "rules fallback" if ext.get("_fallback") else "LLM"
+            if (no := reading.not_now(p, ext)):
+                ext = {**ext, "is_mobility": False, "why_not": no[0]}
+                reject(p, f"Not a mobility report · {no[1]}", ext)
+                continue
             if not ext.get("is_mobility") or not ext.get("category") or ext["relevance"] < 0.5:
                 reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}", ext)
                 continue                                # noise: not a genuine mobility report
@@ -2002,7 +2054,7 @@ def process_batch(con, limit=10):
             if place:
                 name, lat, lon, radius = place["name"], place["lat"], place["lon"], place["radius_m"]
             else:
-                spot = known_spot(p, [str(m) for m in ext.get("location_mentions") or [] if m])
+                spot = known_spot(p, [str(m) for m in ext.get("location_mentions") or [] if m], ext)
                 hit, outside = ((spot["lat"], spot["lon"], spot["name"]), False) if spot else search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
                 if not hit:
                     reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}", ext)

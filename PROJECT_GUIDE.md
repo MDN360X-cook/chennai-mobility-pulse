@@ -279,6 +279,7 @@ chennai-mobility-pulse\
     roads.py             ward, local body, likely police station of an incident (from data/)
     places.py            stops, roads, Tamil names, bus routes and wards from the files in data/
     import_reclaim.py    monthly refresh of those files
+    reading.py           what is added to a post before the AI reads it, and the checks on its answer (B9, NEW_READING=1)
     categories.py        categories and keywords in the database: staff changes, undo, test, apply, keyword searches
     taxonomy.py          the default 4 main categories and 33 subcategories, with labels, severity, authority and icons
     story.py             are two reports about the same crash? which video does a comment belong to?
@@ -1412,6 +1413,22 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.00000000 Part B9: better reading, 31 Dec 2026 (built, not measured, switched off)
+
+The code is in `reading.py` and is used only with `NEW_READING=1`. It is **off**: no accuracy is claimed until it has read the 185 checked posts. The first run needs about 40 AI requests, which would have been taken from the 6 AM fetch.
+
+With the switch on:
+- **What the AI sees:** a comment is marked `COMMENT`, and the video above it `Background`. A video's description is labelled and added when it says something the title does not. A news item gets up to 300 characters of its article when the page can be read.
+- **What it answers in addition:** `certainty`, `event_date` with its basis, `event_en` (one sentence), `operator`, `stop`, `station`, `train_no`, and the English name of a road written in Tamil.
+- **Where a post goes:** happened and happening to the main list, planned to the notices, progress to Updates, opinions and predictions to Set aside. A comment counts only when its own words state a problem.
+- **What is checked by code:** a date counts as stated only when the post has words for a day; numbers, trains and stops must be in the post; "MTC" must be in a sentence, not in a hashtag, otherwise a bus crash is a road accident.
+- **Old news:** an undated accident, derailment or closure is looked up in Google News over the 10 days before. A match gives it the earlier date; older than 7 days, it goes to Set aside as "Old news".
+- **Same headline in several papers:** asked once, one decision, for two days.
+- **Unclear news:** read once more with its article, then left to a person.
+- Three Tamil phrases were added to the glossary.
+
+To measure it: `NEW_READING=1 python benchmark/real_eval.py --run real_after_b9.json`. To switch it on: `NEW_READING=1` in `.env`, then restart. Tests: `test_reading.py`; all tests pass with the switch off and on.
 
 ### 23.0000000 Part B5, parts 1 to 3: stops, roads and wards, 31 Dec 2026
 

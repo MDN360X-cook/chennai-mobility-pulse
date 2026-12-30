@@ -429,6 +429,10 @@ def event_day(inc, reports):
             d = dates.stated_range(r["text"], p.parse_time(r["posted_at"]), weekdays=False)[0]
             if d:
                 said[d.isoformat()] += 1
+                continue
+            a = json.loads(("analysis" in r.keys() and r["analysis"]) or "{}")
+            if a.get("event_date_basis") == "stated" and a.get("event_date") and a["event_date"] <= p.parse_time(r["posted_at"]).astimezone(p.IST).date().isoformat():
+                said[a["event_date"]] += 1                # looser words for the day ("last Monday night"), checked in reading.the_day
     if said:
         return {"label": "stated", "iso": said.most_common(1)[0][0]}
     return {"label": "reported at", "iso": p.parse_time(inc["first_seen"]).astimezone(p.IST).isoformat(timespec="minutes")}

@@ -66,7 +66,7 @@ def state_of(why):
     """The label for a reason the pipeline gives. None: not a kept complaint."""
     if why.startswith(("No Chennai location found", "Location too vague", "No Chennai line", cma.OUTSIDE + " · nothing says")):
         return "No location"
-    return "Set aside" if why.startswith("Too old, or a 'cleared'") else None
+    return "Set aside" if why.startswith(("Too old, or a 'cleared'", "Old news")) else None
 
 
 def plain(why):
@@ -74,6 +74,8 @@ def plain(why):
         return "The place name exists in other towns too, and nothing in the post says it is the one here"
     if why.startswith("Location too vague"):
         return "The place is too vague to find"
+    if why.startswith("Old news"):
+        return why.replace(" · ", ": ")
     if why.startswith("Too old"):
         return "Too old when it was read, or it says a problem is over that was not on the list"
     return "No place is named that could be found on the map"
@@ -112,15 +114,18 @@ def sort_out(p, ext, gaz, local=False):
     if cma.another_city(text) or tr.OTHER_CITY.search(text) and not tr.CHENNAI.search(text):
         return None, "About another city"
     why = ext.get("why_not")
-    if ext.get("_fallback") or why not in ("vague", "old", "update", "politics", "other_city", "spam", "other"):       # the AI did not say: only plain signs count
+    if ext.get("_fallback") or why not in ("vague", "old", "update", "politics", "other_city", "spam", "other", "opinion", "predicted"):       # the AI did not say: only plain signs count
         news = p["source"] in ("news", "official")
         why = "update" if news and UPDATE.search(text) else "politics" if not news and POLITICS.search(story.own_words(text)) else "other"
+    if why == "other" and ext.get("certainty") in ("opinion", "predicted") and tx.classify(story.own_words(text))[0]:
+        why = ext["certainty"]                              # a view or a guess about transport here, not a report
     if ext.get("is_mobility"):
         why = "vague"                                       # read as a complaint, but the AI was not sure of it
     if why == "politics":
         return "Set aside", "Political text that names no transport problem"
-    if why in ("vague", "old", "update") and here(p, ext, gaz, local):
+    if why in ("vague", "old", "update", "opinion", "predicted") and here(p, ext, gaz, local):
         return {"vague": ("Low information", "A complaint, but it says too little to act on"), "old": ("Set aside", "About something that was over before the post"),
+                "opinion": ("Set aside", "An opinion, not a report of a problem"), "predicted": ("Set aside", "A prediction, not something that happened"),
                 "update": ("Updates", "News of a project, tender or policy")}[why]
     return None, {"other_city": "About another city", "spam": "Advertisement or joke"}.get(why, "Not about a transport problem")
 
