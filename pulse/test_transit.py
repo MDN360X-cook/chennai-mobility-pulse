@@ -11,7 +11,7 @@ class Clock(datetime):
         return cls.at.astimezone(tz) if tz else cls.at.replace(tzinfo=None)
 p.datetime = Clock
 p.verify = lambda con, inc: con.execute("UPDATE incidents SET verified_at='x' WHERE id=?", (inc["id"],))
-p.nominatim = lambda con, q: None
+p.geocode = lambda *a: None
 
 HEAD = [
     ("6 புறநகா் மின்சார ரயில்கள் இன்று முழுமையாக ரத்து.", "suburban_cancelled", "network", None, "incident", "2026-12-27", "2026-12-27", "Whole network"),

@@ -11,7 +11,7 @@ class Clock(datetime):
         return cls.at.astimezone(tz) if tz else cls.at.replace(tzinfo=None)
 p.datetime = Clock
 p.verify = lambda con, inc: con.execute("UPDATE incidents SET verified_at='x' WHERE id=?", (inc["id"],))
-p.nominatim = lambda con, q: None
+p.geocode = lambda *a: None
 AI = {}                                                              # text -> extra answer of the AI
 def llm(con, prompt):
     text = prompt.split("Posts:\n")[-1].split(") ", 1)[-1]

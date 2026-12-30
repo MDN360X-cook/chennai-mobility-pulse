@@ -5,13 +5,14 @@ browser, and hands TomTom's answer on with TomTom's own caching header. "no-stor
 """
 import os, threading
 import requests
-import collectors, dates, demo_ctx
+import cma, dates, demo_ctx
 
 INCIDENTS = "https://api.tomtom.com/traffic/services/5/incidentDetails"
 FLOW = "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json"
 CAPTION = "https://api.tomtom.com/map/2/copyrights/caption.json"
 FIELDS = ("{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,"
           "events{description},startTime,from,to,delay}}}")
+PARTS = cma.boxes()                                      # TomTom answers for at most 10,000 sq km at a time
 CAP = int(os.getenv("TOMTOM_DAILY_CAP") or 80)          # the free plan allows 2,500 incident requests a month
 _used, _lock = {"day": None, "n": 0}, threading.Lock()
 
@@ -49,8 +50,8 @@ def _ask(url, **params):
     return r.content, r.headers.get("Cache-Control") or "no-store"
 
 
-def traffic():
-    return _ask(INCIDENTS, bbox=",".join(map(str, collectors.CHENNAI_BBOX)), fields=FIELDS, language="en-GB", timeValidityFilter="present")
+def traffic(part=0):
+    return _ask(INCIDENTS, bbox=",".join(map(str, PARTS[part])), fields=FIELDS, language="en-GB", timeValidityFilter="present")
 
 
 def spot(lat, lon):

@@ -79,7 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
             {mapTitle}
           </span>
         )}
-        <span>Greater Chennai</span>
+        <span>Chennai Metropolitan Area</span>
         <span className={`font-medium ${CONNECTION_STYLE[connection]}`}>
           {status}
           {connection === 'snapshot' && snapshotWhen ? `, taken ${snapshotWhen}` : ''}

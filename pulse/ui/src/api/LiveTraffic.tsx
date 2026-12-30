@@ -26,7 +26,7 @@ export const useLiveTraffic = () => useContext(Ctx);
 interface Raw {
   incidents?: {
     geometry: { type: string; coordinates: [number, number] | [number, number][] };
-    properties: { magnitudeOfDelay?: number; events?: { description: string }[]; from?: string; to?: string; delay?: number | null };
+    properties: { id?: string; magnitudeOfDelay?: number; events?: { description: string }[]; from?: string; to?: string; delay?: number | null };
   }[];
 }
 
@@ -50,16 +50,34 @@ export const LiveTrafficProvider: React.FC<{ mapShown: boolean; isToday: boolean
   const [error, setError] = useState('');
   const [updated, setUpdated] = useState<Date | null>(null);
   const last = useRef(0);
+  const hasCaption = useRef(false);
   const active = on && isToday;
 
   const load = useCallback(async () => {
     last.current = Date.now();
     try {
-      const [r, c] = await Promise.all([fetch('/api/live/traffic'), fetch('/api/live/attribution')]);
-      const j = await r.json();
-      if (c.ok) setCaption((await c.json()).copyrightsCaption ?? '');
-      if (!r.ok) throw new Error(j.detail);
-      setItems(parse(j));
+      // the area is larger than one request may cover: read every part, and keep a jam that lies on the seam once
+      const read = async (part: number) => {
+        const r = await fetch(`/api/live/traffic?part=${part}`);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.detail);
+        return { j: j as Raw, parts: Number(r.headers.get('X-Parts')) || 1 };
+      };
+      const first = await read(0);
+      const rest = await Promise.all(Array.from({ length: first.parts - 1 }, (_, i) => read(i + 1)));
+      if (!hasCaption.current) {
+        const c = await fetch('/api/live/attribution');
+        if (c.ok) {
+          setCaption((await c.json()).copyrightsCaption ?? '');
+          hasCaption.current = true;
+        }
+      }
+      const seen = new Set<string>();
+      const all = [first, ...rest].flatMap((x) => x.j.incidents ?? []).filter(({ properties: p, geometry: g }) => {
+        const key = p.id ?? JSON.stringify(g.coordinates);
+        return !seen.has(key) && !!seen.add(key);
+      });
+      setItems(parse({ incidents: all }));
       setUpdated(new Date());
       setError('');
     } catch (e) {

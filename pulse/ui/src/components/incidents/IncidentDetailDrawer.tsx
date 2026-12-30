@@ -92,16 +92,16 @@ interface Where { road: string; locality: string; ward: string; zone: string; di
 
 /** Ward and zone from the Greater Chennai Corporation road layer. The road is named only when the position is exact. */
 export const WardInfo: React.FC<{ id: string; place: string }> = ({ id, place }) => {
-  const [w, setW] = useState<Where | null | 'failed'>(null);
+  const [w, setW] = useState<Where | null | 'failed' | 'none'>(null);
   useEffect(() => {
     setW(null);
-    getJSON<Where>(`/api/incidents/${id}/location`).then((r) => setW(r.ward ? r : 'failed')).catch(() => setW('failed'));
+    getJSON<Where>(`/api/incidents/${id}/location`).then((r) => setW(r.ward ? r : 'none')).catch((e) => setW(String(e).includes('404') ? 'none' : 'failed'));
   }, [id]);
   if (w === 'failed') return null;
   return (
     <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
       <span className="font-bold text-[#14181F]">Ward and zone</span>
-      {!w ? <p className="text-[#5A6472]">Looking up…</p> : (
+      {!w ? <p className="text-[#5A6472]">Looking up…</p> : w === 'none' ? <p className="text-[#5A6472]">Ward data not available here</p> : (
         <>
           <p className="text-[#14181F]">
             Ward {w.ward}, Zone {w.zone} · {w.locality.replace(/\(.*\)/, '').trim()}

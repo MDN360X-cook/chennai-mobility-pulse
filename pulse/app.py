@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
+import cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -503,6 +503,11 @@ def api_transit():
     return {"source": transit.DATA["source"], "lines": [{k: l[k] for k in ("id", "main", "name", "stations", "branch", "shape")} for l in transit.DATA["lines"]],
             "places": sorted({x["name"] for x in pipeline.GAZ.places})}
 
+@app.get("/api/boundary")
+def api_boundary():
+    """The Chennai Metropolitan Area, from data/cma_boundary.geojson: the same shape that decides which reports are accepted."""
+    return {"polygons": cma.POLYGONS, "bbox": cma.BBOX, "label": cma.PROPS.get("label") or "", "name": cma.PROPS.get("name") or "Chennai Metropolitan Area", "credit": cma.PROPS.get("credit") or ""}
+
 @app.get("/api/taxonomy")
 def api_taxonomy():
     """The 4 main categories and 33 subcategories with labels, severity, authority and icons."""
@@ -753,9 +758,14 @@ def _live(fn, *a):
     return Response(body, media_type="application/json", headers={"Cache-Control": cache})
 
 @app.get("/api/live/traffic")
-def api_live_traffic():
-    """TomTom's incidents right now, passed straight through. No copy is kept."""
-    return _live(livetraffic.traffic)
+def api_live_traffic(part: int = 0):
+    """TomTom's incidents right now, passed straight through. No copy is kept. The area is too large for one request, so the page asks
+    for each part (X-Parts says how many there are) and leaves out what both parts hold."""
+    if not 0 <= part < len(livetraffic.PARTS):
+        raise HTTPException(404, "No such part of the map")
+    r = _live(livetraffic.traffic, part)
+    r.headers["X-Parts"] = str(len(livetraffic.PARTS))
+    return r
 
 @app.get("/api/live/attribution")
 def api_live_attribution():
@@ -968,6 +978,8 @@ def _problem_place(con, b, main):
             s = next((s for s in line["stations"] + line["branch"] if s["en"].lower() == stop.lower()), None)
             if not s:
                 raise HTTPException(400, "Choose a station from the list.")
+            if not cma.inside(s["lat"], s["lon"]):
+                raise HTTPException(400, "That station is outside the Chennai Metropolitan Area.")
             out.update(scope="point", from_stop=transit._short(s), place=transit._short(s), lat=s["lat"], lon=s["lon"], radius_m=600)
         return out
     if main == "mtc_bus" and b.route_no.strip():
@@ -983,7 +995,7 @@ def _problem_place(con, b, main):
         if g or hit:
             return {**out, "from_stop": stop, "place": g["name"] if g else stop, "lat": g["lat"] if g else hit[0], "lon": g["lon"] if g else hit[1], "radius_m": g["radius_m"] if g else 800}
         if not out["route_no"]:
-            raise HTTPException(400, "We could not find that place in Chennai. Try a nearby area name.")
+            raise HTTPException(400, "We could not find that place in the Chennai Metropolitan Area. Try a nearby area name.")
     return {**out, "scope": "route", "from_stop": stop or None, "place": f"Route {out['route_no']}"}      # stop not known to us: no pin
 
 @app.post("/api/problem")

@@ -65,7 +65,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             s = tx.SUBS[sub]
             con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, kind=?, "
                         "long_distance=CASE WHEN ?='suburban' THEN long_distance ELSE 0 END WHERE id=?",
-                        (s["old"], s["main"], sub, s["authority"], "service_issue" if sub.endswith("_low_frequency") else "incident", s["main"], inc_id))
+                        (s["old"], s["main"], sub, p.authority_of(sub, inc["lat"], inc["lon"]), "service_issue" if sub.endswith("_low_frequency") else "incident", s["main"], inc_id))
         if place:
             g = p.GAZ.match(place)
             if not g:
@@ -73,6 +73,9 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             details["place"] = [inc["place"], g["name"]]
             con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, scope='point', line_id=NULL, from_stop=NULL, to_stop=NULL WHERE id=?",
                         (g["name"], g["lat"], g["lon"], g["radius_m"], inc_id))
+            sub = con.execute("SELECT sub_category FROM incidents WHERE id=?", (inc_id,)).fetchone()[0]
+            if sub:
+                con.execute("UPDATE incidents SET authority=? WHERE id=?", (p.authority_of(sub, g["lat"], g["lon"]), inc_id))
         # the claims were checked against the old category/place: check again
         con.execute("UPDATE incidents SET verification='pending', verified_n=NULL WHERE id=?", (inc_id,))
         con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc_id,))

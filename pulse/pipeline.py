@@ -20,7 +20,7 @@ load_dotenv()
 log = logging.getLogger("pipeline")
 HERE = os.path.dirname(os.path.abspath(__file__))
 import sys
-import demo_ctx, dates, settings
+import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
 import planned
@@ -234,7 +234,10 @@ class Gazetteer:
             toks = re.findall(r"[\w஀-௿]+", m)       # the Tamil block, whose vowel signs \w alone would split on
             spans = {" ".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 1, min(i + 4, len(toks)) + 1)}
             # with the same number of words, every word must be close: "ganga nagar" is not "anna nagar"
-            alike = lambda a, s: len(a.split()) != len(s.split()) or all(fuzz.ratio(x, y) >= 70 for x, y in zip(a.split(), s.split()))
+            # dozens of places end in -pakkam: what stands before it decides ("Alapakkam" is not Kalpakkam)
+            stem = lambda w: re.sub(r"(p+akk?am|vakkam|ப்?பாக்க\S*)$", "", w)
+            near = lambda a, s: stem(a) == a or stem(s) == s or fuzz.ratio(stem(a), stem(s)) >= 85
+            alike = lambda a, s: near(a, s) and (len(a.split()) != len(s.split()) or all(fuzz.ratio(x, y) >= 70 for x, y in zip(a.split(), s.split())))
             scored = max(((fuzz.ratio(a, s), p) for s in spans for p in self.places for a in p["aliases"] if alike(a, s)),
                          key=lambda x: x[0], default=(0, None))
             if scored[0] >= 85:
@@ -252,24 +255,45 @@ class Gazetteer:
 GAZ = Gazetteer()
 tr.setup(alias_rx, GAZ.places)
 
-def nominatim(con, q):
-    """Fallback geocoder. 1 request/second policy, results cached forever."""
-    row = con.execute("SELECT lat, lon FROM geo_cache WHERE q=?", (q,)).fetchone()
+def geocode(con, q, chennai=True):
+    """OpenStreetMap's place search for a name our list lacks -> (lat, lon) or None. The answer may lie outside the CMA: the caller decides.
+    1 request a second, answers kept for good. `chennai` adds "Chennai" to the question; the towns around it need the question without."""
+    key = f"{'chennai' if chennai else 'cma'}|{q}"
+    row = con.execute("SELECT lat, lon FROM geo_cache WHERE q=?", (key,)).fetchone()
     if row:
         return (row["lat"], row["lon"]) if row["lat"] is not None else None
-    res = None
+    w, s, e, n = cma.BBOX
     try:
         time.sleep(1.1)
         r = requests.get("https://nominatim.openstreetmap.org/search", headers=UA, timeout=15,
-                         params={"q": f"{q}, Chennai, Tamil Nadu", "format": "json", "limit": 1,
-                                 "viewbox": "80.10,13.23,80.33,12.85", "bounded": 1})
-        if r.ok and r.json():
-            res = (float(r.json()[0]["lat"]), float(r.json()[0]["lon"]))
-    except Exception as e:
-        log.debug("nominatim failed: %s", e)
-    con.execute("INSERT OR REPLACE INTO geo_cache VALUES(?,?,?)",
-                (q, res[0] if res else None, res[1] if res else None))
+                         params={"q": f"{q}, Chennai, Tamil Nadu" if chennai else f"{q}, Tamil Nadu", "format": "json", "limit": 10,
+                                 "countrycodes": "in", "viewbox": f"{w},{n},{e},{s}"})      # the box only puts nearer places first
+        r.raise_for_status()
+        hits = [(float(x["lat"]), float(x["lon"])) for x in r.json()]
+    except Exception as ex:
+        log.debug("nominatim failed: %s", type(ex).__name__)
+        return None                                     # not an answer, so not remembered
+    res = next((h for h in hits if cma.inside(*h)), hits[0] if hits else None)
+    con.execute("INSERT OR REPLACE INTO geo_cache VALUES(?,?,?)", (key, res[0] if res else None, res[1] if res else None))
     return res
+
+def nominatim(con, q):
+    """A place inside the Chennai Metropolitan Area with this name, or None."""
+    return next((h for h in (geocode(con, q, c) for c in (True, False)) if h and cma.inside(*h)), None)
+
+def search_place(con, names, text, local=False):
+    """Look the names up in OpenStreetMap -> ((lat, lon, name) or None, was one found outside the CMA). Street and locality names repeat
+    across Tamil Nadu, so a name counts only when the text or its feed is tied to this area."""
+    outside = False
+    for m in names:
+        for with_chennai in ((True, False) if cma.about(text, local) else (False,)):
+            hit = geocode(con, m, with_chennai)
+            if hit and cma.inside(*hit):
+                if cma.about(text, local):
+                    return (*hit, m), False
+            elif hit:
+                outside = True
+    return None, outside
 
 # ---------------------------------------------------------------- LLM
 def _gemini(prompt):
@@ -346,7 +370,9 @@ def llm_json(con, prompt):
                 log.debug("%s unavailable: %s", fn.__name__, e); break
     return None
 
-EXTRACT_PROMPT = """You extract mobility incidents in Chennai from public posts written in English, Tamil or Tanglish.
+EXTRACT_PROMPT = """You extract mobility incidents in the Chennai Metropolitan Area from public posts written in English, Tamil or Tanglish.
+"Chennai" below means that whole area: the city and the towns around it, such as Kancheepuram, Sriperumbudur, Chengalpattu, Mamallapuram,
+Tiruvallur, Tiruttani, Arakkonam, Ponneri, Gummidipoondi and Uthukottai.
 Return JSON: {"results": [ one object per post, same order ]}.
 Each object:
 {"i": <post index>, "is_mobility": true/false,
@@ -700,7 +726,8 @@ class NewsSearch(EvidenceSource):
         import feedparser
         lo, hi = evidence_window(inc)
         dates = f"after:{lo - timedelta(days=1):%Y-%m-%d} before:{hi + timedelta(days=1):%Y-%m-%d}"
-        words = f'"{inc["place"]}" Chennai ({self.WORDS.get(inc["category"], "traffic")})'
+        near = inc["lat"] is None or haversine_m(inc["lat"], inc["lon"], 13.08, 80.27) < 30000      # papers do not write "Chennai" about Kancheepuram
+        words = f'"{inc["place"]}"{" Chennai" if near else ""} ({self.WORDS.get(inc["category"], "traffic")})'
         sites = lambda ds: "(" + " OR ".join("site:" + d for d in ds) + ")"
         place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
         tamil = next((a for a in (place or {}).get("aliases", []) if TAMIL_RE.search(a)), None)
@@ -1321,8 +1348,29 @@ def base_severity(x):
     s = tx.SUBS.get(x) or tx.SUBS.get(tx.FROM_OLD.get(x))
     return s["severity"] if s else 15 if x == "overcrowding" else 10
 
-def authority_of(sub):
-    return tx.SUBS[sub]["authority"] if sub in tx.SUBS else None
+def authority_of(sub, lat=None, lon=None):
+    """Who a problem is routed to. The city's corporation and traffic police stop at the city's edge; who takes over in each town beyond it
+    is not settled yet, so it says only "Local authority"."""
+    who = tx.SUBS[sub]["authority"] if sub in tx.SUBS else None
+    return "Local authority" if who in ("GCC", "GCTP") and lat is not None and not cma.in_city(lat, lon) else who
+
+def settle_area(con):
+    """Once the map covers the whole metropolitan area: correct what the old city-only map got wrong. Safe to run again.
+    1. The place search used to answer only inside the city, so a crash at Sriperumbudur was pinned near Porur. Positions that came from a
+       place name, not from a report's own coordinates, move to that place. 2. Problems outside the city are not the city's to solve."""
+    n = 0
+    for inc in con.execute("SELECT id, place, lat, lon, radius_m, sub_category, authority FROM incidents i WHERE lat IS NOT NULL").fetchall():
+        lat, lon, radius = inc["lat"], inc["lon"], inc["radius_m"]
+        g = next((g for g in GAZ.places if g["name"] == inc["place"]), None)
+        if g and haversine_m(lat, lon, g["lat"], g["lon"]) > 10000 and not con.execute(
+                "SELECT 1 FROM incident_reports r LEFT JOIN raw_posts p ON p.source=r.source AND p.source_id=r.source_id "
+                "WHERE r.incident_id=? AND (r.source IN ('tomtom', 'railway') OR p.lat IS NOT NULL)", (inc["id"],)).fetchone():
+            lat, lon, radius = g["lat"], g["lon"], g["radius_m"]
+        who = authority_of(inc["sub_category"], lat, lon) or inc["authority"]
+        if (lat, lon) != (inc["lat"], inc["lon"]) or who == "Local authority" != inc["authority"]:
+            con.execute("UPDATE incidents SET lat=?, lon=?, radius_m=?, authority=? WHERE id=?", (lat, lon, radius, who, inc["id"])); n += 1
+    con.commit()
+    return n
 
 def rescore(con, inc_id):
     inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
@@ -1425,7 +1473,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
         if person and inc["feed_only"] and inc["n_reports"] and base_severity(sub) >= base_severity(inc_sub):
             # the first person to report it says what it is: "Adyar flyover closed" must not stay filed as "[jam] stationary traffic"
             con.execute("UPDATE incidents SET category=?, sub_category=?, summary=?, place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?",
-                        (cat, sub, ext.get("summary") or post["text"][:80], place, lat, lon, radius, authority_of(sub), inc["id"]))
+                        (cat, sub, ext.get("summary") or post["text"][:80], place, lat, lon, radius, authority_of(sub, lat, lon), inc["id"]))
         added = [k for k in ("road_blocked", "injury") if flags.get(k) and not before.get(k)]
         if added:                                       # a worse detail appeared after the first report
             con.execute("UPDATE incidents SET escalation=?, escalated_at=? WHERE id=?",
@@ -1436,7 +1484,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
             "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
             "flags, summary, updated_at, main_category, sub_category, category_note, long_distance, kind, scope, line_id, route_no, from_stop, to_stop, "
             "train_no, start_date, end_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (cat, place, lat, lon, radius or 0, t.isoformat(), t.isoformat(), authority_of(sub),
+            (cat, place, lat, lon, radius or 0, t.isoformat(), t.isoformat(), authority_of(sub, lat, lon),
              json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso(),
              main, sub, ext.get("category_note"), far, kind, *(spot[k] for k in ("scope", "line_id", "route_no", "from_stop", "to_stop", "train_no")),
              ext.get("start_date"), ext.get("end_date")))
@@ -1510,7 +1558,7 @@ def reclassify(con):
         far = int(main == "suburban" and bool(reports) and sum(tx.long_distance(r["text"]) for r in reports) * 2 > len(reports))
         reviewed = inc["review_status"] in ("confirmed", "rejected", "resolved", "merged")
         con.execute("UPDATE incidents SET main_category=?, sub_category=?, category=?, authority=?, category_note=?, long_distance=? WHERE id=?",
-                    (main, sub, tx.SUBS[sub]["old"] if sub else old, authority_of(sub), None if reviewed else note, far, inc["id"]))
+                    (main, sub, tx.SUBS[sub]["old"] if sub else old, authority_of(sub, inc["lat"], inc["lon"]), None if reviewed else note, far, inc["id"]))
         done.append(inc["id"])
         if any(r["source"] not in FEEDS for r in reports):
             rescore(con, inc["id"])
@@ -1616,7 +1664,7 @@ def place_transit(con, p, ext):
     place = GAZ.match(text, fuzzy=False) or next((g for g in (GAZ.match(m) for m in names) if g), None)
     if main == "mtc_bus" and not place and not tr.OTHER_CITY.search(text):
         for m in names:                                 # a bus stop our place list lacks
-            if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := nominatim(con, m)):
+            if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := search_place(con, [m], text, is_local(p))[0]):
                 place = {"name": m[:40], "lat": hit[0], "lon": hit[1], "radius_m": 800}
                 break
     spot = tr.locate(text, main, place, is_local(p))
@@ -1629,6 +1677,27 @@ def place_transit(con, p, ext):
         if spot["scope"] == "network":
             spot.update(scope="route", place=f"Route {spot['route_no']}")
     return spot
+
+def tied_here(p, name):
+    """"Anna Nagar" is also in Madurai. A news item that names such a place needs something else that ties it to this area: the word Chennai,
+    a city feed, or another place on our list. Other posts come from Chennai groups or our own form, so only a named other city counts."""
+    text = p["text"] or ""
+    if name not in cma.SHARED or cma.about(text, is_local(p)):
+        return True
+    if any(rx.search(tr.tidy(text).lower()) for g in GAZ.places if g["name"] not in cma.SHARED for _, rx in g["rx"]):
+        return True
+    return p["source"] not in ("news", "youtube") and not cma.ELSEWHERE.search(text)
+
+def not_here(p, ext, name, spot=None):
+    """Why a placed report does not belong on this map, or None. A problem of a line, route or the network has no position of its own."""
+    if not (spot and (spot["line_id"] or spot["route_no"])) and not tied_here(p, name):
+        return f"{cma.OUTSIDE} · nothing says this {name} is the one in Chennai"
+    if spot and spot["lat"] is not None and not cma.inside(spot["lat"], spot["lon"]):
+        if spot["line_id"] and not re.search(r"_(station|ticket|parking|derailment)$", ext["sub_category"] or ""):
+            spot.update(scope="line", lat=None, lon=None, radius_m=None)      # a delay seen at Tada is a delay of the Gummidipoondi line
+            return None
+        return f"{cma.OUTSIDE} · {spot['place']}"
+    return None
 
 def file(con, p, ext, name, lat, lon, radius, spot=None):
     """Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident.
@@ -1714,6 +1783,9 @@ def process_batch(con, limit=10):
                 if not spot:
                     reject(p, f"No Chennai line, route or place found · {tx.label(ext['sub_category'])}")
                     continue
+                if (why := not_here(p, ext, spot["place"], spot)):
+                    reject(p, why)
+                    continue
                 inc_id, why = file(con, p, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"] or 0, spot)
                 if inc_id:
                     to_verify.add(inc_id)
@@ -1731,12 +1803,15 @@ def process_batch(con, limit=10):
             if place:
                 name, lat, lon, radius = place["name"], place["lat"], place["lon"], place["radius_m"]
             else:
-                hit = next((nominatim(con, m) for m in ext.get("location_mentions") or [] if m), None)
+                hit, outside = search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
                 if not hit:
-                    reject(p, f"No Chennai location found · {ext['category']}")
+                    reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}")
                     continue                            # no location: keep the post, keep it off the map
-                lat, lon = hit
-                name, radius = (ext["location_mentions"][0][:40]), 800
+                lat, lon, name = hit
+                name, radius = name[:40], 800
+            if (why := not_here(p, ext, name)):
+                reject(p, why)
+                continue
             inc_id, why = file(con, p, ext, name, lat, lon, radius)
             if inc_id:
                 to_verify.add(inc_id)
@@ -1805,6 +1880,8 @@ def run_forever(stop=None):
         log.info("gave %d stored incident(s) a subcategory", len(done))
     if (n := upgrade_transit(con)):
         log.info("gave %d stored incident(s) a kind and scope", n)
+    if (n := settle_area(con)):
+        log.info("corrected the position or authority of %d stored incident(s) outside the city", n)
     import days
     if (n := days.rebuild(con)):
         log.info("daily records rebuilt from saved reports for %d date(s)", n)

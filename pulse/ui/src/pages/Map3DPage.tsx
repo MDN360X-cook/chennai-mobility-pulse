@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { RotateCcw, Rotate3d, Play, Square } from 'lucide-react';
 import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
+import { outside, useBoundary } from '../api/boundary';
 import { getJSON } from '../api/LiveData';
 import { useDay } from '../api/Day';
 import { CategoryFilter, mainOf, pairLabel, useCategories } from '../api/Categories';
@@ -169,8 +170,10 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
   layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 };
 
-const HOME = { center: [80.235, 13.04] as [number, number], zoom: 10.7, pitch: 58, bearing: -22 };
-const WIDE = { center: [80.235, 13.04] as [number, number], zoom: 9.2, pitch: 0, bearing: 0 };
+/** The city, and the whole metropolitan area the map opens on. */
+const CITY = { center: [80.235, 13.04] as [number, number], zoom: 10.7, pitch: 58, bearing: -22 };
+const HOME = { center: [79.98, 12.98] as [number, number], zoom: 8.9, pitch: 45, bearing: -12 };
+const WIDE = { center: [79.98, 13.0] as [number, number], zoom: 8.2, pitch: 0, bearing: 0 };
 
 export const Map3DPage: React.FC = () => {
   const box = useRef<HTMLDivElement>(null);
@@ -192,6 +195,7 @@ export const Map3DPage: React.FC = () => {
   const { match } = useCategories();
   const [spin, setSpin] = useState(false);
   const [error, setError] = useState('');
+  const boundary = useBoundary();
   const [replay, setReplay] = useState<{ from: number; to: number } | null>(null);
   const [cut, setCut] = useState(0);
 
@@ -360,6 +364,23 @@ export const Map3DPage: React.FC = () => {
     };
   }, []);
 
+  // the outline of the metropolitan area, and a veil over everything outside it
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !boundary) return;
+    const draw = () => {
+      if (m.getSource('area') || !m.getLayer('cells-line')) return;
+      m.addSource('area', { type: 'geojson', data: outside(boundary) });
+      m.addLayer({ id: 'area-veil', type: 'fill', source: 'area', paint: { 'fill-color': '#14181F', 'fill-opacity': 0.16 } }, 'cells-line');
+      m.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#14181F', 'line-width': 2, 'line-dasharray': [2, 2] } }, 'cells-line');
+    };
+    draw();
+    m.on('style.load', draw);
+    return () => {
+      m.off('style.load', draw);
+    };
+  }, [boundary]);
+
   // live traffic lines, on the ground under the columns
   useEffect(() => {
     const m = map.current;
@@ -516,8 +537,11 @@ export const Map3DPage: React.FC = () => {
             <RotateCcw className="w-3.5 h-3.5" />
             Reset view
           </button>
+          <button onClick={() => map.current?.flyTo({ ...CITY, duration: 1200 })} className={btn(false)}>
+            City
+          </button>
         </div>
-        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.</p>
+        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.{boundary?.label ? ` Boundary: ${boundary.label.toLowerCase().replace('cmda', 'CMDA')}.` : ''}</p>
       </div>
 
       <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-xs">

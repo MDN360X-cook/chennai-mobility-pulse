@@ -30,7 +30,6 @@ DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = ev
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 DB = settings.DB
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
-CHENNAI_BBOX = (80.10, 12.85, 80.33, 13.23)        # minLon, minLat, maxLon, maxLat
 MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|pothole|road|diversion|"
                       r"signal|stuck|closed|blocked|போக்குவரத்து|விபத்து|தண்ணீர்|சாலை|"
                       r"vandi|vellam|mazhai|kuzhi|nikkudhu|nikkuthu|nerisal|நெரிசல்|வெள்ளம்|மழை|குழி|ரயில்|பஸ்|வாகன|சிக்னல்|தேங்கி|"
@@ -218,12 +217,31 @@ TRANSIT_SEARCHES = [
     ('site:dtnext.in Chennai (MTC OR EMU OR suburban OR metro) (passengers OR commuters)', "en"),
 ]
 
-def transit_feeds(last, now=None):
+# The towns of the metropolitan area outside the city. Google also returns bike prices and politics for them, so only headlines that name
+# a place on our list and a road or transport word are kept: nothing else reaches the AI
+TOWN_SEARCHES = [
+    ('(Kancheepuram OR Kanchipuram OR Chengalpattu OR Tiruvallur OR Thiruvallur OR Sriperumbudur OR Mamallapuram) (traffic OR accident OR waterlogging OR road OR bus OR train) -price', "en"),
+    ('(Arakkonam OR Tiruttani OR Gummidipoondi OR Ponneri OR Walajabad OR Uthukottai OR Oragadam) (traffic OR accident OR waterlogging OR road OR bus OR train) -price', "en"),
+    ('(காஞ்சிபுரம் OR செங்கல்பட்டு OR திருவள்ளூர் OR ஸ்ரீபெரும்புதூர்) (விபத்து OR சாலை OR போக்குவரத்து OR மழைநீர் OR பேருந்து OR ரயில்)', "ta"),
+    ('(அரக்கோணம் OR திருத்தணி OR கும்மிடிப்பூண்டி OR பொன்னேரி OR மாமல்லபுரம் OR ஊத்துக்கோட்டை) (விபத்து OR சாலை OR போக்குவரத்து OR பேருந்து OR ரயில்)', "ta"),
+]
+
+def town_feeds(last, now=None):
+    """The first run reads only 2 days back: a week of these would use up the free AI quota of a day."""
+    now = now or datetime.now(timezone.utc)
+    return transit_feeds(last or (now - timedelta(hours=42)).isoformat(), now, TOWN_SEARCHES)
+
+def wanted_town(title):
+    """Is a headline of the town searches worth the AI's time?"""
+    import pipeline
+    return bool(MOBILITY.search(title) and pipeline.GAZ.match(re.sub(r"\s-\s[^-]*$", "", title), fuzzy=False))
+
+def transit_feeds(last, now=None, searches=TRANSIT_SEARCHES):
     """The search addresses. `last` is the ISO time of the last good read of them, or None. A few hours of overlap, because Google lists
     an article some time after it was published."""
     now = now or datetime.now(timezone.utc)
     hours = 168 if not last else min(168, max(24, int((now - datetime.fromisoformat(last)).total_seconds() // 3600) + 6))
-    return [f"https://news.google.com/rss/search?q={quote(f'{q} when:{hours}h')}&hl={'en-IN' if hl == 'en' else 'ta'}&gl=IN&ceid=IN:{hl}" for q, hl in TRANSIT_SEARCHES]
+    return [f"https://news.google.com/rss/search?q={quote(f'{q} when:{hours}h')}&hl={'en-IN' if hl == 'en' else 'ta'}&gl=IN&ceid=IN:{hl}" for q, hl in searches]
 
 # Publisher feeds that are already Chennai-only (checked 6 Nov 2026). They carry everything the paper prints, so a headline is kept
 # only if it looks mobility-related. Add more city-section feeds here.
@@ -247,12 +265,13 @@ def poll_rss():
     import pipeline
     con, new = db(), 0
     transit, days = transit_feeds(get_cursor(con, "news:transit")), look_back(con, "poll_rss")
+    towns = town_feeds(get_cursor(con, "news:towns"))
     title_key = lambda t: re.sub(r"\W+", " ", (t or "").split("\n")[0].lower()).strip()[:120]
     week = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
     # the searches overlap: the same headline of the same paper is stored, and read by the AI, once
     had = {(a, title_key(t)) for a, t in con.execute("SELECT author_hash, text FROM raw_posts WHERE source='news' AND fetched_at > ?", (week,))}
-    good = 0
-    for f in [x.replace("{days}", str(days)) for x in FEEDS] + list(DIRECT_FEEDS) + transit:
+    good = good_towns = 0
+    for f in [x.replace("{days}", str(days)) for x in FEEDS] + list(DIRECT_FEEDS) + transit + towns:
         try:
             r = requests.get(f, headers=UA, timeout=20)
             r.raise_for_status()
@@ -260,12 +279,13 @@ def poll_rss():
         except Exception as ex:                      # one broken feed must not stop the others
             logging.warning("news feed failed %s: %s", f[:60], type(ex).__name__); continue
         good += f in transit
+        good_towns += f in towns
         for e in entries:
             sid = e.get("id", e.link)
             if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?", (sid,)).fetchone():
                 continue
             text = pipeline.clean_text(f"{e.title}. {e.get('summary', '')}")
-            if f in DIRECT_FEEDS and not MOBILITY.search(text):
+            if f in DIRECT_FEEDS and not MOBILITY.search(text) or f in towns and not wanted_town(e.title):
                 continue
             author = DIRECT_FEEDS.get(f) or e.get("source", {}).get("title", "news")
             k = (hashlib.sha256(author.encode()).hexdigest()[:16], title_key(text))
@@ -279,6 +299,8 @@ def poll_rss():
         con.commit()                                 # do not hold the write lock during the next request
     if good == len(transit):
         set_cursor(con, "news:transit", datetime.now(timezone.utc).isoformat())
+    if good_towns == len(towns):
+        set_cursor(con, "news:towns", datetime.now(timezone.utc).isoformat())
     con.commit(); logging.info("news: +%d", new)
 
 # ---------- 3b. Reddit via RSS (works only until Reddit ends RSS on 13 Nov 2026) ----------
@@ -623,7 +645,7 @@ def poll_southern_railway():
 # off unless you list stations, e.g. RAILWAY_STATIONS=MAS,MS (Chennai Central, Egmore) and have a paid plan.
 RAIL_BASE = "https://api.railradar.in/v1"
 RAIL_CHENNAI = re.compile(r"chennai|tambaram|egmore|guindy|perambur|pallavaram|moore market|velachery|avadi|t[ih]+ruvallur|gummidip|chengalpattu|"
-                          r"ponneri|minjur|ennore|pattabiram|basin bridge", re.I)
+                          r"ponneri|minjur|ennore|pattabiram|basin bridge|arakkonam|kan?ch(?:ee?|i)puram|t[ih]+rut+ani|kilambakkam", re.I)
 RAIL_STATIONS = [c.strip().upper() for c in os.getenv("RAILWAY_STATIONS", "").split(",") if c.strip()]
 RAIL_MIN_DELAY = int(os.getenv("RAILWAY_MIN_DELAY", "60"))          # minutes late before a train counts as a disruption
 RAIL_EVERY_MIN = int(os.getenv("RAILWAY_POLL_MIN", "480"))

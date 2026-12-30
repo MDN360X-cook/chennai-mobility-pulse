@@ -14,7 +14,7 @@ class Clock(datetime):
 for m in (p, c, days, a, commitments): m.datetime = Clock
 def clock(day, hour, minute=0, month=12, year=2026): Clock.at = datetime(year, month, day, hour, minute, tzinfo=p.IST).astimezone(timezone.utc)
 p.verify = lambda con, inc: con.execute("UPDATE incidents SET verified_at='x' WHERE id=?", (inc["id"],))
-p.nominatim = lambda con, q: None
+p.geocode = lambda *a: None
 p.llm_json = lambda con, prompt: None
 
 def fresh():

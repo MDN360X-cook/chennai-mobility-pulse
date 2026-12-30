@@ -1,16 +1,18 @@
 """
 Trace the Chennai Metropolitan Area (5,904 sq km) from the CMDA's published map and place it on real coordinates.
 
-    python tools/trace_cma.py CMAExpansionMap.pdf [overlay.png]
+    python tools/trace_cma.py CMAExpansionMap.pdf [overlay.png] [--accept-city-gap]
 
 The PDF (https://www.cmdachennai.gov.in/pdfs/CMAExpansionMap.pdf, not kept in this repository) is a scanned picture without coordinates.
 The thick black outer line is found by filling from the page edge inwards until the line stops it; its centre is the boundary. The place on
 the ground comes from junctions that can be recognised both on the map and in OpenStreetMap ((c) OpenStreetMap contributors, ODbL).
 data/cma_boundary.geojson is written only if every check passes. The shape is never adjusted to reach an expected size.
+--accept-city-gap saves it although a strip of the city's coast is outside. It still prints FAIL for that check, still refuses a gap over
+0.6 km or 1% of the city, and writes the gap into the file. The project owner accepted this gap (99.5% inside) on 30 December 2026.
 
 Needs numpy, pillow, shapely and pypdf. The server needs none of them.
 """
-import io, json, math, os, re, sys
+import io, json, math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import MultiPolygon, Point, Polygon, box, mapping
@@ -109,11 +111,11 @@ def outline(im):
     return Polygon(big(big(whole.buffer(-6.5)).buffer(-3).buffer(3)).exterior).simplify(1)
 
 def gcc():
-    """Greater Chennai Corporation, from OpenStreetMap: the outline the dashboard already draws."""
-    ts = open(os.path.join(HERE, "ui", "src", "data", "chennaiBoundary.ts"), encoding="utf-8").read().split("];")[0]
-    return Polygon([(float(b), float(a)) for a, b in re.findall(r"\[(\d+\.\d+), (\d+\.\d+)\]", ts)])
+    """Greater Chennai Corporation, from OpenStreetMap (relation 7910817, simplified to 40 m)."""
+    with open(os.path.join(HERE, "data", "gcc_boundary.geojson"), encoding="utf-8") as f:
+        return Polygon(json.load(f)["geometry"]["coordinates"][0])
 
-def main(pdf, overlay):
+def main(pdf, overlay, accept_gap=False):
     im = picture(pdf)
     line = outline(im)
     T = np.linalg.lstsq(np.array([[x, y, 1] for x, y, *_ in FIT]), np.array([to_km(la, lo) for _, _, la, lo, _ in FIT]), rcond=None)[0]
@@ -142,10 +144,16 @@ def main(pdf, overlay):
         d.line(line.exterior.coords, fill=(255, 0, 0), width=5)
         for p in FIT + HELD_OUT: d.ellipse((p[0] - 9, p[1] - 9, p[0] + 9, p[1] + 9), outline=(0, 90, 255) if p in FIT else (255, 0, 255), width=4)
         im.resize((1241, 1755)).save(overlay)
-    if not all(ok for _, ok in checks):
+    share = 100 * (1 - left.area / city.area)
+    accepted = accept_gap and not checks[-1][1] and share >= 99 and reach <= .6
+    if accepted:
+        print("Accepted by the project owner: the city's coast check above.")
+    if not all(ok for _, ok in (checks[:-1] if accepted else checks)):
         print("Not saved: a check failed."); return 1
     props = {"name": "Chennai Metropolitan Area", "label": "Approximate, traced from the CMDA map", "official": False, "area_sq_km": round(km.area),
              "source": "https://www.cmdachennai.gov.in/pdfs/CMAExpansionMap.pdf", "credit": "Placed with OpenStreetMap junctions, (c) OpenStreetMap contributors"}
+    if accepted:
+        props["accepted_gap"] = f"{share:.1f}% of Greater Chennai Corporation is inside; a strip of the coast up to {reach:.2f} km wide is not"
     json.dump({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": props, "geometry": mapping(shape)}]}, open(OUT, "w", encoding="utf-8"))
     print("Saved", OUT, len(shape.exterior.coords), "points")
     return 0
@@ -153,4 +161,5 @@ def main(pdf, overlay):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    sys.exit(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None))
+    names = [a for a in sys.argv[1:] if not a.startswith("--")]
+    sys.exit(main(names[0], names[1] if len(names) > 1 else None, "--accept-city-gap" in sys.argv))

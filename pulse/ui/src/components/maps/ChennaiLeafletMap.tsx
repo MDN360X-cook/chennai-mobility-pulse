@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { lineShape, useTransit } from '../../api/transit';
 import L from 'leaflet';
 import { Incident, Hotspot } from '../../types/mobility';
-import { CHENNAI_GCC_BOUNDARY, CHENNAI_OUTSIDE_MASK_GEOJSON } from '../../data/chennaiBoundary';
+import { AREA, CITY, outside, useBoundary } from '../../api/boundary';
 import { iconOf } from '../../api/Categories';
 import { LiveTrafficLabel, useLiveTraffic } from '../../api/LiveTraffic';
 import { ZoomIn, ZoomOut, RotateCcw, Layers, MapPin } from 'lucide-react';
@@ -62,15 +62,14 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     if (mapInstanceRef.current) return;
 
     try {
-      // Centered on central Chennai
+      // opens on the whole metropolitan area
       const map = L.map(mapContainerRef.current, {
-        center: [13.045, 80.235],
-        zoom: 12,
-        minZoom: 10,
+        minZoom: 7,
         maxZoom: 18,
+        zoomSnap: 0.25,
         zoomControl: false,
         attributionControl: true,
-      });
+      }).fitBounds(AREA);
 
       // Standard OpenStreetMap tiles (reliable, authentic Chennai cartography, zero watermark)
       const tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -79,39 +78,8 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       });
       tileLayer.addTo(map);
 
-      // 1. Boundary & Inverted Mask Layer Group
+      // 1. Boundary layer group, filled when the boundary arrives
       const boundaryLayer = L.layerGroup().addTo(map);
-
-      // Mask outside Chennai: darkens everything outside Greater Chennai Corporation
-      const maskGeoJSON = L.geoJSON(CHENNAI_OUTSIDE_MASK_GEOJSON, {
-        style: {
-          fillColor: '#14181F',
-          fillOpacity: 0.38,
-          stroke: false,
-        },
-      });
-      boundaryLayer.addLayer(maskGeoJSON);
-
-      // Soft Glow outer perimeter line
-      const outerGlow = L.polyline(CHENNAI_GCC_BOUNDARY, {
-        color: '#0F8F47',
-        weight: 6,
-        opacity: 0.3,
-        lineCap: 'round',
-        lineJoin: 'round',
-      });
-      boundaryLayer.addLayer(outerGlow);
-
-      // Precise GCC Boundary line
-      const boundaryLine = L.polyline(CHENNAI_GCC_BOUNDARY, {
-        color: '#14181F',
-        weight: 2.5,
-        opacity: 0.95,
-        dashArray: '5, 5',
-        lineCap: 'round',
-        lineJoin: 'round',
-      });
-      boundaryLayer.addLayer(boundaryLine);
 
       // 2. Hotspots & Incident Markers Layers
       const hotspotsLayer = L.layerGroup().addTo(map);
@@ -133,6 +101,20 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       }
     };
   }, []);
+
+  // the metropolitan area: everything outside it is dimmed
+  const boundary = useBoundary();
+  useEffect(() => {
+    const layer = boundaryLayerRef.current;
+    if (!layer || !boundary) return;
+    layer.clearLayers();
+    layer.addLayer(L.geoJSON(outside(boundary), { interactive: false, style: { fillColor: '#14181F', fillOpacity: 0.38, stroke: false } }));
+    boundary.polygons.forEach((rings) => {
+      const line = rings[0].map(([lon, lat]) => [lat, lon] as [number, number]);
+      layer.addLayer(L.polyline(line, { color: '#0F8F47', weight: 6, opacity: 0.3, lineCap: 'round', lineJoin: 'round', interactive: false }));
+      layer.addLayer(L.polyline(line, { color: '#14181F', weight: 2.5, opacity: 0.95, dashArray: '5, 5', lineCap: 'round', lineJoin: 'round', interactive: false }));
+    });
+  }, [boundary]);
 
   // live traffic: drawn under the markers, removed the moment the layer is switched off
   const traffic = useLiveTraffic();
@@ -320,9 +302,11 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   };
 
   const handleResetView = () => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([13.045, 80.235], 12);
-    }
+    mapInstanceRef.current?.fitBounds(AREA);
+  };
+
+  const handleCity = () => {
+    mapInstanceRef.current?.setView(CITY.center, CITY.zoom);
   };
 
   return (
@@ -339,7 +323,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         </p>
       )}
 
-      <LiveTrafficLabel className="absolute top-[160px] right-4 z-[400] max-w-[220px]" />
+      <LiveTrafficLabel className="absolute top-[200px] right-4 z-[400] max-w-[220px]" />
 
       {/* Floating Apple/ArcGIS Style Controls (Top Right) */}
       <div className="absolute top-4 right-4 z-[400] flex flex-col gap-1.5">
@@ -361,16 +345,23 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         </button>
         <button
           onClick={handleResetView}
-          title="Reset to Central Chennai"
+          title="Show the whole metropolitan area"
           aria-label="Reset view"
           className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
+        <button
+          onClick={handleCity}
+          title="Zoom to the city"
+          className="px-1 py-2 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-xs font-semibold text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+        >
+          City
+        </button>
       </div>
 
       {/* Legend (bottom left): what the icons and colours mean */}
-      <div className="absolute bottom-4 left-4 z-[400] select-none">
+      <div className="absolute bottom-4 left-4 max-w-[calc(100%-2rem)] z-[400] select-none">
         {!legendOpen ? (
           <button
             onClick={() => setLegendOpen(true)}
@@ -387,9 +378,10 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             >
               ×
             </button>
-        <div className="flex items-center gap-1.5 text-[#14181F] font-semibold">
+        <div className="flex flex-wrap items-center gap-x-1.5 pr-4 text-[#14181F] font-semibold">
           <span className="w-2.5 h-2.5 rounded-full bg-[#14181F] border border-[#0F8F47]" />
-          <span>Chennai boundary</span>
+          <span>Chennai Metropolitan Area</span>
+          {boundary?.label && <span className="font-normal text-[#5A6472]">{boundary.label}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
           <span className="font-semibold text-[#14181F]">Problem</span>
@@ -403,7 +395,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             </div>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="font-semibold text-[#14181F]">Severity</span>
           {[['Low', '#0F8F47'], ['Medium', '#C77700'], ['High', '#E0540F'], ['Critical', '#D12B1F']].map(([name, col]) => (
             <div key={name} className="flex items-center gap-1.5">

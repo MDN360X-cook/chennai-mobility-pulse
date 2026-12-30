@@ -73,7 +73,9 @@ body{letter-spacing:-.018em}label,label ~ a{letter-spacing:-.04em}
 </div>
 <script>
 const COLORS = {Low:'#3fb950', Medium:'#d29922', High:'#f0883e', Critical:'#f85149'};
-const map = L.map('map').setView([13.04, 80.22], 12);
+const map = L.map('map').fitBounds([[12.47, 79.55], [13.56, 80.35]]);
+fetch('/api/boundary').then(r => r.json()).then(b => b.polygons.forEach(p => L.polyline(p[0].map(([x, y]) => [y, x]),
+  {color: '#58a6ff', weight: 2, dashArray: '5,5', interactive: false}).addTo(map))).catch(() => {});
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   {attribution:'&copy; OpenStreetMap contributors', maxZoom:19, className:'dark-tiles'}).addTo(map);
 const incidents = new Map(), markers = new Map();

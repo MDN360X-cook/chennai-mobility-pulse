@@ -35,7 +35,7 @@ Avadi,avadi|ஆவடி,13.1067,80.0970,1500
 Poonamallee,poonamallee|poonamallee high road,13.0473,80.0945,1500
 Valasaravakkam,valasaravakkam,13.0400,80.1720,800
 Virugambakkam,virugambakkam,13.0532,80.1880,800
-Arumbakkam,arumbakkam,13.0728,80.2108,800
+Arumbakkam,arumbakkam|அரும்பாக்கம்,13.0728,80.2108,800
 Kodambakkam,kodambakkam|kodambakkam flyover,13.0521,80.2255,800
 Besant Nagar,besant nagar|elliots beach,13.0003,80.2667,800
 Meenambakkam,meenambakkam|chennai airport|airport|gst road,12.9941,80.1709,1500
@@ -69,7 +69,7 @@ Royapuram,royapuram,13.113,80.293,800
 Perungalathur,perungalathur,12.906,80.091,800
 Vandalur,vandalur,12.892,80.081,800
 Selaiyur,selaiyur,12.906,80.14,800
-Karapakkam,karapakkam,12.915,80.23,800
+Karapakkam,karapakkam|காரப்பாக்கம்,12.915,80.23,800
 Thirumangalam,thirumangalam,13.087,80.201,800
 Maduravoyal,maduravoyal,13.062,80.163,800
 Tiruvottiyur,tiruvottiyur|thiruvottiyur,13.16,80.3,800
@@ -90,3 +90,54 @@ Ennore,ennore|எண்ணூர்,13.2175,80.3216,1500
 Basin Bridge,basin bridge,13.1023,80.2712,600
 Chennai Beach Station,chennai beach|beach station,13.0919,80.2921,500
 Arakkonam,arakkonam|அரக்கோணம்,13.0812,79.6641,1500
+Kancheepuram,kancheepuram|kanchipuram|kanchi|kancheepuram bus stand|காஞ்சிபுரம்,12.8364,79.7053,2500
+Sriperumbudur,sriperumbudur|sriperumpudur|ஸ்ரீபெரும்புதூர்|ஸ்ரீபெரும்புதுார்,12.9666,79.9458,2000
+Walajabad,walajabad|wallajabad|wallajahbad|வாலாஜாபாத்,12.7916,79.8180,1500
+Tiruttani,tiruttani|thiruttani|tiruthani|திருத்தணி,13.1770,79.6128,1500
+Uthukottai,uthukottai|uthukkottai|uttukkottai|ஊத்துக்கோட்டை,13.3342,79.8910,1500
+Thiruporur,thiruporur|tiruporur|திருப்போரூர்,12.7259,80.1895,1500
+Mamallapuram,mamallapuram|mahabalipuram|மாமல்லபுரம்|மகாபலிபுரம்,12.6196,80.1936,2000
+Thirukazhukundram,thirukazhukundram|tirukalukundram|thirukalukundram|திருக்கழுகுன்றம்,12.6021,80.0591,1500
+Kalpakkam,kalpakkam|கல்பாக்கம்,12.5093,80.1572,1500
+Maraimalai Nagar,maraimalai nagar|மறைமலை நகர்|மறைமலைநகர்,12.7958,80.0269,1500
+Oragadam,oragadam|ஒரகடம்,12.8386,79.9452,1500
+Kelambakkam,kelambakkam|கேளம்பாக்கம்,12.7871,80.2200,1200
+Pulicat,pulicat|pazhaverkadu|பழவேற்காடு,13.4177,80.3167,1500
+Red Hills,red hills|redhills|sengundram|செங்குன்றம்|ரெட்ஹில்ஸ்,13.1923,80.1838,1500
+Thirumazhisai,thirumazhisai|tirumazhisai|திருமழிசை,13.0540,80.0608,1200
+Thiruninravur,thiruninravur|tiruninravur|thirunindravur|திருநின்றவூர்,13.1189,80.0332,1200
+Alandur,alandur|alandhur|ஆலந்தூர்,13.0031,80.2044,800
+"Manali, Chennai",manali new town|manali high road|manali express road|manali expressway|chennai manali|மணலி புதுநகர்,13.1811,80.2694,1500
+Kathivakkam,kathivakkam|கத்திவாக்கம்,13.2142,80.3187,1000
+Kilambakkam,kilambakkam|kilambakkam bus terminus|kcbt|kalaignar centenary bus terminus|கிளாம்பாக்கம்,12.8738,80.0774,800
+Urapakkam,urapakkam|urappakkam|ஊரப்பாக்கம்,12.8674,80.0720,1000
+Potheri,potheri|பொத்தேரி,12.8208,80.0369,800
+Kattankulathur,kattankulathur|kattangulathur|காட்டாங்குளத்தூர்|காட்டாங்கொளத்தூர்,12.8081,80.0302,1000
+Singaperumal Koil,singaperumal koil|singaperumalkoil|singaperumal kovil|சிங்கப்பெருமாள் கோயில்|சிங்கபெருமாள் கோவில்,12.7619,80.0008,1000
+Mahindra World City,mahindra world city|மகேந்திரா உலக நகரம்,12.7342,80.0114,1500
+Mangadu,mangadu|மாங்காடு,13.0314,80.1097,1000
+Thiruverkadu,thiruverkadu|tiruverkadu|திருவேற்காடு,13.0696,80.1240,1200
+Anakaputhur,anakaputhur|அனகாபுத்தூர்,12.9806,80.1298,1000
+Chembarambakkam,chembarambakkam|செம்பரம்பாக்கம்,13.0326,80.0554,1500
+Pattabiram,pattabiram|பட்டாபிராம்,13.1188,80.0650,1000
+Thirumullaivoyal,thirumullaivoyal|tirumullaivoyal|திருமுல்லைவாயில்|திருமுல்லைவாயல்,13.1152,80.1375,1000
+Korattur,korattur|கொரட்டூர்,13.1115,80.1846,1000
+Kodungaiyur,kodungaiyur|கொடுங்கையூர்,13.1354,80.2453,1000
+Korukkupet,korukkupet|கொருக்குப்பேட்டை,13.1215,80.2838,800
+Kavaraipettai,kavaraipettai|kavarapettai|கவரைப்பேட்டை,13.3632,80.1476,1000
+Attipattu,attipattu|athipattu|அத்திப்பட்டு,13.2608,80.2897,1000
+Taramani,taramani|tharamani|தரமணி,12.9786,80.2411,800
+Injambakkam,injambakkam|ஈஞ்சம்பாக்கம்,12.9189,80.2513,1000
+Kottivakkam,kottivakkam|கொட்டிவாக்கம்,12.9705,80.2615,800
+Mudichur,mudichur|முடிச்சூர்,12.9150,80.0688,1000
+Padappai,padappai|படப்பை,12.8877,80.0220,1200
+Nerkundram,nerkundram|நெற்குன்றம்,13.0688,80.1839,800
+Madambakkam,madambakkam|மாடம்பாக்கம்,12.9063,80.1587,800
+Semmancheri,semmancheri|semmanchery|செம்மஞ்சேரி,12.8747,80.2098,1000
+Perumbakkam,perumbakkam|பெரும்பாக்கம்,12.8867,80.2097,1000
+Iyyappanthangal,iyyappanthangal|iyappanthangal|ayyappanthangal|ஐயப்பன்தாங்கல்|அய்யப்பன்தாங்கல்,13.0358,80.1337,800
+Adambakkam,adambakkam|ஆதம்பாக்கம்,12.9841,80.2029,800
+Nandambakkam,nandambakkam|நந்தம்பாக்கம்,13.0166,80.1912,800
+Alapakkam,alapakkam|ஆலப்பாக்கம்,13.0499,80.1654,800
+Mambakkam,mambakkam|மாம்பாக்கம்,12.8360,80.1690,1000
+Karambakkam,karambakkam|காரம்பாக்கம்,13.0410,80.1644,800
