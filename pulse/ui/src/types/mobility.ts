@@ -60,6 +60,26 @@ export interface ClaimQuote {
   time?: string | null;    // ISO, when it was published or began
 }
 
+/** "When, where, why" from the reports. Null means that no source states it. */
+export interface IncidentFacts {
+  when: { label: 'stated' | 'reported at'; iso: string; time?: string | null; first_report?: string };
+  /** null for a problem on a line or a whole network */
+  exactness: 'Exact point' | 'On this road' | 'Near this landmark' | 'Area only' | null;
+  road: string | null;
+  junction: string | null;
+  landmark: string | null;
+  direction: string | null;
+  area: string | null;
+  /** only a long road is named, so there is no pin */
+  unplaced: boolean;
+  why: { text: string; quote: string; by: string | null; url: string | null } | null;
+  agency: string | null;
+  missing: string[];
+  maps: { url: string; label: string } | null;
+  en: string | null;
+  ta: string | null;
+}
+
 /** One claim of an incident (issue, place, time, cause, impact) and what the evidence says about it. */
 export interface ClaimCheck {
   claim: 'issue' | 'location' | 'time' | 'cause' | 'service_impact';
@@ -149,6 +169,8 @@ export interface Incident {
   independentCount: number;
   /** the newspapers and channels that reported it, one entry each */
   publishers: { name: string; url: string | null }[];
+  facts: IncidentFacts | null;
+  radiusM: number;
   authorCount: number;
   verifyReason?: string;
   completeness?: number;

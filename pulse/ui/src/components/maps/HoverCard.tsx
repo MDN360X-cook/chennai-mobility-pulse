@@ -11,6 +11,7 @@ export interface CardItem {
   detail: string;
   severity: string;
   colour: string;
+  maps?: { url: string; label: string } | null;
 }
 
 /** how long the card waits after the mouse leaves the pin: time enough to reach the card */
@@ -105,6 +106,7 @@ export const HoverCard: React.FC<Props> = ({ at, box, heading, items, onOpen, on
                 </span>
               </span>
             </button>
+            {i.maps && <a href={i.maps.url} target="_blank" rel="noreferrer" className="ml-6 mb-1 inline-block text-[11px] underline">{i.maps.label}</a>}
           </li>
         ))}
       </ul>

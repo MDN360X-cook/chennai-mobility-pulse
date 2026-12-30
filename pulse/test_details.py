@@ -1,0 +1,111 @@
+""""When, where, why", descriptions, articles and repeated problems. No network: the AI, OpenStreetMap and the papers are replaced."""
+import json, os, tempfile
+os.environ["NO_COLLECTORS"] = "1"
+from datetime import datetime, timedelta, timezone
+import pipeline as p, details as d, articles, repeated, days, collectors, app as a
+p.DB = collectors.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); collectors.db().close()
+p.verify = lambda con, inc: None
+G = "https://news.google.com/rss/articles/"; n = 0
+def make(texts, sub="congestion", place="Adyar", ago=0, scope="point", **more):
+    global n
+    at = (p.datetime.now(timezone.utc) - timedelta(days=ago)).isoformat(); s = p.tx.SUBS[sub]; g = p.GAZ.match(place)
+    i = con.execute("INSERT INTO incidents(category, main_category, sub_category, place, lat, lon, radius_m, first_seen, last_seen, n_reports, n_independent, verification, status, scope, kind, severity, severity_band, authority, cause) "
+                    "VALUES(?,?,?,?,?,?,1000,?,?,?,1,'unverified','ongoing',?,'incident',40,'Medium',?,?)",
+                    (s["old"], s["main"], sub, place, g and g["lat"], g and g["lon"], at, at, len(texts), scope, more.get("authority", "GCTP"), more.get("cause"))).lastrowid
+    for t in texts:
+        n += 1; con.execute("INSERT INTO incident_reports(incident_id, source, source_id, text, url, author_hash, posted_at, relation, analysis) VALUES(?,'news',?,?,?,?,?,'original',?)",
+                            (i, str(n), t, G + str(n), f"a{n}", at, json.dumps({"cause": more.get("cause")})))
+    con.commit(); days.update_incident(con, i); con.commit()
+    return i
+inc = lambda i: dict(con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone())
+view = lambda i: d.view(con, inc(i))
+
+# ---- the place: OpenStreetMap must agree with the name and the area, and the name must be in the report
+OSM = {"Adyar Flyover": [{"name": "Adyar Flyover", "kind": "highway", "type": "x", "lat": 13.0066, "lon": 80.2560}], "LB Road": [{"name": "LB Road", "kind": "highway", "type": "x", "lat": 13.0040, "lon": 80.2570}],
+       "Gandhi Road": [{"name": "Gandhi Road", "kind": "highway", "type": "x", "lat": 12.83, "lon": 79.70}], "Tiger Junction": [{"name": "Tiger Junction", "kind": "highway", "type": "x", "lat": 13.0050, "lon": 80.2550}]}
+d.osm = lambda con, name, near, now: OSM.get(name, [])
+named = lambda name, w=None: {"name": name, "as_written": w or name}
+def loc(text, **ans): return d.locate(con, inc(make([text])), [{"text": text, "url": ""}], ans, text, "now")
+x = loc("Jam at Tiger Junction in Adyar", junction=named("Tiger Junction")); assert x["exactness"] == d.EXACT and x["lat"] == 13.005
+x = loc("Adyar flyover closed", landmark=named("Adyar Flyover", "Adyar flyover")); assert x["exactness"] == d.NEAR and x["lat"] == 13.0066
+x = loc("Work at the Adyar flyover junction", junction=named("Adyar Flyover junction")); assert x["exactness"] == d.NEAR and x["lat"] == 13.0066          # the map knows only the flyover
+x = loc("Jam on LB Road, Adyar", road=named("LB Road")); assert x["exactness"] == d.ROAD
+x = loc("Jam on Gandhi Road, Adyar", road=named("Gandhi Road")); assert x["exactness"] == d.AREA and x["road"] == "Gandhi Road" and x["lat"] is None       # that road is in Kancheepuram
+x = loc("Heavy jam in Adyar", road=named("LB Road")); assert x["exactness"] == d.AREA and x["road"] is None                                                   # not in the report: made up
+# GST Road alone is not a pin at Meenambakkam, unless the source names the area
+i = make(["Chennai | GST Road | People | Traffic (Sun News)"], place="Meenambakkam"); v = view(i)
+assert v["unplaced"] and v["exactness"] == d.ROAD and v["road"] == "GST Road" and "Meenambakkam" not in v["maps"]["url"]
+row = next(x for x in a.incident_rows(con, ids=[i])); assert row["lat"] is None and row["place"] == "GST Road" and inc(i)["lat"]
+assert i not in [x["id"] for x in a.api_map_points()["points"]]
+assert not view(make(["Jam on GST Road at Meenambakkam - DT Next"], place="Meenambakkam"))["unplaced"]
+# Maps: a point only when it is exact, a search otherwise, nothing for a line
+f = lambda **k: {"exactness": d.AREA, "road": None, "junction": None, "landmark": None, "lat": 13.0, "lon": 80.25, **k}
+assert d.maps_link(f(exactness=d.EXACT), {}, "Adyar") == {"url": "https://www.google.com/maps/search/?api=1&query=13.000000,80.250000", "label": "Open in Maps"}
+m = d.maps_link(f(road="LB Road", exactness=d.ROAD), {}, "Adyar"); assert m["url"].endswith("query=LB%20Road%2C%20Adyar%2C%20Chennai") and m["label"].startswith("Search")
+assert view(make(["Metro trains late"], "metro_delay", "Whole network", scope="network"))["maps"] is None
+
+# ---- what is stated and what is missing
+v = view(make(["Jam in Adyar - DT Next."], authority="Local authority")); assert v["when"]["label"] == "reported at" and v["why"] is None and v["agency"] is None
+assert v["missing"] == ["Exact spot not stated", "Date of the event not stated", "Cause not stated", "Responsible agency not known"]
+v = view(make(["Adyar jam today after metro work - DT Next."], cause="metro work")); assert v["when"]["label"] == "stated" and v["why"]["by"] == "DT Next" and "metro work" in v["why"]["quote"]
+
+# ---- the description: same facts in both languages, nothing added
+T = "Three killed, 34 injured as two buses collide near Sriperumbudur. " + "The injured were taken to hospital and traffic was slow for hours after the crash. " * 3      # an article: from a headline alone only one sentence is allowed
+T = T.strip(); I = inc(make([T], "accident", "Sriperumbudur"))
+en, ta = "Near Sriperumbudur, 2 buses crashed on 28 December. 3 people died and 34 were hurt.", "ஸ்ரீபெரும்புதூர் அருகே டிசம்பர் 28 அன்று 2 பேருந்துகள் மோதின. 3 பேர் உயிரிழந்தனர், 34 பேர் காயமடைந்தனர்."
+check = lambda e, t: d.problem_with(e, t, I, T, ["2026-12-28"])
+assert check(en, ta) is None, check(en, ta)
+assert "numbers differ" in check(en, ta.replace("34", "43")) and "in no report" in check(en.replace("34", "36"), ta.replace("34", "36"))
+assert "in no report" in check(en + " Guindy was blocked.", ta) and "Sriperumbudur" in check(en, ta.replace("ஸ்ரீபெரும்புதூர்", "கிண்டி"))
+assert check("3 killed, 34 injured as 2 buses collide near Sriperumbudur.", ta) and check(en, "") and check(en, en)
+
+# what the AI really wrote on 30 Dec 2026: each of these was wrong and must stay hidden
+s = d.sound; assert s("Renigunta") == s("ரேணிகுண்டா") and s("Kadapa") == s("கடப்பா") != s("கடகா") and s("Velachery") == s("வேளச்சேரி") and s("Arakkonam") == s("அரக்கோணம்")
+TR = "அரக்கோணம் முதல் கடப்பா, திருச்சானூர் செல்லும் 4 ரயில்கள் ரத்து. ரேணிகுண்டா நிலையத்தில் பணிகள். " * 4; K = {**I, "place": "Whole network"}
+tr = lambda e, t, src=TR, **k: d.problem_with(e, t, K, src, [], **k) or ""
+good = ("4 trains from Arakkonam to Kadapa were cancelled because of work at Renigunta station.", "ரேணிகுண்டா நிலையப் பணிகளால் அரக்கோணம் முதல் கடப்பா வரை 4 ரயில்கள் ரத்து செய்யப்பட்டன.")
+assert tr(*good) == "", tr(*good)
+assert "Trichy" in tr("4 trains from Arakkonam to Trichy were cancelled.", "அரக்கோணம் முதல் திருச்சி வரை 4 ரயில்கள் ரத்து.")            # the report says Tiruchanur
+assert "Kadapa" in tr(good[0], good[1].replace("கடப்பா", "கடகா"))
+H = "Tambaram | தலைக்கேறிய போதையால் விபத்து"
+assert "headline" in tr("A drunk driver crashed in Tambaram. The vehicle lost control.", "தாம்பரத்தில் விபத்து. வாகனம் கட்டுப்பாட்டை இழந்தது.", H)
+assert "clock time" in tr("At 09:22 a drunk driver crashed in Tambaram.", "09:22 மணிக்கு தாம்பரத்தில் விபத்து.", H)
+assert "Meenambakkam" in (d.problem_with("3 buses collided on GST Road in Meenambakkam.", "GST ரோட்டில் 3 பஸ்கள் மோதின.", {**I, "place": "Meenambakkam"}, "GST Road | 3 பஸ் மோதல்", [], True) or "")
+assert tr("A drunk driver crashed in Tambaram.", "தாம்பரத்தில் குடிபோதையில் விபத்து.", H) == "" and tr("Two buses collided.", "இரண்டு பஸ்கள் மோதின.", "2 பஸ்கள் மோதல்") == ""        # right, only bent or spelled out
+assert not d.is_cause("Suburban train cancellations", "suburban_cancelled") and not d.is_cause("collision", "accident") and d.is_cause("collision", "congestion") and d.is_cause("drunk driving", "accident") and d.is_cause("metro work", "road_closed")
+
+c = d.cause_in("4 trains were cancelled because of railway work at Renigunta station.", [{"text": "x", "url": "u", "source": "news"}], [TR])
+assert c["text"].startswith("railway work") and "பணிகள்" in c["quote"] and d.cause_in("4 trains were cancelled because of a strike.", [{"text": "x", "url": "u", "source": "news"}], [TR]) is None
+
+# ---- one request for several incidents, asked again only when the reports change
+con.execute("DELETE FROM incidents"); con.execute("DELETE FROM incident_reports"); con.execute("DELETE FROM incident_days"); articles.own_link = lambda r: None
+i = make([T + " on December 28 - DT Next."], "accident", "Sriperumbudur"); asked = []
+def ai(con, prompt): asked.append(prompt); return {"items": [{"id": 1, "road": named("Made Up Road"), "cause": {"text": "rash driving", "quote": "rash driving"}, "time": "at noon", "en": en, "ta": ta}]}
+p.llm_json = ai; d._wait["until"] = 0
+assert d.run(con) == 1 and d.run(con) == 0 and len(asked) == 1
+v = view(i); assert v["en"] == en and v["ta"] == ta and v["why"] is None and v["road"] is None and v["when"]["time"] is None          # words that are in no report are dropped
+con.execute("INSERT INTO incident_reports(incident_id, source, source_id, text, url, posted_at, relation, analysis) VALUES(?,'news','new','Bus crash: 40 hurt - The Hindu',?,?,'original','{}')", (i, G + "z", p.now_iso()))
+con.commit(); d._wait["until"] = 0; assert d.run(con) == 1 and len(asked) == 2
+con.execute("UPDATE incident_details SET sig='old'"); d._wait["until"] = 0; p.llm_json = lambda c, q: None; assert d.run(con) == 0 and view(i)["en"] == en and d._wait["until"] > 0     # no AI: the old text stays
+con.execute("INSERT OR REPLACE INTO cursors VALUES('details_calls', ?)", (f"{p.today().isoformat()}|{d.PER_DAY}",)); d._wait["until"] = 0; p.llm_json = ai; assert d.run(con) == 0        # the day's share is used up
+
+# ---- articles: never through Google, robots.txt respected, a short extract kept, asked once
+import importlib; importlib.reload(articles); d.articles = articles; got = []
+class R: status_code, text = 200, "<html><body><article><p>" + "The flyover is closed for metro work until March. " * 60 + "</p></article></body></html>"
+articles.requests = type("Q", (), {"get": staticmethod(lambda url, **k: got.append(url) or R())}); collectors.allowed = lambda u: "blocked" not in u
+articles._feeds.update(at=9e12, items=[("DT Next", "adyar flyover closed for metro work", "https://www.dtnext.in/a"), ("The Hindu", "adyar flyover closed for metro work", "https://www.thehindu.com/b")])
+r = {"source": "news", "text": "Adyar flyover closed for metro work - DT Next.", "url": G + "q"}
+assert articles.own_link(r) == "https://www.dtnext.in/a" and articles.own_link({**r, "text": "Something else entirely happened - DT Next."}) is None
+t = articles.start_of(con, r, "now"); assert "closed for metro work" in t and len(t) == articles.READ and got == ["https://www.dtnext.in/a"]
+assert con.execute("SELECT length(extract), link FROM article_extracts WHERE status='ok'").fetchone()[:2] == (articles.KEEP, "https://www.dtnext.in/a")
+b = {"source": "news", "text": "x", "url": "https://blocked.in/a"}; assert articles.start_of(con, b, "now") == "" == articles.start_of(con, b, "now") and len(got) == 1
+
+# ---- repeated problems: days with a new event, not articles
+con.execute("DELETE FROM incidents"); con.execute("DELETE FROM incident_reports"); con.execute("DELETE FROM incident_days"); con.execute("DELETE FROM incident_details")
+for ago in (1, 3, 6): make(["Jam in Adyar - DT Next.", "Traffic crawls in Adyar - The Hindu."], ago=ago)
+make([f"Crash story {k} near Porur - Paper {k}." for k in range(9)], "accident", "Porur", ago=2)                     # one event, many articles
+make(["Flyover closed in Guindy - DT Next."], "road_closed", "Guindy", ago=3); make(["Guindy flyover still closed - The Hindu."], "road_closed", "Guindy", ago=2)      # one closure, told twice
+make(["Jam on GST Road - DT Next."], place="Meenambakkam", ago=2); make(["GST Road jammed - The Hindu."], place="Meenambakkam", ago=5)
+g = a.api_repeated(); assert [(x["where"], x["days"], x["incidents"], x["sources"]) for x in g["groups"]] == [("Adyar", 3, 3, 2), ("GST Road", 2, 2, 2)], g
+assert g["since"] == (p.today() - timedelta(days=6)).isoformat() and g["groups"][0]["last"] == (p.today() - timedelta(days=1)).isoformat()
+print("details ok")

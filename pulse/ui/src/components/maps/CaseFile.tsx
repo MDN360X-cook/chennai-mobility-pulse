@@ -3,6 +3,7 @@ import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
 import { Publishers } from '../incidents/IncidentDetailDrawer';
+import { Description, FactsBlock } from '../incidents/Facts';
 import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
 
@@ -63,6 +64,8 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
             <Publishers list={pin.publishers} />
           </div>
         </div>
+
+        {pin.facts && <div className="px-5 pt-4"><FactsBlock facts={pin.facts} place={pin.place} /><Description facts={pin.facts} /></div>}
 
         <section className="px-5 pt-4">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">What was checked</h3>

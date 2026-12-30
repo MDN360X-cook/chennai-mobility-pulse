@@ -147,7 +147,11 @@ def allowed(url):
     base = "/".join(url.split("/")[:3])
     if base not in _robots:
         rp = robotparser.RobotFileParser(base + "/robots.txt")
-        try: rp.read()
+        try:                                             # asked with our own name: many papers refuse Python's reader, and that was taken for "not allowed"
+            r = requests.get(base + "/robots.txt", headers=UA, timeout=15)
+            if r.status_code in (401, 403): rp.disallow_all = True
+            elif r.status_code != 200 or "<html" in r.text[:500].lower(): rp.allow_all = True
+            else: rp.parse(r.text.splitlines())
         except Exception: rp = None
         _robots[base] = rp
     rp = _robots[base]

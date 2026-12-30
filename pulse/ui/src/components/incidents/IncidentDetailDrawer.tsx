@@ -24,6 +24,7 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
+import { CopyButton, Description, FactsBlock, messageOf } from './Facts';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, dateRange, fmtTime, sourceName, statusText } from '../../api/adapter';
 
 
@@ -299,6 +300,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       <div className="p-5 lg:p-6 border-b border-[#DDE2E8] bg-[#FFFFFF] shrink-0">
         <span className="text-xs font-semibold text-[#14181F] block mb-1">{[incident.category, incident.kind === 'service_issue' && 'Service complaint', incident.feedOnly && 'Railway record via RailRadar', incident.longDistance && 'Long-distance train', dateRange(incident.startDate, incident.endDate)].filter(Boolean).join(' · ')}</span>
         <h2 className="text-lg lg:text-xl font-bold text-[#14181F] leading-snug">{incident.title}</h2>
+        <Description key={incident.id} facts={incident.facts} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-sm text-[#5A6472]">
           <span className="flex items-center gap-1.5 text-[#14181F] font-semibold">
             <MapPin className="w-4 h-4 text-[#14181F]" />
@@ -344,6 +346,8 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       <div className="flex-1 overflow-y-auto p-5 lg:p-6 space-y-6">
         {activeTab === 'overview' && (
           <div className="space-y-5">
+            {incident.facts && <FactsBlock facts={incident.facts} place={incident.location} />}
+            <CopyButton text={() => messageOf(incident)} label="Copy for WhatsApp" />
             <div className="grid grid-cols-3 gap-3.5">
               <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
                 <span className="text-xs text-[#5A6472] font-medium block">Priority</span>

@@ -28,6 +28,7 @@ interface Point {
   n_reports: number;
   severity: number;
   first_seen: string;
+  maps?: { url: string; label: string } | null;
 }
 
 type Metric = 'heat' | 'count' | 'reports';
@@ -497,6 +498,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
             detail: `First reported ${new Date(p.first_seen).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} · ${p.n_reports} report${p.n_reports === 1 ? '' : 's'}`,
             severity: bandOf(p.severity)[0],
             colour: bandOf(p.severity)[1],
+            maps: p.maps,
           }))}
           onOpen={(id) => {
             const p = cardPoints.find((x) => String(x.id) === id);

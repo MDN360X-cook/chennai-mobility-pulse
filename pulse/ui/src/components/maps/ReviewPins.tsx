@@ -5,6 +5,7 @@ import { CloudRain, ExternalLink, FileText, MapPin, Pin, Play, Star } from 'luci
 import { getJSON } from '../../api/LiveData';
 import { fmtTime } from '../../api/adapter';
 import { CaseFile } from './CaseFile';
+import type { IncidentFacts } from '../../types/mobility';
 
 export interface PinCard {
   n: number; id: number; category: string; sub_category?: string | null; place: string; lat: number; lon: number; severity: number; band: string;
@@ -15,6 +16,7 @@ export interface PinCard {
   assessment: { level: number | null; label: string; score: number | null; confidence: number; provisional: boolean } | null;
   confidence: number | null;
   publishers: { name: string; url: string | null }[];
+  facts: IncidentFacts | null;
   best?: boolean;                // the pin with the most real, different-kind evidence behind it
   strength: number;
   claims: { claim: string; claimed: string; status: 'supported' | 'contradicted' | 'unverified'; confidence: number; note: string;

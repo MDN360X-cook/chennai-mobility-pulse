@@ -210,6 +210,7 @@ function Dashboard() {
               incidents={incidents}
               hotspots={live.hotspots}
               onSelectIncident={(inc) => openIncident(inc.id)}
+              onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)}
               onNavigateToMap={() => go('map')}
               onNavigateToIncidents={() => go('incidents')}
               onNavigateToCommitments={() => go('commitments')}

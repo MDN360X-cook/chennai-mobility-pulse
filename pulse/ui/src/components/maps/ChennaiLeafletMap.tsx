@@ -228,7 +228,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         // two incidents in one area share a spot: the more severe one goes on top
         const zIndexOffset = isSelected ? 500 : { CRITICAL: 300, HIGH: 200, MEDIUM: 100 }[inc.severity as string] ?? 0;
         if (!inc.coordinates) return;                       // on a line, a route or the whole network: never a made-up pin
-        const marker = L.marker(inc.coordinates, { icon: customIcon, zIndexOffset });
+        // only the area is known: a dashed circle over it, not a pin that looks like an exact place. The small ring keeps it findable when zoomed out
+        const ring = { color: sev, weight: isSelected ? 3 : 2, dashArray: '5 4', fillColor: sev };
+        const shapes: L.Layer[] =
+          inc.facts?.exactness === 'Area only'
+            ? [L.circle(inc.coordinates, { ...ring, radius: inc.radiusM, fillOpacity: 0.12 }), L.circleMarker(inc.coordinates, { ...ring, radius: isSelected ? 16 : 13, fillOpacity: 0.35 })]
+            : [L.marker(inc.coordinates, { icon: customIcon, zIndexOffset })];
 
         // pins on the same spot cover each other, and only the top one can be reached: the card lists them all
         const here = () => {
@@ -238,9 +243,11 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             .sort((x, y) => (x.id === inc.id ? -1 : y.id === inc.id ? 1 : 0))
             .map((o) => o.id);
         };
+        shapes.forEach((marker) => {
         marker.on('mouseover', () => show({ ids: here(), at: inc.coordinates! }));
         marker.on('mouseout', leave);
-        marker.on('click', () => {
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e as L.LeafletMouseEvent);
           const ids = here();
           if (ids.length > 1) show({ ids, at: inc.coordinates! }, true);
           else {
@@ -250,6 +257,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         });
 
         markersLayer.addLayer(marker);
+        });
       });
     }
 
@@ -358,6 +366,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             detail: `${i.category} · ${i.locality} · ${VERIFICATION_LABEL[i.verificationStatus]}`,
             severity: i.severity,
             colour: SEVERITY_COLORS[i.severity] ?? '#14181F',
+            maps: i.facts?.maps,
           }))}
           onOpen={(id) => {
             const inc = incidents.find((i) => i.id === id);

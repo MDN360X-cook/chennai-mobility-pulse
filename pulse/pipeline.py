@@ -156,6 +156,8 @@ def db():
     import days
     days.init(con)
     planned.init(con)
+    import details
+    details.init(con)
     return con
 
 def now_iso():
@@ -1343,6 +1345,7 @@ def heat_points(con, days=7, category=None, include_feed=False, on=None):
         q += " AND category=?"
         args.append(category)
     q += "" if include_feed else " " + PEOPLE
+    q += " AND NOT EXISTS (SELECT 1 FROM incident_details x WHERE x.incident_id=incidents.id AND x.data LIKE '%\"unplaced\": true%')"      # a long road has no single place
     return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
             for r in con.execute(q, args)]
 
@@ -1972,7 +1975,7 @@ def run_forever(stop=None):
         log.info("gave %d stored incident(s) a kind and scope", n)
     if (n := settle_area(con)):
         log.info("corrected the position or authority of %d stored incident(s) outside the city", n)
-    import days, review
+    import days, details, review
     if (n := review.join_duplicates(con)):
         log.info("joined %d stored incident(s) with another one about the same event", n)
     if (n := days.rebuild(con)):
@@ -1988,6 +1991,7 @@ def run_forever(stop=None):
                 refresh_statuses(con); con.commit(); days.update(con); last_sweep = time.time()
             if not n and nothing_waiting(con):
                 days.close_due(con)
+                n = details.run(con)
             if reverify_due(con, last_reverify, time.time()):
                 last_reverify = time.time(); reverify_pending(con); con.commit()
         except Exception as e:

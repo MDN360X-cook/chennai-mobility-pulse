@@ -8,6 +8,7 @@ import {
   EvidenceRecord,
   Hotspot,
   Incident,
+  IncidentFacts,
   IncidentTimelineEvent,
   LifecycleStatus,
   RelatedIncidentSummary,
@@ -58,6 +59,8 @@ export interface BackendIncident {
   n_sources: number;
   n_independent?: number;
   publishers?: { name: string; url: string | null }[];
+  facts?: IncidentFacts | null;
+  radius_m?: number | null;
   severity: number;
   severity_band: string;
   authority?: string;
@@ -264,7 +267,7 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
 
 /** "at Saidapet, route 21G", or ", Beach – Tambaram" and ", Whole network" for a problem without one place */
 const placed = (inc: BackendIncident) =>
-  (inc.scope ?? 'point') === 'point' ? ` at ${inc.place}${inc.route_no ? `, route ${inc.route_no}` : ''}` : `, ${inc.place}`;
+  inc.facts?.unplaced ? ` on ${inc.place}` : (inc.scope ?? 'point') === 'point' ? ` at ${inc.place}${inc.route_no ? `, route ${inc.route_no}` : ''}` : `, ${inc.place}`;
 
 /** "27 Dec to 3 Jan", or '' when no date was given */
 export const dateRange = (a?: string | null, b?: string | null) => {
@@ -348,6 +351,8 @@ export function toIncident(inc: BackendIncident): Incident {
     relatedReportCount: inc.n_reports,
     independentCount: inc.n_independent ?? 0,
     publishers: inc.publishers ?? [],
+    facts: inc.facts ?? null,
+    radiusM: inc.radius_m || 1000,
     authorCount: inc.n_sources,
     dataOrigin,
     authority: inc.authority,

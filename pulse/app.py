@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import publishers, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
+import details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -131,6 +131,12 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
+        d["facts"] = details.view(con, d)
+        if d["facts"]["unplaced"]:                             # only a long road is named: no pin in the middle of it
+            d["lat"] = d["lon"] = None
+            d["place"] = d["facts"]["road"]
+        elif d["facts"]["lat"] is not None and d["lat"] is not None:
+            d["lat"], d["lon"] = d["facts"]["lat"], d["facts"]["lon"]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
@@ -505,6 +511,11 @@ def api_transit():
     return {"source": transit.DATA["source"], "lines": [{k: l[k] for k in ("id", "main", "name", "stations", "branch", "shape")} for l in transit.DATA["lines"]],
             "places": sorted({x["name"] for x in pipeline.GAZ.places})}
 
+@app.get("/api/repeated")
+def api_repeated():
+    """Problems of the same kind on the same road, place, line or route on different days of the last 30."""
+    return _with_db(repeated.groups)
+
 @app.get("/api/boundary")
 def api_boundary():
     """The Chennai Metropolitan Area, from data/cma_boundary.geojson: the same shape that decides which reports are accepted."""
@@ -545,11 +556,17 @@ def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
     def run(c):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
-            "SELECT id, place, category, sub_category, lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity, first_seen "
-            "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' "
+            "SELECT *, COALESCE(peak_severity, severity) AS peak FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
             ((until - timedelta(hours=hours_)).isoformat(), until.isoformat())).fetchall()
-        return {"hours": hours_, "feed": bool(feed), "points": [dict(r) for r in rows]}
+        points = []
+        for r in rows:
+            f = details.view(c, dict(r))
+            if f["unplaced"]:
+                continue                                       # only a long road is named: it has no single place
+            points.append({**{k: r[k] for k in ("id", "place", "category", "sub_category", "n_reports", "first_seen")}, "severity": r["peak"],
+                           "lat": f["lat"] or r["lat"], "lon": f["lon"] or r["lon"], "maps": f["maps"]})
+        return {"hours": hours_, "feed": bool(feed), "points": points}
     return _with_db(run)
 
 @app.get("/api/map/clusters")
@@ -711,7 +728,7 @@ def _pin_card(inc):
                 "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
                 "publishers": publishers.listed(dict(r) for r in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') ORDER BY posted_at", (d["id"],))),
-                "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
+                "facts": details.view(con, d), "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
                 "timeline": {"first_seen": d["first_seen"], "last_seen": d["last_seen"], "status": d["status"], "status_note": d["status_note"],
                              "cause": d["cause"], "verified_at": d["verified_at"]},
                 # how much real, different-kind evidence stands behind it; used to star the best one

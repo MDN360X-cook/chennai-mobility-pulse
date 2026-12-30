@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
+import { CopyButton, listMessage, RepeatedProblems } from '../components/incidents/Facts';
 import { CategoryFilter } from '../api/Categories';
 import { useBoundary } from '../api/boundary';
 import { useLive } from '../api/LiveData';
@@ -27,6 +28,8 @@ interface OverviewPageProps {
   incidents: Incident[];
   hotspots: Hotspot[];
   onSelectIncident: (incident: Incident) => void;
+  /** an incident that may belong to another date */
+  onOpenOther: (id: string, date: string) => void;
   onNavigateToMap: () => void;
   onNavigateToIncidents: () => void;
   onNavigateToCommitments?: () => void;
@@ -37,6 +40,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   incidents,
   hotspots,
   onSelectIncident,
+  onOpenOther,
   onNavigateToMap,
   onNavigateToIncidents,
   onNavigateToCommitments,
@@ -84,6 +88,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <button onClick={() => setShowReport((v) => !v)} className="px-3 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F]">
           Report a problem
         </button>
+        <CopyButton label={isToday ? "Copy today's list" : 'Copy this list'} disabled={!counted.length}
+          text={() => listMessage([...counted].sort((a, b) => b.priorityScore - a.priorityScore), `Chennai mobility problems, ${dmy(date)}`)} />
         <button onClick={() => window.print()} className="px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold" title="Print or save this page as a PDF">
           Print summary
         </button>
@@ -135,6 +141,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
       )}
+
+      <RepeatedProblems onOpen={onOpenOther} />
 
       {/* 3. Main Section: Chennai Map (~65%) + Needs Attention (~35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
