@@ -34,15 +34,18 @@ x = loc("Jam on Gandhi Road, Adyar", road=named("Gandhi Road")); assert x["exact
 x = loc("Heavy jam in Adyar", road=named("LB Road")); assert x["exactness"] == d.AREA and x["road"] is None                                                   # not in the report: made up
 # GST Road alone is not a pin at Meenambakkam, unless the source names the area
 i = make(["Chennai | GST Road | People | Traffic (Sun News)"], place="Meenambakkam"); v = view(i)
-assert v["unplaced"] and v["exactness"] == d.ROAD and v["road"] == "GST Road" and "Meenambakkam" not in v["maps"]["url"]
+assert v["unplaced"] and v["exactness"] == d.ROAD and v["road"] == "GST Road" and v["maps"] is None
 row = next(x for x in a.incident_rows(con, ids=[i])); assert row["lat"] is None and row["place"] == "GST Road" and inc(i)["lat"]
 assert i not in [x["id"] for x in a.api_map_points()["points"]]
 assert not view(make(["Jam on GST Road at Meenambakkam - DT Next"], place="Meenambakkam"))["unplaced"]
-# Maps: a point only when it is exact, a search otherwise, nothing for a line
+# Maps: only at a confirmed position (rule changed on purpose, 30 Dec 2026: no search links for an area or a road)
 f = lambda **k: {"exactness": d.AREA, "road": None, "junction": None, "landmark": None, "lat": 13.0, "lon": 80.25, **k}
-assert d.maps_link(f(exactness=d.EXACT), {}, "Adyar") == {"url": "https://www.google.com/maps/search/?api=1&query=13.000000,80.250000", "label": "Open in Maps"}
-m = d.maps_link(f(road="LB Road", exactness=d.ROAD), {}, "Adyar"); assert m["url"].endswith("query=LB%20Road%2C%20Adyar%2C%20Chennai") and m["label"].startswith("Search")
+assert d.maps_link(f(exactness=d.EXACT)) == {"url": "https://www.google.com/maps/search/?api=1&query=13.000000,80.250000", "label": "Open in Maps"} and d.maps_link(f(exactness=d.NEAR))
+assert not d.maps_link(f(exactness=d.NEAR, lat=None)) and not d.maps_link(f(road="LB Road", exactness=d.ROAD)) and not d.maps_link(f()) and not d.maps_link(f(exactness=None))
 assert view(make(["Metro trains late"], "metro_delay", "Whole network", scope="network"))["maps"] is None
+OSM["Avadi railway station"] = [{"name": "Avadi", "kind": "railway", "type": "station", "lat": 13.1183, "lon": 80.1015}, {"name": "Avadi", "kind": "place", "type": "town", "lat": 13.1147, "lon": 80.1098}]
+i = inc(make(["Yard work at Avadi railway station"], "suburban_line_block", "Avadi")); x = d.locate(con, i, [{"text": "Yard work at Avadi railway station", "url": ""}], {"landmark": named("Avadi railway station")}, "Yard work at Avadi railway station", "now")
+assert x["exactness"] == d.NEAR and x["lat"] == 13.1183
 
 # ---- what is stated and what is missing
 v = view(make(["Jam in Adyar - DT Next."], authority="Local authority")); assert v["when"]["label"] == "reported at" and v["why"] is None and v["agency"] is None

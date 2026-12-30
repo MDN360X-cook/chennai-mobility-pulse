@@ -18,11 +18,11 @@ export const whereText = (f: IncidentFacts, fallback: string) => {
   return [...new Set(out)].join(', ') || fallback;
 };
 
-export const MapsButton: React.FC<{ facts?: IncidentFacts | null; className?: string; short?: boolean }> = ({ facts, className = '', short }) =>
+export const MapsButton: React.FC<{ facts?: IncidentFacts | null; className?: string }> = ({ facts, className = '' }) =>
   !facts?.maps ? null : (
     <a href={facts.maps.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={`${facts.maps.label} (Google Maps, new tab)`}
       className={`inline-flex items-center gap-1 underline text-[#14181F] hover:text-[#5A6472] ${className}`}>
-      {short ? (facts.exactness === 'Exact point' ? 'Open in Maps' : 'Search in Maps') : facts.maps.label} <ExternalLink className="w-3 h-3 shrink-0" />
+      {facts.maps.label} <ExternalLink className="w-3 h-3 shrink-0" />
     </a>
   );
 

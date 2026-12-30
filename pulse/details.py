@@ -8,7 +8,6 @@ in the reports and be the same in both languages. What fails is left out, and sh
 import hashlib, json, logging, re, time
 from collections import Counter
 from datetime import datetime, timedelta
-from urllib.parse import quote
 import requests
 from rapidfuzz import fuzz
 import articles, cma, dates, publishers, story
@@ -124,8 +123,12 @@ def find(con, name, inc, now, kinds=None):
     if inc["lat"] is None:
         return None
     reach = max(inc["radius_m"] or 0, 1000) + 1500
-    good = []
-    for h in osm(con, name, inc["place"], now):
+    good, hits = [], osm(con, name, inc["place"], now)
+    bare = lambda n: re.sub(r"\s+(?:mrts |metro |suburban )?(?:railway )?station$", "", n, flags=re.I)
+    stop = bare(name)
+    if stop != name:                                      # the map calls "Avadi railway station" just "Avadi", a station
+        hits = [{**h, "name": name} for h in hits + ([] if hits else osm(con, stop + " railway station", inc["place"], now)) if h.get("type") in ("station", "halt", "train_station") and fuzz.token_sort_ratio(_norm(bare(h["name"])), _norm(stop)) >= 80] or hits
+    for h in hits:
         d = p.haversine_m(h["lat"], h["lon"], inc["lat"], inc["lon"])
         if fuzz.token_sort_ratio(_norm(h["name"]), _norm(name)) >= 80 and d <= reach and cma.inside(h["lat"], h["lon"]) and (not kinds or h["kind"] in kinds):
             good.append((d, h))
@@ -410,18 +413,12 @@ def event_day(inc, reports):
     return {"label": "reported at", "iso": p.parse_time(inc["first_seen"]).astimezone(p.IST).isoformat(timespec="minutes")}
 
 
-def maps_link(data, inc, place):
-    """An exact point opens as a point. Anything else opens as a search, so that the map does not show a false exact place."""
-    if data["exactness"] is None:
+def maps_link(data):
+    """Google Maps opens only at a confirmed position: a point sent with the report, or a junction, station or landmark the report names and
+    OpenStreetMap has. For an area or a long road there is no link, because it would look like an exact place."""
+    if data["lat"] is None or data["exactness"] not in (EXACT, NEAR):
         return None
-    if data["exactness"] == EXACT and data["lat"] is not None:
-        return {"url": f"https://www.google.com/maps/search/?api=1&query={data['lat']:.6f},{data['lon']:.6f}", "label": "Open in Maps"}
-    words = [data["junction"], data["landmark"], data["road"], None if data.get("unplaced") else place, "Chennai"]
-    seen = []
-    for w in words:
-        if w and not any(_norm(w) in _norm(s) for s in seen):
-            seen.append(w)
-    return {"url": "https://www.google.com/maps/search/?api=1&query=" + quote(", ".join(seen)), "label": "Search this area in Maps"}
+    return {"url": f"https://www.google.com/maps/search/?api=1&query={data['lat']:.6f},{data['lon']:.6f}", "label": "Open in Maps"}
 
 
 def view(con, inc, reports=None):
@@ -468,7 +465,7 @@ def view(con, inc, reports=None):
         missing.append("Responsible agency not known")
     return {"when": when, "exactness": data["exactness"], "road": data["road"], "junction": data["junction"], "landmark": data["landmark"], "direction": data.get("direction") or inc.get("direction"),
             "area": None if data.get("unplaced") else inc["place"], "unplaced": bool(data.get("unplaced")), "lat": data["lat"], "lon": data["lon"], "why": why, "agency": agency if known else None,
-            "missing": missing, "maps": maps_link(data, inc, inc["place"]), "en": en, "ta": ta}
+            "missing": missing, "maps": maps_link(data), "en": en, "ta": ta}
 
 
 # ---------------------------------------------------------------- railway records: a fixed form, so no AI is needed

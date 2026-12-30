@@ -1,8 +1,8 @@
 """
 The Chennai Metropolitan Area: the one boundary used by the maps, the place search and the collectors.
 
-It is read from data/cma_boundary.geojson, supplied by the project team; who published it is still to be confirmed, so it is not called
-official. The line traced from the CMDA map before it is kept in data/cma_boundary_traced.geojson. To use another boundary, replace the file
+It is read from data/cma_boundary.geojson, supplied by the project team and confirmed by them on 30 Dec 2026 as the official one
+(5,904 sq km). The line traced from the CMDA map before it is kept in data/cma_boundary_traced.geojson. To use another boundary, replace the file
 with any GeoJSON that holds a Polygon or MultiPolygon (longitude, latitude) and restart; no code changes. "label" and "credit" in its
 properties are what the map shows.
 """

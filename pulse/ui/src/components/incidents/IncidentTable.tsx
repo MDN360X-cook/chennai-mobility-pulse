@@ -234,7 +234,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     <td className="py-3 px-4 text-[#14181F] max-w-[12rem] min-[1440px]:max-w-[14rem]" title={item.location}>
                       <div className="font-medium text-sm truncate">{item.location}</div>
                       <div className="text-xs text-[#5A6472]">{item.zone}</div>
-                      <MapsButton facts={item.facts} short className="text-xs" />
+                      <MapsButton facts={item.facts} className="text-xs" />
                     </td>
 
                     {/* Detected */}

@@ -50,7 +50,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Database | SQLite in WAL mode (`pulse.db`), no server needed |
 | Text and web | requests, feedparser (RSS), BeautifulSoup 4 (HTML), trafilatura (article text), pypdf (Southern Railway notices), RapidFuzz (fuzzy place and duplicate matching), python-dotenv (`.env`), certifi |
 | Dashboard | React 19, TypeScript 7, Vite 8, Tailwind CSS 4, lucide-react (icons), motion 12. Fonts: Inter for text, Plus Jakarta Sans for titles (Google Fonts) |
-| 2D map | Leaflet 1.9 on OpenStreetMap tiles, with the Chennai Metropolitan Area boundary (`CMA, 5,904 sq km`; the shape measures 5,938) |
+| 2D map | Leaflet 1.9 on OpenStreetMap tiles, with the Chennai Metropolitan Area boundary (`Official CMA boundary, 5,904 sq km`; the shape measures 5,938) |
 | 3D map | MapLibre GL 6 on the OpenFreeMap "positron" style (falls back to plain OpenStreetMap tiles) |
 | Live updates | Server-Sent Events (`/events`), one push every 2 seconds when something changed |
 | Build and run | `ui_dist/` is committed, so Node 24 is only needed to change the dashboard |
@@ -1334,7 +1334,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 **Proposed, not validated:** the evidence-based severity weights and thresholds (section 8.2).
 
 **Waiting for a decision:**
-- **Who published the boundary file.** Since 30 Dec 2026 the boundary in use is a file supplied by the project team (`data/cma_boundary.geojson`). It is labelled "CMA, 5,904 sq km", the stated size; the shape itself measures 5,938 sq km, 0.6% more, and is never adjusted to match. It is not called official until its publisher is confirmed. It follows the shore, so places inside the Greater Chennai Corporation (Kasimedu, Chennai Port) are accepted as well. The earlier line, traced from the CMDA map (5,919 sq km), is kept in `data/cma_boundary_traced.geojson`; `tools/trace_cma.py` now writes only to that file.
+- **The boundary.** Since 30 Dec 2026 the boundary in use is `data/cma_boundary.geojson`, supplied by the project team and confirmed by them as the official one (5,904 sq km). It is labelled "Official CMA boundary, 5,904 sq km". The shape in the file measures 5,938 sq km, 0.6% more, and is never adjusted to match. It follows the shore, so places inside the Greater Chennai Corporation (Kasimedu, Chennai Port) are accepted as well. The earlier line, traced from the CMDA map (5,919 sq km), is kept in `data/cma_boundary_traced.geojson`; `tools/trace_cma.py` now writes only to that file.
 - **Old TomTom records** are still in the local database and its backups. They are hidden, never counted and never published; `purge_tomtom.py --delete` removes them.
 - **Authority names outside Chennai city** wait for confirmation from CUMTA.
 
@@ -1408,7 +1408,7 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - `details.py` (table `incident_details`) keeps the road, junction, landmark, cause and time only when the words are in a report. A position is used only when OpenStreetMap has that name inside the stated area (`osm_names` keeps the answers). Labels: Exact point, On this road, Near this landmark, Area only. Area only is a dashed circle. When only GST Road, OMR, ECR or a similar long road is named, there is no pin, and the incident is left out of areas and heat maps.
 - Descriptions in English and Tamil are written for incidents on today's page, 4 per AI request and at most 12 requests a day, and only again when the reports change. Code checks them: same numbers and names in both languages, no number, name or clock time that is not in a report, one sentence when there is only a headline. A description that fails is not shown; the reason is in `incident_details.note`.
 - `repeated.py`, `GET /api/repeated`: the same kind of problem at the same place on different days. A closure or cancellation that goes on is one event. Overview and Briefing show the same list.
-- "Search this area in Maps" or "Open in Maps" in the panel, case file, hover card and table. "Copy for WhatsApp" and "Copy today's list" only copy text.
+- "Open in Maps" in the panel, case file, hover card and table, only when the position is confirmed: a point sent with the report, or a named junction, station or landmark that OpenStreetMap has. An area or a road has no link. "Copy for WhatsApp" and "Copy today's list" only copy text.
 
 **Descriptions for the last three days:** Google News links are still not opened. `articles.py` finds the same article in the sitemap the paper itself publishes for that day (DT Next, Daily Thanthi, Dinamalar, Dinakaran, News18 Tamil, Times Now Tamil, News Today) and accepts a page only when its headline is the headline of the report; robots.txt is respected. A refused description gets one second try that says why it was refused. Railway records are turned into sentences by code, without AI (`details.railway_text`). After reading the articles, 18 descriptions of 28 to 30 December were corrected by hand; `incident_details.note` says so.
 
