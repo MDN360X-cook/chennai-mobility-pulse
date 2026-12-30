@@ -156,7 +156,7 @@ export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => 
       {r === null && <p className="text-xs text-[#5A6472]">Loading…</p>}
       {r === 'failed' && <p className="text-xs text-[#5A6472]">Could not be loaded.</p>}
       {r && r !== 'failed' && groups.length === 0 && (
-        <p className="text-xs text-[#5A6472]">No problem has been reported on 2 different days at the same place yet. Several articles about one event count as one.</p>
+        <p className="text-xs text-[#5A6472]">No problem has come back on another day at the same place yet. A closure or cancellation that goes on, or several articles about one event, count as one.</p>
       )}
       <ul className="divide-y divide-[#EEF1F4]">
         {groups.slice(0, all ? undefined : 5).map((g) => (

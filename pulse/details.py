@@ -144,6 +144,15 @@ def only_long_road(inc, reports):
     return "GST Road" if not hit and re.search(r"gst (?:road|ரோட்)", text) else None
 
 
+def not_unplaced(con):
+    """SQL that leaves out incidents of which only a long road is known: they have no single place, so they belong to no area, cluster or heat spot."""
+    import pipeline as p
+    names = [g["name"] for g in p.GAZ.places if any(a in LONG_ROADS for a in g["aliases"])]
+    rows = con.execute(f"SELECT id, place FROM incidents WHERE lat IS NOT NULL AND place IN ({','.join('?' * len(names))})", names).fetchall()
+    ids = [r["id"] for r in rows if (rep := reports_of(con, r["id"])) and only_long_road(r, rep)]
+    return f" AND incidents.id NOT IN ({','.join(map(str, ids))})" if ids else ""
+
+
 def locate(con, inc, reports, ans, text, now):
     """-> {"exactness", "road", "junction", "landmark", "lat", "lon"}: only names that are in the reports, only positions OpenStreetMap agrees with."""
     out = {"exactness": AREA, "road": None, "junction": None, "landmark": None, "lat": None, "lon": None}

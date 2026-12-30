@@ -581,12 +581,8 @@ def api_trends(date: str = ""):
     past, until = bool(on) and on != pipeline.today().isoformat(), pipeline._until(on)
     con = pipeline.db()
     try:
-        since = (until - timedelta(days=30)).isoformat()
-        recurring = [dict(r) for r in con.execute(
-            "SELECT place, category, COALESCE(sub_category, category) AS sub_category, count(DISTINCT date(first_seen, '+330 minutes')) AS days, count(*) AS incidents "
-            "FROM incidents WHERE first_seen > ? AND first_seen <= ? AND EXISTS (SELECT 1 FROM incident_reports r "
-            "WHERE r.incident_id=incidents.id AND r.source NOT IN ('tomtom','railway')) "
-            "GROUP BY place, COALESCE(sub_category, category) HAVING days >= 2 ORDER BY days DESC, incidents DESC LIMIT 20", (since, until.isoformat()))]
+        recurring = [{"place": g["where"], "category": g["sub_category"], "sub_category": g["sub_category"], "days": g["days"], "incidents": g["incidents"]}
+                     for g in repeated.groups(con, upto=on)["groups"][:20]]      # the same list as on the Overview
         changes = [dict(r) for r in con.execute(
             "SELECT l.at, l.incident_id, i.place, i.category, i.sub_category, l.old_status, l.new_status, l.note "
             "FROM status_log l JOIN incidents i ON i.id=l.incident_id WHERE EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id "

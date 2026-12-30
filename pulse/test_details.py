@@ -108,4 +108,7 @@ make(["Flyover closed in Guindy - DT Next."], "road_closed", "Guindy", ago=3); m
 make(["Jam on GST Road - DT Next."], place="Meenambakkam", ago=2); make(["GST Road jammed - The Hindu."], place="Meenambakkam", ago=5)
 g = a.api_repeated(); assert [(x["where"], x["days"], x["incidents"], x["sources"]) for x in g["groups"]] == [("Adyar", 3, 3, 2), ("GST Road", 2, 2, 2)], g
 assert g["since"] == (p.today() - timedelta(days=6)).isoformat() and g["groups"][0]["last"] == (p.today() - timedelta(days=1)).isoformat()
+tr_ = a.api_trends(); assert [(x["place"], x["days"]) for x in tr_["recurring"]] == [("Adyar", 3), ("GST Road", 2)]      # the Briefing shows the same list
+assert "Meenambakkam" not in [x["place"] for x in p.locality_stats(con)] and "Adyar" in [x["place"] for x in p.locality_stats(con)]
+assert repeated.groups(con, upto=(p.today() - timedelta(days=6)).isoformat())["groups"] == []
 print("details ok")

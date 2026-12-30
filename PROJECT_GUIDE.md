@@ -108,7 +108,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Known places | 142 |
 | Problem categories | 4 main, 33 subcategories |
 | Verification statuses | 5 |
-| Tests | 27 test scripts |
+| Tests | 30 test scripts |
 
 ---
 
@@ -1397,6 +1397,20 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 
 - **Hover card** (`b7bf577`): the card over a map marker stays while the mouse is on the marker or the card, lists every problem on the same spot and opens the details. The same on the 2D, 3D and classic maps.
 - **New boundary:** the file supplied by the project team replaces the traced line (stated 5,904 sq km, measured 5,938). Places inside the city corporation always count as inside. Overview shows the label from `/api/boundary`.
+
+**Repair (`d0ff8ac`):** `repair_review.py` lists corrections found before the review. It only shows them unless `--apply` is given, makes a backup first, and `--undo` takes them back. 10 changes were applied: 4 duplicates merged, 4 wrong incidents rejected, 2 corrected.
+
+**Stricter checking (`3935a97`):** every incident is checked at least once ("Not checked yet" until then). `publishers.py` counts publishers, not links: copies, YouTube and Google News itself are not a second source. "Reported by N publishers" is shown beside the verdict.
+
+**When, where, why (`22135a8` and the commit after it):**
+
+- `articles.py` reads the start of an article through the publisher's own feed (table `article_extracts`: link, status and a short extract). Google News links are not opened, because Google's robots.txt forbids it. `robots.txt` is asked for with our own name; before, newspapers refused Python's default name and that was read as "not allowed".
+- `details.py` (table `incident_details`) keeps the road, junction, landmark, cause and time only when the words are in a report. A position is used only when OpenStreetMap has that name inside the stated area (`osm_names` keeps the answers). Labels: Exact point, On this road, Near this landmark, Area only. Area only is a dashed circle. When only GST Road, OMR, ECR or a similar long road is named, there is no pin, and the incident is left out of areas and heat maps.
+- Descriptions in English and Tamil are written for incidents on today's page, 4 per AI request and at most 12 requests a day, and only again when the reports change. Code checks them: same numbers and names in both languages, no number, name or clock time that is not in a report, one sentence when there is only a headline. A description that fails is not shown; the reason is in `incident_details.note`.
+- `repeated.py`, `GET /api/repeated`: the same kind of problem at the same place on different days. A closure or cancellation that goes on is one event. Overview and Briefing show the same list.
+- "Search this area in Maps" or "Open in Maps" in the panel, case file, hover card and table. "Copy for WhatsApp" and "Copy today's list" only copy text.
+
+**Go back to the database of the review:** stop the server, delete `pulse/pulse.db-wal` and `pulse/pulse.db-shm` if they exist, copy `pulse/backups/before_review.db` over `pulse/pulse.db`, start the server.
 
 ### 23.1 After the first real 9 AM fetch, 30 Dec 2026 (`c2d586c`)
 

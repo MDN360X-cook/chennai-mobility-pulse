@@ -25,15 +25,16 @@ def part_of_day(hours):
     return top if top and n[top] >= 2 and n[top] / len(hours) >= .6 else None
 
 
-def groups(con, days=DAYS):
+def groups(con, days=DAYS, upto=None):
     import details, pipeline as p
-    start = (dates.today() - timedelta(days=days)).isoformat()
+    upto = upto or dates.today().isoformat()
+    start = (date.fromisoformat(upto) - timedelta(days=days)).isoformat()
     by = {}
     for r in con.execute("SELECT * FROM incidents i WHERE verification != 'rejected' AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') AND COALESCE(long_distance, 0)=0 " + p.PEOPLE.replace("incidents.id", "i.id")
-                         + " AND EXISTS (SELECT 1 FROM incident_days d WHERE d.incident_id=i.id AND d.date >= ?)", (start,)).fetchall():
+                         + " AND EXISTS (SELECT 1 FROM incident_days d WHERE d.incident_id=i.id AND d.date >= ? AND d.date <= ?)", (start, upto)).fetchall():
         inc = dict(r)
         reports = details.reports_of(con, inc["id"])
-        ds = [x[0] for x in con.execute("SELECT date FROM incident_days WHERE incident_id=? ORDER BY date", (inc["id"],))]
+        ds = [x[0] for x in con.execute("SELECT date FROM incident_days WHERE incident_id=? AND date <= ? ORDER BY date", (inc["id"], upto))]
         if not reports or not ds:
             continue
         v = details.view(con, inc, reports)

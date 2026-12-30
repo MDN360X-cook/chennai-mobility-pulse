@@ -1292,9 +1292,10 @@ def _only(subs):
 
 def locality_stats(con, days=30, include_feed=False, subs=None, on=None):
     """Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days)."""
+    import details
     rows = con.execute("SELECT place, category, sub_category, first_seen, lat, lon, n_reports, n_independent, COALESCE(peak_severity, severity) AS severity, verification "
                        "FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
-                       + ("" if include_feed else PEOPLE) + _only(subs), ((_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat())).fetchall()
+                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con), ((_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat())).fetchall()
     by = collections.defaultdict(list)
     for r in rows:
         by[r["place"]].append(r)
@@ -1317,9 +1318,10 @@ def locality_stats(con, days=30, include_feed=False, subs=None, on=None):
 
 def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
+    import details
     rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
                        "WHERE lat IS NOT NULL AND " + (days_on(on) + " AND ?=?" if on else OPEN_SQL) + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND (status != 'resolved' OR ?) "
-                       + ("" if include_feed else PEOPLE) + _only(subs) + " ORDER BY severity DESC", (1, 1, on != today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
+                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con) + " ORDER BY severity DESC", (1, 1, on != today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
     groups = []
     for r in rows:
         for g in groups:
@@ -1340,12 +1342,13 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None
                    for g in groups), key=lambda x: -x["incidents"])
 
 def heat_points(con, days=7, category=None, include_feed=False, on=None):
+    import details
     q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [(_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat()]
     if category:
         q += " AND category=?"
         args.append(category)
     q += "" if include_feed else " " + PEOPLE
-    q += " AND NOT EXISTS (SELECT 1 FROM incident_details x WHERE x.incident_id=incidents.id AND x.data LIKE '%\"unplaced\": true%')"      # a long road has no single place
+    q += details.not_unplaced(con)
     return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
             for r in con.execute(q, args)]
 

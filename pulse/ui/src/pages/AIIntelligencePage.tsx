@@ -100,9 +100,9 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
           <h2 className="text-sm font-bold text-[#14181F] flex items-center gap-1.5 mb-1">
             Recurring problems
           </h2>
-          <p className="text-[11px] text-[#5A6472] mb-2">The same issue at the same place on two or more different days in the last 30 days.</p>
+          <p className="text-[11px] text-[#5A6472] mb-2">The same issue at the same place on two or more different days in the last 30 days. One event that goes on counts once.</p>
           {(insights?.recurring ?? []).length === 0 ? (
-            <p className="text-sm text-[#5A6472]">No repeat problems yet. This needs more days of data.</p>
+            <p className="text-sm text-[#5A6472]">No problem has come back on another day at the same place yet.</p>
           ) : (
             (insights?.recurring ?? []).map((r) => (
               <div key={r.place + r.sub_category} className="text-sm flex items-center justify-between py-1.5 border-b border-[#DDE2E8] last:border-0">
