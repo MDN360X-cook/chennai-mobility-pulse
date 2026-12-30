@@ -1403,6 +1403,7 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - Keywords are used in two places: extra news searches (at most `KEYWORD_SEARCHES`, 4 per fetch, 6 words each; words that do not fit are named on the page), and suggesting the category. The standard searches are fixed. A keyword added by staff wins over the built-in rules; a default one that is off is hidden from those rules. YouTube, Mastodon and the other sources use the words to choose posts, not to search.
 - When the AI and the keywords disagree, the AI's choice stays and the incident goes to the review queue with both readings. On 31 stored news incidents this would have marked 3.
 - **Apply to stored posts** counts first, then marks incidents for a person and sends unused posts back to the AI (at most 50 posts, 5 requests). It never changes a reviewer's decision.
+- **Category bar:** the preview was accepted. The bar with icons and counts is now the normal look on Overview, Live Map, 3D Density Map, Incidents and Analytics; the preview address is gone. The map markers and the legend stay as they were: coloured by severity, with a white icon.
 - Tables: `tax_mains`, `tax_subs`, `tax_keywords`, `tax_history`; new column `incidents.tags`. Code: `categories.py`; tests: `test_categories.py`.
 - Test changed on purpose: `test_taxonomy.py` expected a problem that fits no category to be thrown away; it is now kept as Uncategorised.
 

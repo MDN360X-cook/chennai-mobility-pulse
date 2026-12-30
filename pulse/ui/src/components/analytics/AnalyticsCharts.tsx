@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, BarChart2, PieChart, ShieldCheck, Languages, Info } from 'lucide-react';
 import { Incident, VerificationStatus } from '../../types/mobility';
-import { mainColour, mainOf, newLook, pairLabel, useCategories } from '../../api/Categories';
+import { mainColour, mainOf, pairLabel, useCategories } from '../../api/Categories';
 import { useDay } from '../../api/Day';
 import { LocalityStat, TrendsResponse, getJSON } from '../../api/LiveData';
 import { VERIFICATION_LABEL } from '../../api/adapter';
@@ -12,8 +12,6 @@ interface AnalyticsChartsProps {
   days: Range;
   incidents: Incident[];
 }
-
-const MAIN_COLORS: Record<string, string> = { mtc_bus: '#0F8F47', metro: '#1D6FE0', suburban: '#C77700', general: '#14181F' };
 
 const STATUS_COLORS: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: '#1D6FE0',
@@ -200,7 +198,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#F3F5F8] rounded-full overflow-hidden border border-[#DDE2E8]">
-                    <div style={{ width: `${(n / Math.max(1, incidents.length)) * 100}%`, backgroundColor: newLook() ? mainColour(mainOf(cat)) : MAIN_COLORS[mainOf(cat) ?? ''] ?? '#566070' }} className="h-full rounded-full" />
+                    <div style={{ width: `${(n / Math.max(1, incidents.length)) * 100}%`, backgroundColor: mainColour(mainOf(cat)) }} className="h-full rounded-full" />
                   </div>
                 </div>
               );

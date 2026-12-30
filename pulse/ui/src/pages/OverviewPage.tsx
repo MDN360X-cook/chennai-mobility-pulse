@@ -3,7 +3,6 @@ import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { CopyButton, listMessage, RepeatedProblems } from '../components/incidents/Facts';
-import { CategoryFilter } from '../api/Categories';
 import { useBoundary } from '../api/boundary';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
@@ -97,8 +96,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
 
       {showReport && <ReportProblem onClose={() => setShowReport(false)} />}
-
-      <CategoryFilter items={all} />
 
       {/* 2. Key numbers as one ledger row (counted from the live data) */}
       {!live.loaded ? (

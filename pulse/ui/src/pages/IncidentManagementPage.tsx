@@ -4,7 +4,6 @@ import { IncidentTable } from '../components/incidents/IncidentTable';
 import { ReportProblem } from '../components/incidents/ReportProblem';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
-import { CategoryFilter } from '../api/Categories';
 import { VERIFICATION_LABEL } from '../api/adapter';
 import { useDay } from '../api/Day';
 
@@ -91,8 +90,6 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
       </div>
 
       {showReport && <ReportProblem onClose={() => setShowReport(false)} />}
-
-      <CategoryFilter items={all} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">

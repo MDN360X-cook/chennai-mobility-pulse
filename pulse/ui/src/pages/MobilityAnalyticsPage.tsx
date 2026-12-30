@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { AnalyticsCharts, Range } from '../components/analytics/AnalyticsCharts';
-import { CategoryFilter } from '../api/Categories';
 import { Incident } from '../types/mobility';
 
 const RANGES: { id: Range; label: string }[] = [
@@ -33,8 +32,6 @@ export const MobilityAnalyticsPage: React.FC<{ all: Incident[]; incidents: Incid
           ))}
         </div>
       </div>
-
-      <CategoryFilter items={all} />
 
       <AnalyticsCharts days={days} incidents={incidents} />
     </div>

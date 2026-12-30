@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import { newLook } from '../../api/Categories';
 import { CategoryMark } from '../layout/CategoryBar';
 import { Skeleton } from '../ui/Skeleton';
 import { Incident } from '../../types/mobility';
@@ -229,7 +228,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                       <div className="font-semibold text-sm text-[#14181F] group-hover:text-[#14181F] transition-colors truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#5A6472] truncate">{newLook() && <CategoryMark sub={item.sub ?? item.categoryRaw} main={item.main} />}{[item.category, item.kind === 'service_issue' && 'Service complaint', item.feedOnly && 'Railway record via RailRadar', item.longDistance && 'Long-distance train', dateRange(item.startDate, item.endDate)].filter(Boolean).join(' · ')}</div>
+                      <div className="text-xs text-[#5A6472] truncate"><CategoryMark sub={item.sub ?? item.categoryRaw} main={item.main} />{[item.category, item.kind === 'service_issue' && 'Service complaint', item.feedOnly && 'Railway record via RailRadar', item.longDistance && 'Long-distance train', dateRange(item.startDate, item.endDate)].filter(Boolean).join(' · ')}</div>
                     </td>
 
                     {/* Location */}

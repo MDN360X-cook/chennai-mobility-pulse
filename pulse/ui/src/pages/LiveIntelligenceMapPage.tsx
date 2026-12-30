@@ -4,7 +4,7 @@ import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { RightNow } from '../components/incidents/RightNow';
 import { PinButton, RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
-import { CategoryFilter, useCategories } from '../api/Categories';
+import { useCategories } from '../api/Categories';
 import { ReviewPins, usePins } from '../components/maps/ReviewPins';
 import { MapReportModal } from '../components/maps/MapReportModal';
 import {
@@ -159,7 +159,6 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           <span>Export Report</span>
         </button>
       </div>
-      <CategoryFilter compact items={all} className="w-fit max-w-[calc(100vw-9.5rem)] md:max-w-xl p-1.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm" />
       </div>
 
       {/* 3. COLLAPSIBLE FILTER PANEL */}
