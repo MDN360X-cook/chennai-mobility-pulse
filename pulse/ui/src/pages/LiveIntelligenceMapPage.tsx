@@ -46,6 +46,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
   const { match } = useCategories();
   const allPins = usePins();
   const pins = useMemo(() => allPins.filter((p) => match({ sub: p.sub_category })), [allPins, match]);
+  const placedPins = useMemo(() => pins.flatMap((p) => (p.lat != null && p.lon != null ? [{ ...p, lat: p.lat, lon: p.lon }] : [])), [pins]);      // a problem of a whole line has no marker
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedVerification, setSelectedVerification] = useState<string>('ALL');
@@ -102,7 +103,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
           selectedIncident={selectedIncident}
           onSelectIncident={handleMarkerSelect}
           activeLayers={activeLayers}
-          pins={pins}
+          pins={placedPins}
           height="100%"
         />
       </div>

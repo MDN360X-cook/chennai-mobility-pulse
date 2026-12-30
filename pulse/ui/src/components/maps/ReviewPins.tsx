@@ -8,7 +8,7 @@ import { CaseFile } from './CaseFile';
 import type { IncidentFacts } from '../../types/mobility';
 
 export interface PinCard {
-  n: number; id: number; category: string; sub_category?: string | null; place: string; lat: number; lon: number; severity: number; band: string;
+  n: number; id: number; category: string; sub_category?: string | null; place: string; lat: number | null; lon: number | null; severity: number; band: string;
   verification: string; reports: number; summary: string | null; n_sources: number;
   sources: { kind: string; name: string; title: string; url: string | null }[];
   rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; url?: string } | null;
@@ -111,7 +111,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                   })}
                 </div>
 
-                <div className="mt-1.5 pl-8 flex items-center gap-x-3 gap-y-0.5 flex-wrap text-[#5A6472]" title={`${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`}>
+                <div className="mt-1.5 pl-8 flex items-center gap-x-3 gap-y-0.5 flex-wrap text-[#5A6472]" title={p.lat != null && p.lon != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : undefined}>
                   {p.rain && (
                     <span className="inline-flex items-center gap-1.5">
                       <CloudRain className="w-3.5 h-3.5" />

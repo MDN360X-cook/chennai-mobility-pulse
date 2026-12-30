@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 import requests
 from rapidfuzz import fuzz
-import articles, cma, dates, publishers, story
+import articles, busspeed, cma, dates, publishers, story
 
 log = logging.getLogger("details")
 BATCH, PER_DAY, ROOM = 4, 24, 5000                                    # incidents per AI request, requests per day (the free limit is shared with reading posts), characters of reports per request
@@ -392,6 +392,7 @@ def run(con):
         con.execute("INSERT OR REPLACE INTO incident_details VALUES(?,?,?,?,?,?,?)",
                     (i, signature(reports), now, json.dumps(data, ensure_ascii=False), None if bad else en, None if bad else ta, bad))
         con.execute("UPDATE incidents SET updated_at=? WHERE id=?", (now, i))
+        busspeed.recheck(con, i)                         # the exact place is known only now
     con.commit()
     return len(mats)
 

@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
+import categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -710,6 +710,21 @@ def api_rain(inc_id: int):
         return weather.rain(r["lat"], r["lon"], r["first_seen"])
     except Exception:
         raise HTTPException(503, "Weather service unavailable")
+
+@app.get("/api/incidents/{inc_id}/bus")
+def api_bus(inc_id: int):
+    """How fast MTC buses moved beside an incident at the hour of its report, from our saved readings. No outside request is made."""
+    def run(c):
+        r = c.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        if not r:
+            raise HTTPException(404, "No such incident")
+        return busspeed.check(c, dict(r))
+    return _with_db(run)
+
+@app.get("/api/bus-speeds")
+def api_bus_speeds():
+    """Is the bus data arriving, and how much is saved."""
+    return _with_db(busspeed.status)
 
 class PinReq(BaseModel):
     pinned: bool = True

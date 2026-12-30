@@ -22,6 +22,7 @@ export type SourcePlatform =
   | 'Citizen Grievance'
   | 'Traffic Police ITMS'
   | 'MTC Fleet'
+  | 'MTC buses'
   | 'GCC Council Portal'
   | 'Indian Railways'
   | 'Google News'

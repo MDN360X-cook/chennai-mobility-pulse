@@ -1114,7 +1114,10 @@ def _add_jobs(s):
 def start_background():
     """Used by app.py so one command runs collectors + pipeline + map."""
     s = BackgroundScheduler()
-    _add_jobs(s); s.start()
+    _add_jobs(s)
+    import busspeed                                      # its own timetable, apart from the daily fetch; decides itself whether it may run
+    s.add_job(busspeed.job, "cron", hour="6-23", minute="0,15,30,45", second=20, timezone="Asia/Kolkata", misfire_grace_time=300, coalesce=True, max_instances=1)
+    s.start()
     return s
 
 if __name__ == "__main__":

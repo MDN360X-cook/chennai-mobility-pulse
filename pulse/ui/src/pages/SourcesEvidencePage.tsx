@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Database, Info, XCircle } from 'lucide-react';
-import { useLive } from '../api/LiveData';
+import { getJSON, useLive } from '../api/LiveData';
 import { ago } from '../api/adapter';
 import { dmy, useDay } from '../api/Day';
 import { SourcesRead } from '../components/incidents/SourcesRead';
@@ -21,6 +21,10 @@ const NOT_USED: { name: string; why: string }[] = [
 export const SourcesEvidencePage: React.FC = () => {
   const live = useLive();
   const { date, isToday } = useDay();
+  const [bus, setBus] = useState<{ text: string; credit: string; credit_url: string } | null>(null);
+  useEffect(() => {
+    getJSON<typeof bus>('/api/bus-speeds').then(setBus).catch(() => setBus(null));
+  }, []);
   const active = live.sources.filter((s) => s.status === 'active').length;
 
   return (
@@ -35,6 +39,11 @@ export const SourcesEvidencePage: React.FC = () => {
       <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-[#5A6472]">
         <h2 className="text-xs font-bold text-[#14181F] mb-1">{isToday ? 'Latest fetch' : `Read for ${dmy(date)}`}</h2>
         <SourcesRead />
+        {bus && (
+          <p className="text-[11px] mt-1">
+            {bus.text} <a href={bus.credit_url} target="_blank" rel="noreferrer" className="underline">{bus.credit}</a>
+          </p>
+        )}
         {!isToday && <p className="text-[11px] mt-1">The figures below are for all dates together, as of now.</p>}
       </div>
 

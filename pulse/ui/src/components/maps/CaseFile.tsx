@@ -2,14 +2,14 @@ import React, { useEffect } from 'react';
 import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
-import { Publishers } from '../incidents/IncidentDetailDrawer';
+import { BusCheck, Publishers } from '../incidents/IncidentDetailDrawer';
 import { Description, FactsBlock } from '../incidents/Facts';
 import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
 
 const CLAIM_NAME: Record<string, string> = { issue: 'Problem', location: 'Place', time: 'Time', cause: 'Cause', service_impact: 'Impact' };
 const SOURCE_NAME: Record<string, string> = {
-  railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
+  railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', bus: 'MTC bus speeds, via reclaim.city', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
   mastodon: 'Mastodon', official: 'Official notice', citizen: 'Dashboard report', collected_posts: 'Other platforms',
 };
 const VERIF: Record<string, string> = {
@@ -137,8 +137,8 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><MapPin className="w-3.5 h-3.5" />Location</span>
               <span className="block mt-1 text-[#5A6472]">
-                {pin.road ? `Ward ${pin.road.ward}, Zone ${pin.road.zone}${pin.road.exact ? ` · ${pin.road.road}` : ''}` : 'Outside the GCC road map'}
-                <span className="block">{pin.lat.toFixed(4)}, {pin.lon.toFixed(4)}</span>
+                {pin.lat == null ? 'Whole line or network' : pin.road ? `Ward ${pin.road.ward}, Zone ${pin.road.zone}${pin.road.exact ? ` · ${pin.road.road}` : ''}` : 'Outside the GCC road map'}
+                <span className="block">{pin.lat != null && pin.lon != null ? `${pin.lat.toFixed(4)}, ${pin.lon.toFixed(4)}` : 'No single place'}</span>
               </span>
             </div>
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
@@ -150,8 +150,9 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         </section>
 
         <section className="px-5 pt-4">
-          <RightNow id={pin.id} />
+          {pin.lat != null && <RightNow id={pin.id} />}
         </section>
+        <section className="px-5 pt-2"><BusCheck id={pin.id} compact /></section>
 
         <section className="px-5 py-4">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Timeline</h3>

@@ -89,6 +89,34 @@ export const RainCheck: React.FC<{ id: string; category: string }> = ({ id, cate
   );
 };
 
+interface BusItem { at: string; from: string; to: string; distance_m: number; kmph: number; usual: number | null; buses: number }
+interface Bus { state: string; text: string; items: BusItem[]; supports: boolean; credit: string; credit_url: string }
+
+/** How fast MTC buses moved beside the place at the hour of the report. It can support a jam, never its cause. */
+export const BusCheck: React.FC<{ id: string | number; compact?: boolean }> = ({ id, compact }) => {
+  const [bus, setBus] = useState<Bus | null | 'failed'>(null);
+  useEffect(() => {
+    setBus(null);
+    getJSON<Bus>(`/api/incidents/${id}/bus`).then(setBus).catch(() => setBus('failed'));
+  }, [id]);
+  if (!bus || bus === 'failed' || bus.state === 'off') return null;
+  return (
+    <div className={compact ? 'p-2.5 bg-[#F3F5F8] rounded-sm space-y-1 text-xs' : 'p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm'}>
+      <span className={compact ? 'font-semibold' : 'font-bold text-[#14181F]'}>Bus speed check</span>
+      <p className={bus.state === 'found' ? 'text-[#14181F]' : 'text-[#5A6472]'}>{bus.text}</p>
+      {bus.items.map((x, i) => (
+        <p key={i} className="text-xs text-[#5A6472]">
+          {x.from || 'Stop not named'} to {x.to || 'stop not named'}: {x.kmph} km/h{x.usual != null && `, usual ${x.usual}`} · {x.buses} buses in the hour to {fmtTime(x.at)}
+        </p>
+      ))}
+      <p className="text-xs text-[#5A6472]">
+        {bus.state === 'found' && 'Bus speeds, with stops and signals included. They can support a jam, not show its cause. '}
+        <a href={bus.credit_url} target="_blank" rel="noreferrer" className="underline">{bus.credit}</a>
+      </p>
+    </div>
+  );
+};
+
 interface Where { road: string; locality: string; ward: string; zone: string; distance_m: number; exact: boolean }
 
 /** Ward and zone from the Greater Chennai Corporation road layer. The road is named only when the position is exact. */
@@ -377,6 +405,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 <RightNow id={incident.id} />
                 <WardInfo id={incident.id} place={incident.locality} />
                 <RainCheck id={incident.id} category={incident.categoryRaw} />
+                <BusCheck id={incident.id} />
               </>
             )}
 

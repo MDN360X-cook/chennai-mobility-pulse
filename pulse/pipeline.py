@@ -172,8 +172,9 @@ def db():
     planned.init(con)
     import categories
     categories.init(con)
-    import details
+    import details, busspeed
     details.init(con)
+    busspeed.init(con)
     return con
 
 def now_iso():
@@ -858,13 +859,27 @@ class WeatherRain(EvidenceSource):
                                               f"({r['mm_3h']} mm in the last 3), up to {ist(r.get('to') or inc['first_seen'])}.",
                  "name": "Open-Meteo", "url": r.get("url") or "https://open-meteo.com/", "time": r.get("to") or inc["first_seen"]}]
 
-SOURCES = [LocalCorpus(), NewsSearch(), YouTubeNews(), WeatherRain()]   # <- add future sources here
+class BusSpeeds(EvidenceSource):
+    """How fast MTC buses moved beside the place at that hour (busspeed.py). It can only support a traffic jam, where the exact place and the hour
+    are known. It says nothing about the cause or the place, no reading proves nothing, and it is never shown to the AI judge."""
+    name = "bus"
+    def search(self, con, inc):
+        if inc["category"] != "congestion" or not inc.get("id"):
+            return []
+        import busspeed
+        r = busspeed.check(con, inc)
+        if not r["supports"]:
+            return []
+        return [{"source": "bus", "name": "MTC buses, via reclaim.city", "url": busspeed.CREDIT_URL, "time": x["at"], "distance_m": x["distance_m"],
+                 "text": f"{busspeed.sentence(x)} ({x['from'][:24] or 'stop'} to {x['to'][:24] or 'stop'}, {x['buses']} buses)"} for x in r["items"] if x["jam"]]
+
+SOURCES = [LocalCorpus(), NewsSearch(), YouTubeNews(), WeatherRain(), BusSpeeds()]   # <- add future sources here
 
 # ---------------------------------------------------------------- claim-level verification
 # A report is split into claims; each claim is checked on its own. The incident status is a deterministic
 # roll-up of the claim results, so "many posts" or one official delay notice never blanket-confirms everything.
 SOURCE_LABEL = {"news": "News", "youtube": "YouTube", "official": "An official notice", "railway": "RailRadar",
-                "citizen": "A typed report", "reddit": "Reddit", "mastodon": "Mastodon"}
+                "bus": "MTC bus speeds", "citizen": "A typed report", "reddit": "Reddit", "mastodon": "Mastodon"}
 CLAIMS = ("issue", "location", "time", "cause", "service_impact")
 CLAIM_NAMES = {"issue": "Issue", "location": "Place", "time": "Time", "cause": "Cause", "service_impact": "Impact"}
 
@@ -948,7 +963,7 @@ def check_claims(con, inc, claims, reports, evidence):
     # rainfall can never stand behind the issue or its place, whatever the AI says
     fits = lambda c, x: c not in ("issue", "location") or x["source"] != "weather"
 
-    if evidence or len(reports) > 1:               # nothing to compare against otherwise
+    if any(x["source"] != "bus" for x in evidence) or len(reports) > 1:               # nothing to compare against otherwise
         claims_block = "\n".join(
             f'- {c}: "{v[0]["text"]}" (asserted by ' + ", ".join(sorted({f"{a['source']}/{a['author']}" for a in v})) + ")"
             for c, v in claims.items() if not v[0].get("stamp"))
@@ -956,14 +971,14 @@ def check_claims(con, inc, claims, reports, evidence):
                                   for i, x in enumerate(reports)) or "(none)"
         evidence_block = "\n".join(
             f"E{i + 1} ({x.get('name') or x['source']}{at(x)}{', %d m away' % x['distance_m'] if 'distance_m' in x else ''}) {x['text'][:250]}"
-            for i, x in enumerate(evidence)) or "(none)"
+            for i, x in enumerate(evidence) if x["source"] != "bus") or "(none)"      # bus speeds are read by a fixed rule only
         out = llm_json(con, CLAIM_PROMPT % (tx.label(inc.get("sub_category") or inc["category"]), where(inc), ist(inc["first_seen"]), ist(inc["last_seen"]),
                                             claims_block, reports_block, evidence_block))
         inc["_no_ai"] = out is None
         for c, v in ((out or {}).get("claims") or {}).items():
             if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
                 continue
-            ok = lambda labels: [l for l in (labels or []) if l in r_lab or l in e_lab]
+            ok = lambda labels: [l for l in (labels or []) if l in r_lab or l in e_lab and e_lab[l]["source"] != "bus"]
             sup, opp = ok(v.get("supporting")), ok(v.get("contradicting"))
             sup = [l for l in sup if (r_lab.get(l) or e_lab.get(l))["source"] not in TYPED]
             if len(asserters[c]) == 1 and not typed_first(c):      # a post never supports its own claim
@@ -1030,6 +1045,13 @@ def check_claims(con, inc, claims, reports, evidence):
                 res["time"]["note"] = say + ": too far apart to confirm the time"
         else:
             res["time"]["note"] = "No other source gives a time for this problem."
+
+    # a traffic jam is supported when buses crawled beside it at that hour (a fixed rule; busspeed.check has compared place, hour and usual speed)
+    bus = [(l, x) for l, x in e_lab.items() if x["source"] == "bus"]
+    if bus and "issue" in res and res["issue"]["status"] == "unverified":
+        res["issue"] = _claim("supported", 0.6 if len(bus) > 1 else 0.5, bus[0][1]["text"].split(" (")[0], [l for l, _ in bus])
+    elif bus and "issue" in res and res["issue"]["status"] == "supported":
+        res["issue"]["supporting"] += [l for l, _ in bus]
 
     # a rain or water cause is supported when the weather model recorded rain here (a fixed rule, so it holds when the AI judge is unavailable)
     wx = [(l, x) for l, x in e_lab.items() if x["source"] == "weather"]

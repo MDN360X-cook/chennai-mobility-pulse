@@ -101,6 +101,7 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
   reddit: { label: 'Reddit post', platform: 'Reddit', type: 'Social Discussion' },
   youtube: { label: 'YouTube comment', platform: 'YouTube', type: 'Social Discussion' },
   weather: { label: 'Rainfall (Open-Meteo)', platform: 'Open-Meteo', type: 'Traffic Feed' },
+  bus: { label: 'MTC bus speeds, via reclaim.city', platform: 'MTC buses', type: 'Traffic Feed' },
   news: { label: 'News', platform: 'Google News', type: 'News Wire' },
   railway: { label: 'Railway record via RailRadar', platform: 'Indian Railways', type: 'Traffic Feed' },
   mastodon: { label: 'Mastodon post', platform: 'Mastodon', type: 'Social Discussion' },

@@ -634,6 +634,7 @@ Interactive docs: http://localhost:8000/docs
 | Groq chat completions | `pipeline._groq` | `GROQ_API_KEY` | Main AI model | Free tier 200,000 tokens a day |
 | Google Gemini | `pipeline._gemini` | `GEMINI_API_KEY` | Backup AI model | Optional |
 | Open-Meteo | `weather.rain` | none | Rain | Modelled data |
+| reclaim.city bus speeds | `busspeed` | none | How fast MTC buses move between stops | CC BY 4.0, stored with credit. Volunteer service, no guarantee; 120 requests a minute allowed, one every 15 minutes used |
 | GCC Road GIS (ArcGIS FeatureServer) | `roads.locate` | none | Ward, zone, road | Public city service |
 | Nominatim (OpenStreetMap) | `pipeline.nominatim` | none | Fallback geocoding | 1 request a second; cached |
 | Google News RSS | `collectors.poll_rss`, `pipeline.NewsSearch` | none | News and verification search | RSS |
@@ -672,6 +673,8 @@ Interactive docs: http://localhost:8000/docs
 | `find_yt_videos` | 180 min (does nothing unless `YT_SEARCH=1`) |
 
 A missed 6 AM fetch is caught up within 15 minutes of the next start or wake-up, however late the laptop wakes. The time of the fetch is saved as soon as the sources have been read, before any clean-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
+
+**Bus speeds** (`busspeed.job`) have their own timetable in both modes: every 15 minutes from 6 AM to 11 PM.
 
 The pipeline worker is separate (a thread, always looping). The reverify and status sweeps run inside it.
 
@@ -1396,6 +1399,18 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.0000 Part B5, part 4: bus road speeds, 30 Dec 2026
+
+- New module `busspeed.py`: every 15 minutes from 6 AM to 11 PM, one request reads how fast MTC buses move between stops (reclaim.city, CC BY 4.0). Saved: stretches with 3 or more buses in the hour and congestion of 0.5 or more, and stretches beside an open road incident whose exact place is confirmed.
+- **Setting `BUS_SPEEDS`:** `day` (default) saves until one full day is in and then stops by itself, so that its size can be judged; `on` keeps saving; `off` never asks. `python busspeed.py` prints what is saved and its size.
+- **Size, estimated from one real reading:** about 17,000 readings and 0.55 MB a day, so about 50 MB for 90 days, plus about 1 MB for the shapes of the roads. After 90 days, readings become hourly totals.
+- **What it may say:** a traffic jam is supported when buses beside its confirmed place were at congestion 0.5 or more and also at 75% of the usual speed or less, at the hour of the report. It never supports the place, the time or the cause, never speaks against a report, and is never sent to an AI. A news item that gives no clock time is shown with the numbers but gets no support, because it may be printed hours later.
+- **On the page:** "Bus speed check" in the incident panel and the case file, and one line on Sources & Evidence, with the credit. When the service is down, the page says "Bus data not available now".
+- After a 429 answer the app stays away for as long as it is told, at least an hour. Data older than 30 minutes is not saved.
+- **Limits:** history begins on 30 December 2026. An incident placed only by area cannot be compared, because nobody can say which road it was; on that day this was true of every stored traffic jam. The size of a real full day is still to be measured.
+- **Fixed on the way:** the Live Map stayed blank when a problem of a whole line or network was pinned (#335 was). Such a pin is now listed without a marker.
+- New tables `bus_stretches`, `bus_speeds`, `bus_hours`, `bus_runs`; new file `data/SOURCES.md`; new test `test_busspeed.py`; new endpoints `/api/incidents/{id}/bus` and `/api/bus-speeds`.
 
 ### 23.000 Part B2: the daily cycle, 30 Dec 2026
 
