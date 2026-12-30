@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
-import { BusCheck, Publishers } from '../incidents/IncidentDetailDrawer';
+import { BusCheck, Publishers, ReachLine, WorkPlanned } from '../incidents/IncidentDetailDrawer';
 import { Description, FactsBlock } from '../incidents/Facts';
 import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
@@ -62,8 +62,10 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
             <p className="font-bold">{VERIF[pin.verification] ?? pin.verification}{pin.confidence != null && verified && ` · ${Math.round(pin.confidence * 100)}% confidence`}</p>
             <p className="text-xs text-[#5A6472]">{checked ? `${done} of ${checked} claims confirmed by something other than the report itself.` : 'No claims were checked yet.'}</p>
             <Publishers list={pin.publishers} />
+            <ReachLine reach={pin.reach} />
           </div>
         </div>
+        <WorkPlanned list={pin.work_planned} />
 
         {pin.facts && <div className="px-5 pt-4"><FactsBlock facts={pin.facts} place={pin.place} /><Description facts={pin.facts} /></div>}
 

@@ -8,6 +8,8 @@
    "kept_wrongly": 14,
    "keep_recall": 0.792,
    "keep_precision": 0.844,
+   "seen_recall": 0.823,
+   "more_other": 2,
    "sub_category": 0.974,
    "place": 0.961,
    "event_date": 0.895,
@@ -16,7 +18,7 @@
    "verdicts_right": 0.4,
    "verdicts": 10
   },
-  "today_before_B3": {
+  "real_before_b3": {
    "posts": 129,
    "real_problems": 96,
    "kept": 76,
@@ -24,6 +26,8 @@
    "kept_wrongly": 5,
    "keep_recall": 0.74,
    "keep_precision": 0.934,
+   "seen_recall": 0.823,
+   "more_other": 0,
    "sub_category": 0.69,
    "place": 0.93,
    "event_date": 0.972,
@@ -31,6 +35,24 @@
    "pair_recall": 0.626,
    "verdicts_right": 0.062,
    "verdicts": 16
+  },
+  "real_after_b3": {
+   "posts": 129,
+   "real_problems": 96,
+   "kept": 72,
+   "missed": 29,
+   "kept_wrongly": 5,
+   "keep_recall": 0.698,
+   "keep_precision": 0.931,
+   "seen_recall": 0.917,
+   "more_other": 14,
+   "sub_category": 1.0,
+   "place": 0.955,
+   "event_date": 0.955,
+   "pair_precision": 0.925,
+   "pair_recall": 0.616,
+   "verdicts_right": 0.067,
+   "verdicts": 15
   }
  },
  "hidden": {
@@ -42,6 +64,8 @@
    "kept_wrongly": 2,
    "keep_recall": 0.545,
    "keep_precision": 0.9,
+   "seen_recall": 0.545,
+   "more_other": 1,
    "sub_category": 1.0,
    "place": 1.0,
    "event_date": 1.0,
@@ -50,7 +74,7 @@
    "verdicts_right": 0.333,
    "verdicts": 3
   },
-  "today_before_B3": {
+  "real_before_b3": {
    "posts": 56,
    "real_problems": 33,
    "kept": 22,
@@ -58,6 +82,8 @@
    "kept_wrongly": 2,
    "keep_recall": 0.606,
    "keep_precision": 0.909,
+   "seen_recall": 0.636,
+   "more_other": 0,
    "sub_category": 0.95,
    "place": 1.0,
    "event_date": 1.0,
@@ -65,6 +91,24 @@
    "pair_recall": 0.667,
    "verdicts_right": 0.5,
    "verdicts": 4
+  },
+  "real_after_b3": {
+   "posts": 56,
+   "real_problems": 33,
+   "kept": 20,
+   "missed": 14,
+   "kept_wrongly": 1,
+   "keep_recall": 0.576,
+   "keep_precision": 0.95,
+   "seen_recall": 0.788,
+   "more_other": 6,
+   "sub_category": 1.0,
+   "place": 1.0,
+   "event_date": 1.0,
+   "pair_precision": 1.0,
+   "pair_recall": 0.667,
+   "verdicts_right": 0.333,
+   "verdicts": 3
   }
  }
 }

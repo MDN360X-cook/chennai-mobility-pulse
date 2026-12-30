@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import kept, people, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -115,6 +115,7 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
     out = []
     of_day = {r["incident_id"]: dict(r) for r in con.execute("SELECT * FROM incident_days WHERE date=?", (on or today,))}
     until = pipeline._until(on).isoformat() if past else "9999"
+    projects = kept._updates(con)
     for inc in con.execute(q + " ORDER BY severity DESC", args).fetchall():
         d = dict(inc)
         rec = of_day.get(d["id"])
@@ -141,6 +142,8 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
             d["lat"], d["lon"] = d["facts"]["lat"], d["facts"]["lon"]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
+        d["reach"] = people.reach(con, d["id"])                # different people, shares and publishers, counted apart
+        d["work_planned"] = kept.work_for(con, d, projects)    # shown in the report of the incident, not on the main page
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
                                          (inc["id"],)).fetchone()
         d["claims"] = [{**dict(r), "supporting": json.loads(r["supporting"] or "[]"),
@@ -215,6 +218,7 @@ def api_rejected(limit: int = 500):
             "COALESCE(reject_reason, 'Reason not recorded (processed before this feature)') AS reason "
             "FROM raw_posts WHERE processed=1 AND source NOT IN ('tomtom','railway') AND NOT EXISTS ("
             "SELECT 1 FROM incident_reports ir WHERE ir.source=raw_posts.source AND ir.source_id=raw_posts.source_id) "
+            + "".join(f"AND NOT EXISTS (SELECT 1 FROM {t} k WHERE k.source=raw_posts.source AND k.source_id=raw_posts.source_id) " for t in ("kept_posts", "updates")) +      # these have lists of their own
             "ORDER BY fetched_at DESC LIMIT ?", (limit,))]
         return {"rejected": rows}
     finally:
@@ -861,7 +865,7 @@ def _pin_card(inc):
                 "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
                 "publishers": publishers.listed(dict(r) for r in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') ORDER BY posted_at", (d["id"],))),
-                "facts": details.view(con, d), "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
+                "facts": details.view(con, d), "work_planned": kept.work_for(con, d), "reach": people.reach(con, d["id"]), "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
                 "timeline": {"first_seen": d["first_seen"], "last_seen": d["last_seen"], "status": d["status"], "status_note": d["status_note"],
                              "cause": d["cause"], "verified_at": d["verified_at"]},
                 # how much real, different-kind evidence stands behind it; used to star the best one
@@ -961,7 +965,18 @@ def api_days():
 def api_day(date: str):
     """One date's record: totals, what was read, what changed after it was closed, and its incidents."""
     on = _date(date)
-    return _with_db(lambda c: {**days.one(c, on, JOB_NAMES), "incidents": incident_rows(c, on=on)})
+    return _with_db(lambda c: {**days.one(c, on, JOB_NAMES), "incidents": incident_rows(c, on=on), "more_reports": kept.more(c, on or pipeline.report_today().isoformat())})
+
+@app.get("/api/more")
+def api_more(date: str = ""):
+    """The complaints of one date that are kept but not on the main list, each with its label and the reason."""
+    on = _date(date) or pipeline.report_today().isoformat()
+    return _with_db(lambda c: kept.more(c, on))
+
+@app.get("/api/updates")
+def api_updates():
+    """News of projects, tenders and policy. Hidden: not counted and not on the main page."""
+    return _with_db(lambda c: {"updates": kept.updates(c)})
 
 EXPORT_COLUMNS = ["date", "id", "main_category", "sub_category", "place", "day", "state", "status", "severity", "verification", "reports_that_day", "first_report", "last_report", "added_later_at"]
 

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Incident } from '../types/mobility';
 import { IncidentTable } from '../components/incidents/IncidentTable';
 import { ReportProblem } from '../components/incidents/ReportProblem';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
+import { ListFilter, ListView, MoreReports, useMoreReports } from '../components/incidents/MoreReports';
+import { NOWHERE } from '../api/Categories';
 import { VERIFICATION_LABEL } from '../api/adapter';
 import { useDay } from '../api/Day';
 
@@ -20,7 +22,7 @@ interface IncidentManagementPageProps {
 
 export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   all,
-  incidents,
+  incidents: listed,
   selectedIncident,
   onSelectIncident,
   onOpen,
@@ -28,6 +30,11 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
 }) => {
   const [showReport, setShowReport] = useState(false);
   const { date, isToday, unknown } = useDay();
+  const [view, setView] = useState<ListView>('');
+  const more = useMoreReports();
+  // a problem that fits no category waits under "More reports" until somebody files it
+  const incidents = useMemo(() => listed.filter((i) => i.sub !== NOWHERE), [listed]);
+  const filter = <ListFilter value={view} onChange={setView} main={incidents.length} items={more.items} states={more.states} />;
 
   // railway records of long-distance trains can be listed, but are never counted
   const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
@@ -45,20 +52,30 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
     onOpen(incident);
   };
 
+  const save = (name: string, headers: string[], rows: unknown[][]) => {
+    const q = (v: unknown) => `"${String(v ?? '').replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;       // a spreadsheet must not run a post as a formula
+    const blob = new Blob(['\ufeff' + [headers.join(','), ...rows.map((r) => r.map(q).join(','))].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const exportMore = () =>
+    save(`chennai_more_reports_${date}.csv`, ['Label', 'Why', 'SubcategoryID', 'PlaceInPost', 'Text', 'Source', 'Link', 'Posted', 'Collected', 'Language', 'Hashtags', 'TaggedAgencies', 'PhotoOrVideo', 'PlaceTag', 'Shares', 'Replies', 'SameWords'],
+      more.items.filter((x) => view === 'ALL' || x.state === view).map((x) => [x.state, x.why, x.sub_category, x.place_said, x.text, x.platform, x.url, x.posted_at, x.collected_at, x.language,
+        x.meta.hashtags.join(' '), x.meta.agencies.join('; '), x.meta.media, x.meta.place_tag, x.meta.reposts, x.meta.replies, x.copies]));
+
   const exportCsv = () => {
+    if (view) return exportMore();
     const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance', 'RecordDate', 'DayState', 'DayNumber'];
-    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = incidents.map((inc) => [
       inc.id, inc.title, inc.category, inc.main, inc.sub, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
       VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
       inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no', date, inc.dayState, inc.dayNo,
-    ].map(q).join(','));
-    const blob = new Blob(['\ufeff' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `chennai_incidents_${date}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    ]);
+    save(`chennai_incidents_${date}.csv`, headers, rows);
   };
 
   return (
@@ -122,14 +139,16 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         </div>
       </div>
 
-      <IncidentTable
+      {view && <MoreReports view={view} items={more.items} loading={more.loading} failed={more.failed} filter={filter} onOpen={(id) => { window.location.hash = `#/incident/${id}`; }} />}
+      {!view && <IncidentTable
+        listFilter={filter}
         incidents={incidents}
         onSelectIncident={handleRowClick}
         selectedIncidentId={selectedIncident?.id}
         loading={loading}
         nothingToday={!incidents.length}
         emptyHint={<SourcesRead />}
-      />
+      />}
 
     </div>
   );

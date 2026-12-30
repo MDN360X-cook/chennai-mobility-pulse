@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import planned, publishers, story
+import kept, planned, publishers, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -175,6 +175,8 @@ def db():
     import details, busspeed
     details.init(con)
     busspeed.init(con)
+    kept.init(con)
+    kept.once(con)
     return con
 
 def now_iso():
@@ -395,6 +397,10 @@ Tiruvallur, Tiruttani, Arakkonam, Ponneri, Gummidipoondi and Uthukottai.
 Return JSON: {"results": [ one object per post, same order ]}.
 Each object:
 {"i": <post index>, "is_mobility": true/false,
+ "why_not": null when is_mobility is true, else one of "vague" (somebody does complain about roads or transport in the Chennai area, but names no
+            place and no detail), "old" (a real problem here that was over long before the post), "update" (news of a project, tender, funding, policy or
+            progress on roads or transport here), "politics" (attacks or praises a person or party, no transport problem), "other_city", "spam", "other".
+            For an "update" also fill location_mentions, and as sub_category the problem the work is for (widening a jammed road -> congestion),
  "relevance": 0.0-1.0 (how sure this is a genuine, current mobility problem),
  "sub_category": one ID from the list below, or "overcrowding" when it does not say bus, metro or train, or null,
  "language": "english" | "tamil" | "tanglish" | "mixed",
@@ -637,7 +643,7 @@ def extract_batch(con, posts):
         if e is None:                                   # LLM missed this post (or is down): rules keep the system alive
             e = dict(rule_extract(post["text"]), _fallback=True)
         e = dict(e)
-        e = set_type(e, post["text"]) if e.get("is_mobility") else {**e, "sub_category": None, "category": None}
+        e = set_type(e, post["text"]) if e.get("is_mobility") else {**e, "said_sub": e.get("sub_category"), "sub_category": None, "category": None}
         exts.append(set_when(normalize(e, post["text"]), post))
     n_rules = sum(1 for e in exts if e.get("_fallback"))
     log.info("extract: %d post(s) -> %d by LLM, %d by rules%s", len(exts), len(exts) - n_rules, n_rules,
@@ -1883,10 +1889,24 @@ def process_batch(con, limit=10):
     to_verify = set()
     llm_posts = []
 
-    def reject(p, why):                                 # remember WHY a post never reached the map
+    def reject(p, why, ext=None):                       # remember WHY a post never reached the map; a complaint is kept with a label, see kept.py
         con.execute("UPDATE raw_posts SET reject_reason=? WHERE source=? AND source_id=?",
                     (why, p["source"], p["source_id"]))
+        if ext is None:
+            return kept.drop(con, p)
+        state, plain = kept.state_of(why), kept.plain(why)
+        if why.startswith("Not a mobility report"):
+            state, plain = kept.sort_out(p, ext, GAZ, is_local(p))
+        elif state and (cma.another_city(p["text"]) or tr.OTHER_CITY.search(p["text"] or "") and not tr.CHENNAI.search(p["text"] or "")):
+            state = None
+        if state == "Updates":
+            kept.save_update(con, p, ext, GAZ)
+        elif state:
+            kept.keep(con, p, state, plain, ext)
+        elif not planned.holds(con, p):                 # a notice about a coming day is in its own list
+            kept.drop(con, p)
     for p in posts:
+        kept.clear(con, p)
         if p["source"] == "tomtom":
             reject(p, "TomTom data is not used")          # nothing collects it any more; only an old copy of the database could hold some
         elif p["source"] == "railway":
@@ -1928,24 +1948,24 @@ def process_batch(con, limit=10):
             con.execute("UPDATE raw_posts SET processed=1 WHERE source=? AND source_id=?", (p["source"], p["source_id"]))
             how = "rules fallback" if ext.get("_fallback") else "LLM"
             if not ext.get("is_mobility") or not ext.get("category") or ext["relevance"] < 0.5:
-                reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}")
+                reject(p, f"Not a mobility report · {how}, relevance {ext['relevance']:.0%}", ext)
                 continue                                # noise: not a genuine mobility report
             if ext["main_category"] in ("mtc_bus", "metro", "suburban"):
                 spot = place_transit(con, p, ext)
                 if not spot:
-                    reject(p, f"No Chennai line, route or place found · {tx.label(ext['sub_category'])}")
+                    reject(p, f"No Chennai line, route or place found · {tx.label(ext['sub_category'])}", ext)
                     continue
                 if (why := not_here(p, ext, spot["place"], spot)):
-                    reject(p, why)
+                    reject(p, why, ext)
                     continue
                 inc_id, why = file(con, p, ext, spot["place"], spot["lat"], spot["lon"], spot["radius_m"] or 0, spot)
                 if inc_id:
                     to_verify.add(inc_id)
                 elif why:
-                    reject(p, why)
+                    reject(p, why, ext)
                 continue
             if ext["location_ambiguous"]:
-                reject(p, f"Location too vague to map · {ext['category']}")
+                reject(p, f"Location too vague to map · {ext['category']}", ext)
                 continue                                # "near the station": too vague to put on a map
             place = None
             for m in (ext.get("location_mentions") or []) + [p["text"]]:
@@ -1957,18 +1977,18 @@ def process_batch(con, limit=10):
             else:
                 hit, outside = search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
                 if not hit:
-                    reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}")
+                    reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}", ext)
                     continue                            # no location: keep the post, keep it off the map
                 lat, lon, name = hit
                 name, radius = name[:40], 800
             if (why := not_here(p, ext, name)):
-                reject(p, why)
+                reject(p, why, ext)
                 continue
             inc_id, why = file(con, p, ext, name, lat, lon, radius)
             if inc_id:
                 to_verify.add(inc_id)
             elif why:
-                reject(p, why)
+                reject(p, why, ext)
     con.commit()
     for inc_id in to_verify:
         inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()

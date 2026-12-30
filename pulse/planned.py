@@ -32,6 +32,10 @@ CALLED_OFF = re.compile(_PLAN + r"\b(?:(?!\btrains?\b|\bbuses\b|\bservices\b)[^.
 MOVED = re.compile(_MOVED, re.I)
 
 
+def holds(con, post):
+    """Is this post one of the notices behind a planned event?"""
+    return bool(con.execute("SELECT 1 FROM planned_sources WHERE source=? AND source_id=?", (post["source"], post["source_id"])).fetchone())
+
 def init(con):
     con.executescript("""
     CREATE TABLE IF NOT EXISTS planned_events(

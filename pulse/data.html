@@ -37,7 +37,7 @@ a{color:#6ab0ff}
   <a href="/news-channels">News channels</a>
   <span class="sub" id="status">loading…</span>
 </header>
-<div class="tabs"><span class="tab on" id="tabA">Incident reports<b id="nA"></b></span><span class="tab" id="tabR">Rejected posts<b id="nR"></b></span><span class="tab" id="tabY">YouTube<b id="nY"></b></span></div>
+<div class="tabs"><span class="tab on" id="tabA">Incident reports<b id="nA"></b></span><span class="tab" id="tabR">Rejected posts<b id="nR"></b></span><span class="tab" id="tabU">Updates<b id="nU"></b></span><span class="tab" id="tabY">YouTube<b id="nY"></b></span></div>
 <div id="viewA">
 <div class="chips" id="chips"></div>
 <div class="bar">
@@ -62,6 +62,12 @@ a{color:#6ab0ff}
 <div class="wrap"><table>
 <thead><tr><th>Collected</th><th>Platform</th><th>Why rejected</th><th>Post</th></tr></thead>
 <tbody id="rrows"></tbody></table></div>
+</div>
+<div id="viewU" style="display:none">
+<div class="bar"><span class="sub" style="align-self:center">News of projects, tenders and policy. Not incidents, not counted, and not on the dashboard. One that matches a problem is shown in that incident's report as "Work already planned".</span></div>
+<div class="wrap"><table>
+<thead><tr><th>Posted</th><th>Update</th><th>Where</th><th>Matches incident</th></tr></thead>
+<tbody id="urows"></tbody></table></div>
 </div>
 <div id="viewY" style="display:none">
 <div class="chips" id="ysum"></div>
@@ -143,8 +149,14 @@ function drawRej(){
     <td>${fmt(x.fetched_at)}<div class="mut">${ago(x.fetched_at)}</div></td>
     <td><span class="pf">${esc(label(x.platform))}</span></td>
     <td><b>${esc(rkey(x))}</b><div class="mut">${esc(x.reason.split(' · ').slice(1).join(' · '))}</div></td>
-    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td></tr>`).join('')
+    <td class="txt">${x.text?esc(x.text):'<span class="mut">Text removed after 8 days</span>'}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="4" class="mut">No rejected posts.</td></tr>';
+}
+async function loadUpd(){
+  const u=(await (await fetch('/api/updates')).json()).updates; $('nU').textContent=u.length;
+  $('urows').innerHTML=u.map(x=>`<tr><td>${fmt(x.posted_at)}</td>
+    <td class="txt">${esc(x.title)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td><td>${esc(x.place||'Not stated in the source')}</td>
+    <td>${x.incidents.map(i=>`<a href="/#/incident/${i}">#${i}</a>`).join(' ')||'<span class="mut">None</span>'}</td></tr>`).join('')||'<tr><td colspan="4" class="mut">No updates yet.</td></tr>';
 }
 let YT={items:[],videos:[]};
 async function loadYT(){
@@ -167,9 +179,9 @@ function drawYT(){
     <td class="mut txt">${esc(x.video||'')}</td></tr>`).join('')
     ||'<tr><td colspan="5" class="mut">Nothing from YouTube yet.</td></tr>';
 }
-function tab(v){['A','R','Y'].forEach(t=>{$('view'+t).style.display=t===v?'':'none';$('tab'+t).classList.toggle('on',t===v)})}
-$('tabA').onclick=()=>tab('A'); $('tabR').onclick=()=>tab('R'); $('tabY').onclick=()=>tab('Y');
+function tab(v){['A','R','U','Y'].forEach(t=>{$('view'+t).style.display=t===v?'':'none';$('tab'+t).classList.toggle('on',t===v)})}
+$('tabA').onclick=()=>tab('A'); $('tabR').onclick=()=>tab('R'); $('tabY').onclick=()=>tab('Y'); $('tabU').onclick=()=>tab('U');
 ['rq','rrea'].forEach(i=>$(i).oninput=drawRej);
 ['yq','yst','yk'].forEach(i=>$(i).oninput=drawYT);
-load(); loadRej(); loadYT(); setInterval(()=>{load();loadRej();loadYT()},10000);
+load(); loadRej(); loadUpd(); loadYT(); setInterval(()=>{load();loadRej();loadYT()},10000);
 </script></body></html>

@@ -286,6 +286,8 @@ chennai-mobility-pulse\
     planned.py           upcoming closures and cancellations
     livetraffic.py       TomTom, live view only, nothing stored
     retention.py         removes YouTube texts after 30 days
+    kept.py              labels for complaints that are not on the main list, project updates, details of a post
+    people.py            salted author hashes, forgetting them after 30 days, counting people, shares and publishers
     settings.py          host, port, database path, keys check, one-process lock, daily backup
     serve.py             starts the server from those settings
     purge_tomtom.py      removes old TomTom data from the database (dry run unless --delete)
@@ -363,6 +365,8 @@ The second look and the repeat for mixed-up answers share one limit of 20 extra 
 
 ### Step 4: Rejection checks
 A post is dropped, with a stored reason, if: it is not mobility or relevance is under 0.5; its place is too vague ("near the station"); or no Chennai place is found. A bus, metro or suburban post is also accepted when a line, a route or Chennai's whole network is clear.
+**Where a post that is no incident goes** (`kept.py`): a complaint from the area is kept as *No location*, *Low information*, *Uncategorised* or *Set aside* (political text, old events). Project, tender and policy news goes to the hidden *Updates*. Only a post that is clearly something else is dropped; 8 days later its text is removed and the link, the reason and the dates stay. The AI says why a post is no report in `why_not`; without an answer only plain words decide.
+
 **Notices about a coming day** (`planned.read`) go to `planned_events` instead of step 6 (see section 10).
 
 ### Step 5: Find the place
@@ -537,6 +541,9 @@ SQLite (`pulse.db`, or the path in `PULSE_DB`), WAL mode, 30 to 60 s timeouts. T
 | `day_log` | What changed in a date after it was closed |
 | `planned_events` | Announced closures: place, line or route, `start_date, end_date, status (planned/review/cancelled/happened/dismissed), note, incident_id` |
 | `planned_sources` | The posts behind each planned event (links only; the text stays in `raw_posts`) |
+| `kept_posts` | Label and reason of each complaint outside the main list |
+| `updates` | Project, tender and policy news |
+| `post_meta` | What the platform says about a post: photo or video link, place tag, shares, replies, tagged agencies |
 | `planned_history` | One row per change of a planned event, with its dates and status after the change |
 | `cursors` | Where each collector stopped (created by the collectors) |
 
@@ -578,7 +585,9 @@ All served by `app.py` on port 8000. `feed=1` includes incidents known only from
 | Route | Purpose |
 |---|---|
 | `GET /api/reports?limit=1000` | One row per report with its platform and incident |
-| `GET /api/rejected?limit=500` | Posts that never became incidents, with the reason |
+| `GET /api/rejected?limit=500` | Posts that were dropped, with the reason |
+| `GET /api/more?date=` | Complaints kept outside the main list, with label, reason and details of the post, and the counts |
+| `GET /api/updates` | Hidden list of project, tender and policy news, with the incidents each one matches |
 | `GET /api/sources` | Per source: collected, became incidents, last new item, status |
 | `GET /api/youtube?limit=500` | YouTube headlines and comments and their outcome, plus tracked videos |
 | `GET /api/news-channels?limit=500` | Per TV channel: headlines, on-map count, last collected; key set or not |
@@ -1321,6 +1330,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_transit.py` | Lines, routes, dates, service complaints, merging, the form |
 | `test_events.py` | One crash told for days stays one incident, comments follow their video, mixed-up AI answers, a fetch that must count as done |
 | `test_days.py` | Daily records, closing, late reports, catch-up with a fake clock, Sync now |
+| `test_kept.py` | Labels, updates, dropped posts, author hashes, counts of people and shares |
 | `test_planned.py` | Upcoming notices: dates, changes, confirmation, review |
 | `test_cma.py` | The boundary, an official file in its place, TomTom parts, place search, "Outside the CMA", a Kancheepuram report on the map, town searches |
 | `test_server.py` | Starts a real server: keys, protected endpoints, `/healthz`, one process, backups |
@@ -1399,6 +1409,35 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.000000 Part B3: keep more, and label it, 30 Dec 2026
+
+- **Labels:** complaints that are not on the main list are kept as No location, Low information, Uncategorised or Set aside, each with its reason. On Incidents, one filter switches between "Main list" and "More reports", with counts. Export CSV saves the list that is shown, and `/api/days/<date>` carries them as `more_reports`.
+- **Dropped posts** (not transport, another city, spam) keep their link, reason and dates. The text goes after 8 days, not at once: the news reader compares headlines over 8 days, and a new keyword is tried on the last 7. Posts dropped before this change are not touched.
+- **Details of a post:** hashtags, tagged agencies (never people), photo or video link, place tag, shares and replies, when the platform gives them. In practice shares, replies and photos come from Mastodon, and from Bluesky once it has an account. No source we read gives a place tag today. Telegram's public page gives no shares.
+- **People, shares and publishers are counted apart** (`people.reach`). People and shares are the frequency; they never change the verification. The severity does not use them yet: that is step B4.
+- **Authors** are a salted one-way hash (`author_salt.key`, on this computer only, never in git; keep it when moving the server). Older plain hashes were salted too. After 30 days the hash is replaced by a random token that is good inside one incident only. Named backup copies made by hand keep what they held.
+- **Platform rules, read on 30 Dec 2026:** Mastodon (mastodon.social terms of 31 Aug 2026) and Bluesky (developer guidelines) say nothing against this; Bluesky asks that a person's request to delete is honoured. YouTube's developer policies (III.E.4) limit new figures made from its data, so YouTube commenters, likes and replies are not counted or stored, and its hashes go after 30 days as before. This is our reading, not legal advice.
+- **Links to Bluesky posts** use the account number, not the name. A link to a Mastodon post still contains the account name, because the link itself does.
+- **Updates:** a hidden tab on `/data`. One that names the same place and the same kind of problem as an incident is shown in that incident's report as "Work already planned".
+- **Older posts:** complaints of the last days that had been turned away for their place were labelled from the stored reason, without the AI. Their place reads "Not recorded". Older project news was not looked for, because that needs the AI.
+- **Score before and after,** same posts, one version of the code each (36 AI requests for the second reading):
+
+| | Open, before | Open, after | Hidden, before | Hidden, after |
+|---|---|---|---|---|
+| Real problems on the main list | 74% | 70% | 61% | 58% |
+| Real problems shown anywhere (main list, Upcoming, More reports) | 82% | 92% | 64% | 79% |
+| Other posts in Upcoming or More reports | 0 | 14 | 0 | 6 |
+| Main-list posts that are real | 93% | 93% | 91% | 95% |
+| Right category | 69% | 100% | 95% | 100% |
+| Right place | 93% | 96% | 100% | 100% |
+| Right event date (dates only partly checked) | 97% | 96% | 100% | 100% |
+| Same event joined | 63% | 62% | 67% | 67% |
+| Joined posts that belong together | 90% | 92% | 86% | 100% |
+
+  About 4 real complaints moved from the main list to More reports, because the AI now has a third answer between yes and no. Reading (step B9) has to win them back. Real complaints that are still lost are mostly headlines that the AI calls no problem.
+
+- New modules `kept.py` and `people.py`, new test `test_kept.py`.
 
 ### 23.00000 Part B8: measuring accuracy on real posts, 30 Dec 2026
 

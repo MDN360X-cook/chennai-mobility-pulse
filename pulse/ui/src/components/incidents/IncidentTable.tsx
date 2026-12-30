@@ -23,6 +23,8 @@ interface IncidentTableProps {
   nothingToday?: boolean;
   /** shown under "no incidents" when nothing matches, e.g. a button to reveal the feed-only incidents */
   emptyHint?: React.ReactNode;
+  /** the filter that switches to the reports outside the main list */
+  listFilter?: React.ReactNode;
 }
 
 type SortField = 'priorityScore' | 'firstDetected' | 'relatedReportCount';
@@ -34,6 +36,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
   loading = false,
   nothingToday = false,
   emptyHint,
+  listFilter,
 }) => {
   const { isToday, unknown } = useDay();
   const nothingText = unknown() ? `${unknown()}.` : isToday ? 'No reports found today.' : 'No reports found on this date.';
@@ -115,6 +118,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
 
         {/* Dropdown Filters */}
         <div className="flex items-center gap-2 flex-wrap text-xs md:text-sm">
+          {listFilter}
           <select
             value={severityFilter}
             onChange={(e) => {

@@ -54,6 +54,10 @@ def score(posts, events, got):
     both = [x for x in real if got[x["key"]]["kept"]]
     out = {"posts": len(posts), "real_problems": len(real), "kept": len(kept), "missed": len(real) - len(both), "kept_wrongly": len(kept) - len(both),
            "keep_recall": _r(len(both), len(real)), "keep_precision": _r(len(both), len(kept))}
+    if not any(g["kept"] is False and "why" not in g for g in got.values()):       # not on the main list, but not lost: in Upcoming (no reason against it) or under "More reports"
+        safe = lambda x: got[x["key"]]["kept"] or got[x["key"]]["why"] is None or got[x["key"]].get("label") not in (None, "Updates")
+        out["seen_recall"] = _r(sum(map(safe, real)), len(real))
+        out["more_other"] = sum(safe(x) and not got[x["key"]]["kept"] for x in posts if not x["answer"]["is_problem"])
     for f in ("sub_category", "place", "event_date"):
         out[f] = _r(sum(fits(f, x["answer"], got[x["key"]][f], got[x["key"]]["stated"]) for x in both), len(both))
     # duplicates: every pair of kept posts. Same event and same incident = right
@@ -94,7 +98,8 @@ def answers_of(con, keys):
             day = w["iso"][:10] if w["label"] == "stated" else p.parse_time(r["first_seen"]).astimezone(p.IST).date().isoformat()
             out[key] = {"kept": True, "incident": r["id"], "sub_category": r["sub_category"], "place": r["place"], "event_date": day, "stated": w["label"] == "stated", "verification": r["verification"]}
         elif raw and raw["processed"]:
-            out[key] = {"kept": False, "incident": None, "sub_category": None, "place": None, "event_date": None, "stated": False, "verification": None, "why": raw["reject_reason"]}
+            out[key] = {"kept": False, "incident": None, "sub_category": None, "place": None, "event_date": None, "stated": False, "verification": None, "why": raw["reject_reason"],
+                        "label": next((k[0] for k in con.execute("SELECT state FROM kept_posts WHERE source=? AND source_id=? UNION ALL SELECT 'Updates' FROM updates WHERE source=? AND source_id=?", (source, sid) * 2)), None)}
     return out
 
 CACHE = os.path.join(HERE, "run_cache.db")             # AI answers of earlier runs: an interrupted run goes on without asking twice (*.db is not in git)
@@ -154,14 +159,14 @@ def run(posts, llm=None, cache=CACHE, pause=45):
         con.close(); saved.close()
         p.DB, (p.verify, p.datetime, p.llm_json, p.nominatim) = real_db, keep
 
-ROWS = [("keep_recall", "Real problems kept (recall)"), ("missed", "  real problems missed"), ("keep_precision", "Kept posts that are real (precision)"), ("kept_wrongly", "  posts kept wrongly"),
+ROWS = [("keep_recall", "Real problems kept (recall)"), ("missed", "  real problems missed"), ("seen_recall", "Real problems shown anywhere (also Upcoming, More reports)"), ("more_other", "  other posts in those two lists"), ("keep_precision", "Kept posts that are real (precision)"), ("kept_wrongly", "  posts kept wrongly"),
         ("sub_category", "Right category"), ("place", "Right place"), ("event_date", "Right date of the event"), ("pair_recall", "Same event joined (pairs, recall)"),
         ("pair_precision", "Joined posts that belong together"), ("verdicts_right", "Right verdict (real event confirmed)")]
 
 def table(columns):
-    show = lambda k, v: "-" if v is None else str(v) if k in ("missed", "kept_wrongly") else f"{v:.0%}"
+    show = lambda k, v: "-" if v is None else str(v) if k in ("missed", "kept_wrongly", "more_other") else f"{v:.0%}"
     lines = ["| | " + " | ".join(n for n, _ in columns) + " |", "|---" * (len(columns) + 1) + "|", "| Posts | " + " | ".join(str(s["posts"]) for _, s in columns) + " |"]
-    return "\n".join(lines + [f"| {label} | " + " | ".join(show(k, s[k]) for _, s in columns) + " |" for k, label in ROWS])
+    return "\n".join(lines + [f"| {label} | " + " | ".join(show(k, s.get(k)) for _, s in columns) + " |" for k, label in ROWS])
 
 def main(args):
     d = load(POSTS)

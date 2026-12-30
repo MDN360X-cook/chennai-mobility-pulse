@@ -15,6 +15,8 @@ import {
   SeverityLevel,
   SourcePlatform,
   VerificationStatus,
+  PlannedWork,
+  Reach,
 } from '../types/mobility';
 import { mainOf, pairLabel, shortLabel } from './Categories';
 
@@ -59,6 +61,8 @@ export interface BackendIncident {
   n_sources: number;
   n_independent?: number;
   publishers?: { name: string; url: string | null }[];
+  reach?: Reach;
+  work_planned?: PlannedWork[];
   facts?: IncidentFacts | null;
   radius_m?: number | null;
   severity: number;
@@ -354,6 +358,8 @@ export function toIncident(inc: BackendIncident): Incident {
     relatedReportCount: inc.n_reports,
     independentCount: inc.n_independent ?? 0,
     publishers: inc.publishers ?? [],
+    reach: inc.reach ?? null,
+    workPlanned: inc.work_planned ?? [],
     facts: inc.facts ?? null,
     radiusM: inc.radius_m || 1000,
     authorCount: inc.n_sources,

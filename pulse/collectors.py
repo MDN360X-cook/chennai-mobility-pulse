@@ -23,7 +23,7 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-import planned, settings, taxonomy
+import kept, people, planned, settings, taxonomy
 from settings import DAY_START, FETCH_HOUR
 
 load_dotenv()
@@ -56,6 +56,7 @@ def db():
         try: con.execute(f"ALTER TABLE raw_posts ADD COLUMN {col}")
         except sqlite3.OperationalError: pass
     con.execute("CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, value TEXT)")
+    kept.init(con)
     return con
 
 def get_cursor(con, src):
@@ -65,17 +66,20 @@ def get_cursor(con, src):
 def set_cursor(con, src, val):
     con.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (src, str(val)))
 
-def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, image=None):
+def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, image=None, meta=None):
+    """`meta`: what the platform says about the post, see kept.note()."""
     if source == "tomtom":
         raise ValueError("TomTom data must not be stored (terms 11.4 and 11.6.1)")
     if source == "news" and _only_since["at"] and posted_at and datetime.fromisoformat(posted_at.replace("Z", "+00:00")) < _only_since["at"]:
         if hasattr(_tally, "ok"): _tally.ok += 1
         return 0
-    author_hash = hashlib.sha256(str(author).encode()).hexdigest()[:16]   # no raw handles stored
+    author_hash = people.ref(source, author)              # no raw handles stored: a salted hash for a person
     cur = con.execute("INSERT OR IGNORE INTO raw_posts(source,source_id,text,author_hash,posted_at,url,fetched_at,lat,lon,image_url)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?)",
                       (source, str(sid), text, author_hash, posted_at, url,
                        datetime.now(timezone.utc).isoformat(), lat, lon, image))
+    if cur.rowcount:
+        kept.note(con, source, sid, text, meta)
     if hasattr(_tally, "ok"): _tally.ok += 1
     return cur.rowcount
 
@@ -770,7 +774,8 @@ def poll_bluesky():
             rec, au = p.get("record", {}), p.get("author", {})
             created = rec.get("createdAt", "")
             new += save(con, "bluesky", p["uri"], rec.get("text", ""), au.get("did"), created,
-                        f"https://bsky.app/profile/{au.get('handle')}/post/{p['uri'].rsplit('/', 1)[-1]}")
+                        f"https://bsky.app/profile/{au.get('did')}/post/{p['uri'].rsplit('/', 1)[-1]}",      # the account number, not the name
+                        meta={"media": next((i.get("fullsize") for i in (p.get("embed") or {}).get("images") or []), None), "reposts": p.get("repostCount"), "replies": p.get("replyCount")})
             newest = max(newest, created)
     set_cursor(con, "bsky", newest)
     con.commit(); logging.info("bluesky: +%d", new)
@@ -791,7 +796,9 @@ def poll_mastodon():
         posts = r.json()
         for p in posts:
             text = BeautifulSoup(p["content"], "html.parser").get_text(" ", strip=True)
-            new += save(con, "mastodon", p["id"], text, p["account"]["acct"], p["created_at"], p["url"])
+            new += save(con, "mastodon", p["id"], text, p["account"]["acct"], p["created_at"], p["url"], meta={
+                "media": next((m.get("url") or m.get("remote_url") for m in p.get("media_attachments") or []), None), "reposts": p.get("reblogs_count"),
+                "replies": p.get("replies_count"), "tagged": [m.get("acct") or "" for m in p.get("mentions") or []]})
         if posts:
             set_cursor(con, f"masto:{tag}", posts[0]["id"])
     con.commit(); logging.info("mastodon: +%d", new)
@@ -959,7 +966,7 @@ _fetching = threading.Lock()
 def requeue(con, since):
     """Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved)."""
     cur = con.execute("UPDATE raw_posts SET processed=0, reject_reason=NULL, llm_tries=0, next_try=NULL "
-                      "WHERE processed=1 AND posted_at >= ? AND source NOT IN ('tomtom','railway','citizen','demo') AND NOT EXISTS "
+                      "WHERE processed=1 AND text != '' AND posted_at >= ? AND source NOT IN ('tomtom','railway','citizen','demo') AND NOT EXISTS "
                       "(SELECT 1 FROM incident_reports r WHERE r.source=raw_posts.source AND r.source_id=raw_posts.source_id)", (since,))
     con.commit()
     return cur.rowcount
@@ -986,6 +993,7 @@ def _clean_up():
     try:
         logging.info("youtube texts older than %d days removed from %d report(s)", retention.DAYS, retention.clean_youtube(con))
         retention.clean_benchmark()
+        logging.info("authors older than %d days forgotten in %d row(s), texts of %d dropped post(s) removed", people.DAYS, people.forget(con), kept.clean_dropped(con))
     except Exception:
         con.rollback(); logging.exception("youtube clean-up failed")
     finally:

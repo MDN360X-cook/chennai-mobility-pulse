@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../ui/Toast';
-import { Incident, ClaimCheck } from '../../types/mobility';
+import { Incident, ClaimCheck, PlannedWork, Reach } from '../../types/mobility';
 import { RightNow } from './RightNow';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
 import {
@@ -145,6 +145,28 @@ export const WardInfo: React.FC<{ id: string; place: string }> = ({ id, place })
     </div>
   );
 };
+
+/** Different people, shares and publishers, each counted apart. Nothing is shown when no person or share was seen. */
+export const ReachLine: React.FC<{ reach?: Reach | null }> = ({ reach: r }) =>
+  !r || !(r.people || r.shares) ? null : (
+    <p className="text-xs text-[#5A6472]">
+      {r.people} {r.people === 1 ? 'person' : 'different people'} posted about it{r.shares > 0 && `, shared ${r.shares} time${r.shares === 1 ? '' : 's'}`}. This shows how often it is reported, not that it is true. YouTube comments are not counted.
+    </p>
+  );
+
+/** "Work already planned": project news about the same place and kind of problem. */
+export const WorkPlanned: React.FC<{ list?: PlannedWork[] }> = ({ list }) =>
+  !list?.length ? null : (
+    <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+      <span className="text-sm font-bold text-[#14181F]">Work already planned</span>
+      {list.map((w) => (
+        <p key={w.url ?? w.title} className="text-[#14181F]">
+          {w.title} <span className="text-xs text-[#5A6472]">({[w.publisher, fmtTime(w.posted_at)].filter(Boolean).join(', ')})</span>
+          {w.url && <> <a href={w.url} target="_blank" rel="noreferrer" className="underline text-xs">Open</a></>}
+        </p>
+      ))}
+    </div>
+  );
 
 /** "Reported by 9 publishers", each with a link to its report. */
 export const Publishers: React.FC<{ list: { name: string; url: string | null }[] }> = ({ list }) =>
@@ -416,7 +438,9 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'}.
               </p>
               <Publishers list={incident.publishers} />
+              <ReachLine reach={incident.reach} />
             </div>
+            <WorkPlanned list={incident.workPlanned} />
 
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="p-3.5 border border-[#DDE2E8] rounded-sm">

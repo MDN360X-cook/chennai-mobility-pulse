@@ -43,6 +43,9 @@ def clean_benchmark(now=None, path=None):
 def _clean_youtube(con, now):
     cut = ((now or datetime.now(timezone.utc)) - timedelta(days=DAYS)).isoformat()
     con.execute(f"UPDATE raw_posts SET text=?, author_hash=NULL, image_url=NULL WHERE {_YT} AND fetched_at < ? AND text != ?", (GONE, cut, GONE))
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='kept_posts'").fetchone():          # what we wrote down from their words, see kept.py
+        for t, cols in (("kept_posts", "summary=NULL, place_said=NULL"), ("updates", "summary=NULL"), ("post_meta", "media=NULL, place_tag=NULL")):
+            con.execute(f"UPDATE {t} SET {cols} WHERE {_YT} AND at < ?", (cut,))
     n = 0
     for r in con.execute(f"SELECT rowid, incident_id, analysis FROM incident_reports WHERE {_YT} AND text != ? AND NOT EXISTS (SELECT 1 FROM raw_posts p "
                          "WHERE p.source=incident_reports.source AND p.source_id=incident_reports.source_id AND p.fetched_at >= ?)", (GONE, cut)).fetchall():

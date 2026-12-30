@@ -170,6 +170,9 @@ export interface Incident {
   independentCount: number;
   /** the newspapers and channels that reported it, one entry each */
   publishers: { name: string; url: string | null }[];
+  reach: Reach | null;
+  /** project news about the same place and kind of problem. Shown in the report of the incident only */
+  workPlanned: PlannedWork[];
   facts: IncidentFacts | null;
   radiusM: number;
   authorCount: number;
@@ -267,3 +270,7 @@ export interface PatternInsight {
   evidenceConfidence: number;
   affectedRoadLengthKm: number;
 }
+
+/** different people, shares and publishers: people and shares say how often, only publishers are independent sources */
+export interface Reach { people: number; shares: number; publishers: number; frequency: number }
+export interface PlannedWork { title: string; url: string | null; posted_at: string | null; publisher: string | null }
