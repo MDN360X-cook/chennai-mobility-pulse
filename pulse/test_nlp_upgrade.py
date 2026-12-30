@@ -1,0 +1,178 @@
+"""
+Offline tests for all 6 NLP upgrade rules in nlp_upgrade.py.
+Works both with the full pipeline dependencies installed AND standalone (stdlib only).
+
+Run:
+    python test_nlp_upgrade.py
+"""
+import csv
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import nlp_upgrade as nlp
+
+try:
+    import pipeline as p
+    GAZ = p.GAZ
+    EXTRACT_PROMPT = p.EXTRACT_PROMPT
+    SUB_GUIDE = p.SUB_GUIDE
+    USING_FULL_PIPELINE = True
+except ImportError:
+    USING_FULL_PIPELINE = False
+
+    class _MiniGaz:
+        """Minimal exact-match Gazetteer for standalone testing without rapidfuzz."""
+        def __init__(self, path):
+            self.places = []
+            with open(path, encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    aliases = [a.strip().lower() for a in r["aliases"].split("|") if a.strip()] + [r["name"].lower()]
+                    self.places.append({"name": r["name"], "aliases": aliases})
+
+        def match(self, text, fuzzy=True):
+            m = (text or "").lower()
+            best = None
+            for pl in self.places:
+                for a in pl["aliases"]:
+                    if re.search(rf"(?<![\w\u0b80-\u0bff]){re.escape(a)}(?![\w\u0b80-\u0bff])", m):
+                        if best is None or len(a) > best[1]:
+                            best = (pl, len(a))
+            return best[0] if best else None
+
+    GAZ = _MiniGaz(os.path.join(HERE, "gazetteer.csv"))
+    with open(os.path.join(HERE, "pipeline.py"), encoding="utf-8") as _f:
+        _src = _f.read()
+    EXTRACT_PROMPT = re.search(r'EXTRACT_PROMPT = """(.*?)"""', _src, re.S).group(1)
+    SUB_GUIDE = "waterlogging = General Issues: Waterlogging\naccident = General Issues: Accident"
+
+
+def test_rule1_language_detection():
+    # Mixed (Tamil Unicode + English words) — previously 0.0% in benchmark!
+    assert nlp.detect_language_v2("Porur la heavy traffic, அரை மணி நேரமாக நகரவே இல்லை") == "mixed"
+    assert nlp.detect_language_v2("Saidapet bridge அருகே accident, ambulance வந்துருச்சு") == "mixed"
+    assert nlp.detect_language_v2("Marina beach road la தண்ணீர் தேங்கி இருக்கு, vehicles மெதுவா போகுது") == "mixed"
+    # Pure Tamil (acronyms like MTC/CMRL shouldn't falsely flip to mixed)
+    assert nlp.detect_language_v2("அடையாறு பாலம் அருகே சாலையில் பெரிய குழி") == "tamil"
+    assert nlp.detect_language_v2("MTC பேருந்து தாமதம்") == "tamil"
+    # Tanglish
+    assert nlp.detect_language_v2("Velachery la thanni nikkudhu, bus varala") == "tanglish"
+    assert nlp.detect_language_v2("Kathipara la semma traffic da") == "tanglish"
+    # English jokes/ads that previously got mislabelled as tanglish
+    assert nlp.detect_language_v2("Haha chennai traffic memes are the best, rate this one") == "english"
+    assert nlp.detect_language_v2("Selling my old scooter in Tambaram, message me for details") == "english"
+    assert nlp.detect_language_v2("Throwback to the 2023 Michaung cyclone, Velachery was underwater") == "english"
+    print("  [PASS] Rule 1: deterministic language detection")
+
+
+def test_rule2_relative_time():
+    assert nlp.extract_minutes_ago("Accident at Perambur 20 mins ago") == 20
+    assert nlp.extract_minutes_ago("Perambur la 20 nimisham munnadi accident aachu") == 20
+    assert nlp.extract_minutes_ago("Porur la ara mani neram ah traffic nikkudhu") == 30
+    assert nlp.extract_minutes_ago("அரை மணி நேரமாக நகரவே இல்லை") == 30
+    assert nlp.extract_minutes_ago("Tambaram bus stand la 1 mani neram aachu") == 60
+    assert nlp.extract_minutes_ago("2 hours ago near Guindy") == 120
+    assert nlp.extract_minutes_ago("ippo thaan accident aachu at Adyar") == 5
+    # Must ignore future phrasing
+    assert nlp.extract_minutes_ago("Train will arrive in 20 mins") is None
+    assert nlp.extract_minutes_ago("Heavy traffic on OMR") is None
+    print("  [PASS] Rule 2: Tamil/Tanglish/English relative-time parser")
+
+
+def test_rule3_tie_breakers():
+    # Non-bus lorry breakdown must not stay bus_breakdown
+    e1 = nlp.refine_extraction(
+        {"sub_category": "bus_breakdown", "category": "bus_breakdown", "evidence": {}},
+        "Porur flyover la lorry breakdown aagiduchu, traffic semma jam",
+        GAZ,
+    )
+    assert e1["sub_category"] == "obstruction" and e1["category"] == "road_blocked", e1
+    assert e1["evidence"]["road_blocked"] is True
+
+    # Crash blocking a road -> accident wins + road_blocked flag kept
+    e2 = nlp.refine_extraction(
+        {"sub_category": "road_closed", "category": "road_blocked", "evidence": {}},
+        "Guindy la accident aayiduchu, road block aagiduchu",
+        GAZ,
+    )
+    assert e2["sub_category"] == "accident" and e2["category"] == "accident", e2
+    assert e2["evidence"]["road_blocked"] is True
+
+    # Footpath crowded -> pedestrian/footpath, not overcrowding
+    e3 = nlp.refine_extraction(
+        {"sub_category": "overcrowding", "category": "overcrowding", "evidence": {}},
+        "T Nagar Pondy Bazaar la romba crowded, footpath la nadakave mudiyala",
+        GAZ,
+    )
+    assert e3["sub_category"] == "footpath" and e3["category"] == "pedestrian", e3
+
+    # Corridor vs specific spot after "near"
+    e4 = nlp.refine_extraction(
+        {"sub_category": "waterlogging", "category": "waterlogging", "location_mentions": ["Thoraipakkam"], "location_ambiguous": False},
+        "Water logged on OMR near Sholinganallur, knee deep, cars stalling",
+        GAZ,
+    )
+    assert e4["location_mentions"][0] == "Sholinganallur", e4
+    print("  [PASS] Rule 3: category & place tie-breakers")
+
+
+def test_rule4_prompt_caching_split():
+    sys_p, usr_p = nlp.split_extract_prompt(EXTRACT_PROMPT, SUB_GUIDE, "[0] Test post at Adyar")
+    assert "[0] Test post" not in sys_p
+    assert usr_p.startswith("Posts:\n[0] Test post")
+    assert len(sys_p) > 2000
+    assert nlp.cache_key_for_split(sys_p, usr_p).startswith("SYS:")
+    summary = nlp.groq_usage_summary({
+        "usage": {"prompt_tokens": 2000, "completion_tokens": 500, "prompt_tokens_details": {"cached_tokens": 1200}}
+    })
+    assert "cached=1200, 60%" in summary, summary
+    print("  [PASS] Rule 4: system/user prompt caching split")
+
+
+def test_rule5_mtc_stops_and_routes():
+    assert nlp.MTC.stops_count > 10000, f"expected >10k stops, got {nlp.MTC.stops_count}"
+    hit = nlp.match_mtc_stop("Ayanavaram B.T", fuzzy=False)
+    assert hit is not None and 12.5 <= hit["lat"] <= 13.6 and 79.6 <= hit["lon"] <= 80.5, hit
+    assert nlp.match_mtc_stop("road", fuzzy=False) is None
+    assert nlp.match_mtc_stop("school", fuzzy=False) is None
+    print(f"  [PASS] Rule 5a: MTC stops index ({nlp.MTC.stops_count:,} stops)")
+
+    assert nlp.MTC.routes_count > 100, f"expected >100 routes, got {nlp.MTC.routes_count}"
+    r = nlp.lookup_mtc_route("23C")
+    assert r is not None and r["tickets"] > 0 and r["depots"], r
+    assert nlp.lookup_mtc_route("ZZZZ999") is None
+    print(f"  [PASS] Rule 5b: MTC routes index ({nlp.MTC.routes_count:,} routes)")
+
+
+def test_rule6_cross_language_dedup():
+    en = "Waterlogging reported in Velachery after heavy rain"
+    tg = "Velachery la mazhai peiju road la thanni nikkudhu"
+    ta = "வேளச்சேரியில் மழை காரணமாக தண்ணீர் தேங்கி உள்ளது"
+    unrelated = "Metro lift not working at Vadapalani station"
+    resolved = "Waterlogging in Velachery is now cleared and back to normal"
+
+    dup_en_tg, score1 = nlp.is_semantic_copy(en, tg, GAZ)
+    assert dup_en_tg, f"expected EN~Tanglish match, got {score1}"
+    dup_en_ta, score2 = nlp.is_semantic_copy(en, ta, GAZ)
+    assert dup_en_ta, f"expected EN~Tamil match, got {score2}"
+    dup_unrel, score3 = nlp.is_semantic_copy(en, unrelated, GAZ)
+    assert not dup_unrel, f"expected unrelated False, got {score3}"
+    dup_res, score4 = nlp.is_semantic_copy(en, resolved, GAZ)
+    assert not dup_res, f"expected ongoing vs resolved False, got {score4}"
+    print(f"  [PASS] Rule 6: cross-language dedup (EN~TG={score1}%, EN~TA={score2}%, backend={'embeddings' if nlp.semantic_available() else 'concept-fallback'})")
+
+
+if __name__ == "__main__":
+    mode = "full pipeline" if USING_FULL_PIPELINE else "standalone (no rapidfuzz)"
+    print(f"Running NLP upgrade tests [{mode}]...")
+    test_rule1_language_detection()
+    test_rule2_relative_time()
+    test_rule3_tie_breakers()
+    test_rule4_prompt_caching_split()
+    test_rule5_mtc_stops_and_routes()
+    test_rule6_cross_language_dedup()
+    print("ALL 6 NLP UPGRADE RULES PASSED!")

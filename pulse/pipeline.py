@@ -24,6 +24,10 @@ import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
 import planned, story
+try:
+    import nlp_upgrade as nlp                           # abishek branch: modular NLP rules 1-6 (merge-safe)
+except ImportError:
+    nlp = None
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -285,6 +289,11 @@ def search_place(con, names, text, local=False):
     """Look the names up in OpenStreetMap -> ((lat, lon, name) or None, was one found outside the CMA). Street and locality names repeat
     across Tamil Nadu, so a name counts only when the text or its feed is tied to this area."""
     outside = False
+    if nlp is not None and cma.about(text, local):      # check 14,933 real MTC bus stops before slow Nominatim calls
+        for m in names:
+            hit = nlp.match_mtc_stop(m)
+            if hit and cma.inside(hit["lat"], hit["lon"]):
+                return (hit["lat"], hit["lon"], hit["name"]), False
     for m in names:
         for with_chennai in ((True, False) if cma.about(text, local) else (False,)):
             hit = geocode(con, m, with_chennai)
@@ -309,7 +318,7 @@ def _gemini(prompt):
     r.raise_for_status()
     return r.json()["candidates"][0]["content"]["parts"][0]["text"]
 
-def _groq(prompt):
+def _groq(prompt, system=None):
     key = os.getenv("GROQ_API_KEY")
     if not key:
         raise RuntimeError("no groq key")
@@ -318,8 +327,10 @@ def _groq(prompt):
     # the pipeline dropping to crude keyword rules. Set GROQ_FALLBACK_MODEL= (empty) to turn this off.
     fallback = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
     models = [primary] + ([fallback] if fallback and fallback != primary else [])
+    msgs = ([{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+            if system else [{"role": "user", "content": prompt}])
     for n, model in enumerate(models):
-        body = {"model": model, "messages": [{"role": "user", "content": prompt}],
+        body = {"model": model, "messages": msgs,
                 "response_format": {"type": "json_object"}, "temperature": 0, "max_completion_tokens": 8000}
         if "gpt-oss" in model:
             body["reasoning_effort"] = "low"          # reasoning models otherwise burn the token budget and cut the JSON
@@ -329,7 +340,12 @@ def _groq(prompt):
             log.info("groq %s rate-limited, trying %s", model, models[n + 1])
             continue
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"]
+        data = r.json()
+        if nlp is not None:
+            usage_msg = nlp.groq_usage_summary(data)
+            if usage_msg:
+                log.info("groq %s: %s", model, usage_msg)
+        return data["choices"][0]["message"]["content"]
 
 _ai = {"until": 0.0}                                      # every model said "limit reached": reading posts waits until then
 
@@ -340,15 +356,16 @@ def _ai_limited(e):
         _ai["until"] = time.time() + min(max(wait, 300), 3600)
         log.warning("the free AI limit is used up: posts wait for %d min instead of being judged by keyword rules", (_ai["until"] - time.time()) // 60)
 
-def llm_json(con, prompt):
+def llm_json(con, prompt, system=None):
     """Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash."""
-    key = hashlib.sha256(prompt.encode()).hexdigest()
+    cache_src = nlp.cache_key_for_split(system, prompt) if (system and nlp is not None) else (f"{system}\n{prompt}" if system else prompt)
+    key = hashlib.sha256(cache_src.encode()).hexdigest()
     row = con.execute("SELECT value FROM llm_cache WHERE key=?", (key,)).fetchone()
     if row:
         return json.loads(row["value"])
     # Groq is the main model (the prompt was tuned and benchmarked on it). Gemini is only a safety net, used when Groq has
     # nothing left, and only if a key is set; it was NOT benchmarked on Tanglish. Better than the crude keyword rules.
-    fns = [_groq] + ([_gemini] if os.getenv("GEMINI_API_KEY") else [])
+    fns = [lambda p: _groq(p, system=system)] + ([lambda p: _gemini(f"{system}\n\n{p}" if system else p)] if os.getenv("GEMINI_API_KEY") else [])
     for n, fn in enumerate(fns):
         last = n == len(fns) - 1
         for attempt in range(3):
@@ -465,6 +482,8 @@ RESOLVED_RE = re.compile(r"cleared|clear now|resolved|reopened|back to normal|mo
 ONGOING_RE = re.compile(r"\bstill\b|ongoing|right now|currently|stuck|not moving|nikkudhu|nikkuthu", re.I)
 
 def detect_language(t):
+    if nlp is not None:
+        return nlp.detect_language_v2(t)
     if TAMIL_RE.search(t):
         return "mixed" if re.search(r"[A-Za-z]{3,}", t) else "tamil"
     return "tanglish" if TANGLISH_RE.search(t) else "english"
@@ -472,10 +491,14 @@ def detect_language(t):
 def normalize(ext, text):
     """Fill/repair the analysis fields so downstream code can rely on them (LLM output or rules)."""
     ext = dict(ext)
-    if ext.get("language") not in ("english", "tamil", "tanglish", "mixed"):
+    if nlp is not None:
+        ext["language"] = nlp.detect_language_v2(text)  # deterministic script check fixes mixed=0%
+    elif ext.get("language") not in ("english", "tamil", "tanglish", "mixed"):
         ext["language"] = detect_language(text)
     elif ext["language"] == "tamil" and not TAMIL_RE.search(text):
         ext["language"] = "tanglish"                # Tamil words in Latin letters are Tanglish, whatever the LLM says
+    if nlp is not None:
+        ext = nlp.refine_extraction(ext, text, GAZ)     # time parser + category & place tie-breakers
     if ext.get("status") not in ("ongoing", "resolved"):
         ext["status"] = "resolved" if RESOLVED_RE.search(text) else "ongoing" if ONGOING_RE.search(text) else "unknown"
     if ext.get("sentiment") not in ("urgent", "frustrated", "concerned", "neutral"):
@@ -587,7 +610,11 @@ def misplaced(e, text):
 def _ask(con, posts):
     """-> {index: answer} for the posts the AI answered, without the answers that belong to another post."""
     numbered = "\n".join(f"[{i}] {posted_note(p)}{p['text'][:600]}" for i, p in enumerate(posts))
-    out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
+    if nlp is not None:
+        sys_p, usr_p = nlp.split_extract_prompt(EXTRACT_PROMPT, SUB_GUIDE, numbered)
+        out = llm_json(con, usr_p, system=sys_p)
+    else:
+        out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:
@@ -640,6 +667,11 @@ def classify_report(con, inc_id, post):
         best = max(best, sim)
         if sim >= COPY_SIM or (post.get("image_url") and post["image_url"] == row["image_url"]):
             return "copy", best
+        if nlp is not None:
+            sem_dup, sem_score = nlp.is_semantic_copy(post["text"], row["text"], GAZ)
+            best = max(best, sem_score)
+            if sem_dup:
+                return "copy", best
     if any(row["author_hash"] == post["author_hash"] for row in rows):
         return "update", best
     vid = story.video_id(post.get("url"))
