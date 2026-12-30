@@ -73,9 +73,22 @@ def today():
     """The Chennai calendar date."""
     return datetime.now(timezone.utc).astimezone(IST).date()
 
+def report_day(iso):
+    """Which daily report a post belongs to: by the time it was posted, from settings.DAY_START to the same hour of the next day."""
+    return (parse_time(iso).astimezone(IST) - timedelta(hours=settings.DAY_START)).date()
+
+def report_today():
+    """The date whose report is being filled now. Before DAY_START that is still yesterday's."""
+    return report_day(now_iso())
+
+def day_begins(d):
+    """The first moment of a daily report, in UTC."""
+    return datetime(d.year, d.month, d.day, settings.DAY_START, tzinfo=IST).astimezone(timezone.utc)
+
 def _clock(con):
     """Dates used by OPEN_SQL, read from this module's clock so a frozen snapshot and the tests see the same day everywhere."""
     con.create_function("today_ist", 0, lambda: today().isoformat())
+    con.create_function("report_day", 1, lambda iso: report_day(iso).isoformat() if iso else "")
     con.create_function("service_since", 0, lambda: (datetime.now(timezone.utc) - timedelta(days=SERVICE_DAYS)).isoformat())
 
 def db():
@@ -1305,9 +1318,9 @@ def _since(days=0, hours=0):
     return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).isoformat()
 
 def _until(on):
-    """The last moment of a Chennai date, or now. Statistics for a past date look back from there."""
+    """The last moment of a date's report, or now. Statistics for a past date look back from there."""
     now = datetime.now(timezone.utc)
-    return min(now, datetime.fromisoformat(f"{on}T00:00:00+05:30").astimezone(timezone.utc) + timedelta(days=1, seconds=-1)) if on else now
+    return min(now, day_begins(datetime.strptime(on, "%Y-%m-%d").date() + timedelta(days=1)) - timedelta(seconds=1)) if on else now
 
 def _only(subs):
     """SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query."""
@@ -1345,7 +1358,7 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None
     import details
     rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
                        "WHERE lat IS NOT NULL AND " + (days_on(on) + " AND ?=?" if on else OPEN_SQL) + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND (status != 'resolved' OR ?) "
-                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con) + " ORDER BY severity DESC", (1, 1, on != today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
+                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con) + " ORDER BY severity DESC", (1, 1, on != report_today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
     groups = []
     for r in rows:
         for g in groups:
@@ -1378,9 +1391,9 @@ def heat_points(con, days=7, category=None, include_feed=False, on=None):
 
 def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
     """Incidents and reports per day, plus per-category change between the two halves of the window."""
-    last = datetime.strptime(on, "%Y-%m-%d").date() if on else today()
+    last = datetime.strptime(on, "%Y-%m-%d").date() if on else report_today()
     labels = [(last - timedelta(days=d)).isoformat() for d in range(days - 1, -1, -1)]
-    since = datetime.fromisoformat(f"{labels[0]}T00:00:00+05:30").astimezone(timezone.utc).isoformat()
+    since = day_begins(last - timedelta(days=days - 1)).isoformat()
     per = {d: {"incidents": 0, "reports": 0} for d in labels}
     half = max(1, days // 2)
     cut = labels[-half]          # dates >= cut are the recent half
@@ -1388,7 +1401,7 @@ def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
     recent_sub, prev_sub = collections.Counter(), collections.Counter()
     for r in con.execute("SELECT category, sub_category, first_seen FROM incidents WHERE first_seen >= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
                          + ("" if include_feed else PEOPLE) + _only(subs), (since,)):
-        d = _day(r["first_seen"])
+        d = report_day(r["first_seen"]).isoformat()
         if d not in per:
             continue
         per[d]["incidents"] += 1
@@ -1396,7 +1409,7 @@ def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
         (recent_sub if d >= cut else prev_sub)[r["sub_category"] or r["category"]] += 1
     for r in con.execute("SELECT r.posted_at FROM incident_reports r JOIN incidents i ON i.id=r.incident_id "
                          "WHERE r.source NOT IN ('tomtom','railway') AND COALESCE(r.is_test, 0)=0 AND COALESCE(r.relation, 'original') != 'copy' AND r.posted_at IS NOT NULL" + _only(subs)):
-        d = _day(r["posted_at"])
+        d = report_day(r["posted_at"]).isoformat()
         if d in per:
             per[d]["reports"] += 1
     change = [{"category": c, "recent": recent[c], "previous": prev[c],
@@ -1405,7 +1418,7 @@ def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
     known = {r["date"] for r in con.execute("SELECT date FROM day_records WHERE sources != '{}'")}      # a date nobody read has no count, not a zero
     return {"days": [{"date": d, **per[d], "recorded": d in known or per[d]["reports"] > 0} for d in labels], "category_change": change,
             "sub_change": [{"category": c, "recent": recent_sub[c], "previous": prev_sub[c]} for c in sorted(set(recent_sub) | set(prev_sub))], "recent_window_days": half,
-            "note": "Counts of reports and incidents, not measured traffic. Dates are Chennai dates; coverage depends on the sources collected."}
+            "note": "Counts of reports and incidents, not measured traffic. A date runs from 6 AM to 6 AM, Chennai time; coverage depends on the sources collected."}
 
 def days_on(on):
     import days
@@ -1837,7 +1850,7 @@ def process_batch(con, limit=10):
     hold = time.time() < _ai["until"]
     posts = con.execute("SELECT * FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?) "
                         + ("AND (source IN ('railway', 'citizen', 'demo') OR fetched_at < ?) " if hold else "AND ? != '' ")
-                        + "ORDER BY fetched_at LIMIT ?", (now_iso(), (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(), limit)).fetchall()
+                        + "ORDER BY source NOT IN ('citizen', 'demo'), report_day(posted_at), fetched_at LIMIT ?", (now_iso(), (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(), limit)).fetchall()
     if not posts:
         return 0
     posts = [dict(p) for p in posts]
@@ -1958,7 +1971,7 @@ def reverify_pending(con):
         verify(con, dict(inc)); con.commit()
 
 def nothing_waiting(con):
-    """Has everything that was fetched been read? Posts that wait for the AI count as waiting, so a day is not closed without them."""
+    """Has everything that was fetched been read? Posts that wait for the AI count as waiting."""
     return not con.execute("SELECT 1 FROM raw_posts WHERE processed=0 LIMIT 1").fetchone()
 
 def verify_new(con):
@@ -2011,13 +2024,13 @@ def run_forever(stop=None):
     last_sweep = 0
     while not (stop and stop.is_set()):
         try:
+            days.close_due(con)                          # at the publish hour, also while posts are still waiting
             n = process_batch(con) or verify_new(con)
             if n:
                 days.update(con)
             if time.time() - last_sweep > 300:
                 refresh_statuses(con); con.commit(); days.update(con); last_sweep = time.time()
             if not n and nothing_waiting(con):
-                days.close_due(con)
                 n = details.run(con)
             if reverify_due(con, last_reverify, time.time()):
                 last_reverify = time.time(); reverify_pending(con); con.commit()

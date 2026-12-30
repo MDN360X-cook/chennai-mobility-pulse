@@ -277,6 +277,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                         </span>
                         <DataLabelBadge label={item.dataOrigin} size="sm" />
                       </div>
+                      {item.reviewStatus === 'pending' && <span className="block mt-1 text-[11px] text-[#5A6472]">Not checked by staff</span>}
                     </td>
                   </tr>
                 );

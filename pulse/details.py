@@ -319,7 +319,10 @@ def _budget(con, take=False):
 def wanted(con):
     """Incidents on the pages of today and the two days before, and those behind the top repeated problems, whose reports changed since they were last described."""
     import days, repeated
-    ids = [r[0] for r in con.execute("SELECT id FROM incidents WHERE " + days.ON(dates.today().isoformat()) + " ORDER BY severity DESC")]
+    import pipeline as p
+    now = p.report_today()                               # the day that is published next comes first, then the day being filled
+    ids = [r[0] for d in ([now - timedelta(days=1), now] if days.preparing(con) else [now])
+           for r in con.execute("SELECT i.id FROM incidents i JOIN incident_days x ON x.incident_id=i.id WHERE x.date=? AND i.verification != 'rejected' AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') ORDER BY i.severity DESC", (d.isoformat(),))]
     ids += [r[0] for r in con.execute("SELECT i.id FROM incidents i JOIN incident_days d ON d.incident_id=i.id WHERE d.date >= ? AND i.verification != 'rejected' AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') "
                                       "GROUP BY i.id ORDER BY max(d.date) DESC, i.severity DESC", ((dates.today() - timedelta(days=2)).isoformat(),))]
     ids += [i for g in repeated.groups(con)["groups"][:5] for i in g["ids"]]

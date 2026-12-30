@@ -21,6 +21,19 @@ DB = os.path.abspath(os.getenv("PULSE_DB") or os.path.join(HERE, "pulse.db"))
 ORIGINS = [o.strip().rstrip("/") for o in (os.getenv("ALLOWED_ORIGINS") or "http://127.0.0.1:8000,http://localhost:8000").split(",") if o.strip()]
 KEEP_BACKUPS = 7
 
+def _hour(name, default, low=0):
+    try:
+        return min(23, max(low, int(os.getenv(name) or default)))
+    except ValueError:
+        log.warning("%s is not a number; using %d", name, default)
+        return max(low, default)
+
+# The daily cycle, Chennai time. The report of a date runs from DAY_START that day to DAY_START the next; FETCH_HOUR reads it, PUBLISH_HOUR shows it
+DAY_START = _hour("DAY_START", 6)
+FETCH_HOUR = _hour("FETCH_HOUR", 6, DAY_START)           # not before the day has ended
+PUBLISH_HOUR = _hour("PUBLISH_HOUR", 9, FETCH_HOUR)
+PUBLISH_CONFIRMED_ONLY = os.getenv("PUBLISH_CONFIRMED_ONLY") == "1"      # off until CUMTA decides who reviews and when
+
 
 def is_local(host):
     return host in ("localhost", "::1", "[::1]") or bool(re.fullmatch(r"127\.\d+\.\d+\.\d+", host or ""))

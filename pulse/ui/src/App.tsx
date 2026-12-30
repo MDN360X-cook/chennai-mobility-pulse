@@ -144,7 +144,7 @@ function Dashboard() {
   const [waiting, setWaiting] = useState<{ id: string; date: string } | null>(null);
   const openFromMap = (id: string, firstSeen: string) => {
     if (live.incidents.some((i) => i.id === id)) return openIncident(id);
-    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(firstSeen));
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.parse(firstSeen) - (day.cycle?.day_start ?? 6) * 3_600_000));      // a day runs from 6 AM to 6 AM
     setWaiting({ id, date });
     day.setDate(date);
   };

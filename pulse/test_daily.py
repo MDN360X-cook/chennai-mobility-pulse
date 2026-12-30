@@ -6,9 +6,9 @@ p.DB = c.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); c.db().clo
 assert p.DAILY and c.DAILY and p.ACTIVE_HOURS == 24
 ist = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=c.IST)
 at = lambda x: x.astimezone(timezone.utc).isoformat()
-assert not c.fetch_due(at(ist(28, 9, 5)), ist(29, 8, 59))          # before 9: wait
-assert c.fetch_due(at(ist(28, 9, 5)), ist(29, 9, 1)) and c.fetch_due(at(ist(28, 9, 5)), ist(29, 18))   # laptop was off at 9: catch up
-assert not c.fetch_due(at(ist(29, 9, 4)), ist(29, 18)) and c.fetch_due(at(ist(29, 8, 30)), ist(29, 9, 30))
+assert not c.fetch_due(at(ist(28, 6, 5)), ist(29, 5, 59))          # before 6: wait
+assert c.fetch_due(at(ist(28, 6, 5)), ist(29, 6, 1)) and c.fetch_due(at(ist(28, 6, 5)), ist(29, 18))   # laptop was off at 6: catch up
+assert not c.fetch_due(at(ist(29, 6, 4)), ist(29, 18)) and c.fetch_due(at(ist(29, 5, 30)), ist(29, 6, 30))
 
 ago = lambda h: (datetime.now(timezone.utc) - timedelta(hours=h)).isoformat()
 def add(sid, text, h, src="news"):

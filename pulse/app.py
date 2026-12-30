@@ -88,13 +88,13 @@ def _date(text):
         d = datetime.strptime(text, "%Y-%m-%d").date()
     except ValueError:
         raise HTTPException(400, "Write the date as YYYY-MM-DD, for example 2026-12-29.")
-    if d > pipeline.today():
+    if d > pipeline.report_today():
         raise HTTPException(404, "That date has not come yet.")
     return d.isoformat()
 
 def incident_rows(con, since_updated=None, ids=None, on=None):
     """The incidents of one date's record (`on`), or of today's. `ids` asks for exactly those instead."""
-    today = pipeline.today().isoformat()
+    today = pipeline.report_today().isoformat()
     past = on is not None and on != today
     if on and ids is None:
         q, args = "SELECT * FROM incidents WHERE " + days.ON(on), []
@@ -119,6 +119,8 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d = dict(inc)
         rec = of_day.get(d["id"])
         d["day"] = rec and {"date": rec["date"], **{k: rec[k] for k in ("state", "day_no", "n_reports", "first_report", "last_report", "added_at")}}
+        if rec and rec["state"] == "earlier":                # reported on this date, about something that happened before it
+            d["day"]["happened"] = con.execute("SELECT min(date) FROM incident_days WHERE incident_id=?", (d["id"],)).fetchone()[0]
         if past and rec:                                       # as it stood on that day
             d.update({k: rec[k] for k in ("severity", "severity_band", "verification", "verify_confidence", "status", "main_category", "sub_category", "place")})
         d["evidence"] = json.loads(d["evidence"] or "[]")
@@ -403,7 +405,7 @@ class PlannedAction(BaseModel):
 def api_planned(date: str = ""):
     """Announced closures and cancellations, soonest first. They are plans, never counted as incidents."""
     on = _date(date)
-    return _with_db(lambda c: planned.listing(c, on if on != pipeline.today().isoformat() else None))
+    return _with_db(lambda c: planned.listing(c, on if on != pipeline.report_today().isoformat() else None))
 
 @app.post("/api/planned/{event_id}/action")
 def api_planned_action(event_id: int, a: PlannedAction):
@@ -629,7 +631,7 @@ def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = 
 def api_trends(date: str = ""):
     """Emerging bursts (now only), recurring problems of the 30 days up to `date`, and status changes (resolution tracking)."""
     on = _date(date)
-    past, until = bool(on) and on != pipeline.today().isoformat(), pipeline._until(on)
+    past, until = bool(on) and on != pipeline.report_today().isoformat(), pipeline._until(on)
     con = pipeline.db()
     try:
         recurring = [{"place": g["where"], "category": g["sub_category"], "sub_category": g["sub_category"], "days": g["days"], "incidents": g["incidents"]}
@@ -679,7 +681,7 @@ class CommitmentIn(BaseModel):
 @app.get("/api/commitments")
 def api_commitments(date: str = ""):
     on = _date(date)
-    return _with_db(lambda c: {"commitments": commitments.listing(c, on if on != pipeline.today().isoformat() else None)})
+    return _with_db(lambda c: {"commitments": commitments.listing(c, on if on != pipeline.report_today().isoformat() else None)})
 
 @app.post("/api/commitments")
 def api_commitment_add(b: CommitmentIn):
@@ -869,7 +871,7 @@ def api_location(inc_id: int):
 @app.get("/api/days")
 def api_days():
     """Every Chennai date from the first record to today, each with its state, totals and sources."""
-    return _with_db(lambda c: {"today": pipeline.today().isoformat(), "days": days.listing(c, JOB_NAMES)})
+    return _with_db(lambda c: {**days.cycle(c), "days": days.listing(c, JOB_NAMES)})
 
 @app.get("/api/days/{date}")
 def api_day(date: str):
@@ -883,7 +885,7 @@ EXPORT_COLUMNS = ["date", "id", "main_category", "sub_category", "place", "day",
 def api_export(date: str = "", subs: str = ""):
     """One date's record as a CSV file."""
     import csv, io
-    on, keep = _date(date) or pipeline.today().isoformat(), _subs(subs)
+    on, keep = _date(date) or pipeline.report_today().isoformat(), _subs(subs)
     def run(c):
         out = io.StringIO()
         w = csv.writer(out)
@@ -946,7 +948,7 @@ def api_sync(b: SyncReq | None = None):
 
 @app.get("/incidents")
 def incidents(date: str = ""):
-    on = _date(date) or pipeline.today().isoformat()
+    on = _date(date) or pipeline.report_today().isoformat()
     con = pipeline.db()
     try:
         rows = incident_rows(con, on=on)
@@ -967,7 +969,7 @@ async def events():
         while True:
             con = pipeline.db()
             try:
-                rows = incident_rows(con, last, on=pipeline.today().isoformat())
+                rows = incident_rows(con, last, on=pipeline.report_today().isoformat())
             finally:
                 con.close()
             if rows:

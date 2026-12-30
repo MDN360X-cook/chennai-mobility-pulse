@@ -160,7 +160,7 @@ assert con.execute("SELECT count(*) FROM incident_reports").fetchone()[0] == 4 a
 # ---- the seven searches: a week the first time, then since the last read; the same headline of the same paper is stored once
 f = c.transit_feeds(None); assert len(f) == 7 and all("when%3A168h" in x for x in f)
 now = datetime(2026, 12, 27, 6, tzinfo=timezone.utc)
-assert "when%3A56h" in c.transit_feeds((now - timedelta(hours=50)).isoformat(), now)[0] and "when%3A24h" in c.transit_feeds((now - timedelta(hours=2)).isoformat(), now)[0]
+assert "when%3A56h" in c.transit_feeds((now - timedelta(hours=50)).isoformat(), now)[0] and "when%3A30h" in c.transit_feeds((now - timedelta(hours=2)).isoformat(), now)[0]
 class R:
     ok, status_code = True, 200
     def raise_for_status(self): pass

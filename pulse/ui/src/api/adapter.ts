@@ -50,7 +50,7 @@ export interface BackendIncident {
   start_date?: string | null;
   end_date?: string | null;
   /** this incident in the record of the chosen date */
-  day?: { date: string; state: 'new' | 'continuing' | 'resolved'; day_no: number; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
+  day?: { date: string; state: 'new' | 'continuing' | 'resolved' | 'earlier'; day_no: number; /** when it happened, if it was reported on a later date */ happened?: string; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
   /** the notice that announced it beforehand */
   planned?: { start_date: string | null; end_date: string | null; announced_at: string; sources: { source: string; url: string; text: string | null }[]; history: { at: string; what: string }[] } | null;
   first_seen: string;
@@ -275,10 +275,12 @@ export const dateRange = (a?: string | null, b?: string | null) => {
   return a && b ? (a === b ? f(a) : `${f(a)} to ${f(b)}`) : b ? `until ${f(b)}` : a ? `from ${f(a)}` : '';
 };
 
-/** "Continuing, day 3", and when it was added to a record that was already closed */
+const dmy = (d: string) => d.split('-').reverse().join('/');
+/** "Continuing, day 3", "Reported 29/12/2026, happened 27/12/2026", and when it was added to a record that was already closed */
 const dayNote = (inc: BackendIncident) => {
   const d = inc.day;
   if (!d) return '';
+  if (d.state === 'earlier') return `Reported ${dmy(d.date)}, happened ${dmy(d.happened ?? d.date)}`;
   const state = d.state === 'new' ? 'New' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
   return state + (d.added_at ? ` · Added later, ${fmtTime(d.added_at)}` : '');
 };

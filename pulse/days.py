@@ -1,12 +1,15 @@
 """
-Daily records, like CCTV recordings: every Chennai calendar date keeps its own list of incidents.
+Daily records, like CCTV recordings: every date keeps its own list of incidents. The report of a date holds the posts published from
+6 AM that day to 6 AM the next (settings.DAY_START); the dates a report states for the event itself are calendar dates.
 
-incident_days holds one row per incident per date on which it was active, with how it looked on that day. day_records says whether a date
-is still open or final, what was read for it and what could not be read. A date is open while it is today, and is closed after the next
-morning's fetch has been read. A final date never changes silently: a late report is marked "Added later", a reviewer's correction is
-written to day_log.
+incident_days holds one row per incident per date: the dates on which it was active, and the date on which it was reported when that is
+later (state 'earlier': "Reported 29/12, happened 27/12"). day_records says whether a date is open or final, when it was published, what
+was read for it and what could not be read. A date is filled while it is today, completed by the next 6 AM fetch, published at 9 AM and
+final when every post of it was read. A final date never changes silently: a late report is marked "Added later", a reviewer's correction
+is written to day_log.
 """
 import json, logging
+import settings
 from datetime import date, datetime, timedelta, timezone
 import pipeline as p
 import story
@@ -33,9 +36,8 @@ def init(con):
     CREATE TABLE IF NOT EXISTS day_log(
         id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, incident_id INTEGER, at TEXT, what TEXT, note TEXT);
     """)
-
-def ist_date(iso):
-    return p.parse_time(iso).astimezone(p.IST).date()
+    if "published_at" not in [r[1] for r in con.execute("PRAGMA table_info(day_records)")]:
+        con.execute("ALTER TABLE day_records ADD COLUMN published_at TEXT")
 
 def _dates(a, b):
     while a <= b:
@@ -44,23 +46,43 @@ def _dates(a, b):
 
 def _counts(con, inc_id):
     """People's and railway reports only: an incident made of test reports or old TomTom records is in no daily record."""
-    return con.execute("SELECT posted_at, source, url FROM incident_reports WHERE incident_id=? AND source != 'tomtom' AND COALESCE(is_test, 0)=0 ORDER BY posted_at",
+    return con.execute("SELECT posted_at, source, url, text FROM incident_reports WHERE incident_id=? AND source != 'tomtom' AND COALESCE(is_test, 0)=0 ORDER BY posted_at",
                        (inc_id,)).fetchall()
 
-def active_dates(inc, reports, today):
+def _solved(inc):
+    """The date on which it ended. When the clock ended it because the stated last day had passed, that is the day after, also at 00:05."""
+    if not inc["resolved_at"] or inc["status"] != "resolved":
+        return None
+    at = p.parse_time(inc["resolved_at"]).astimezone(p.IST).date()
+    return at if inc["end_date"] and at.isoformat() > inc["end_date"] else p.report_day(inc["resolved_at"])
+
+def happened(con, inc, reports, first):
+    """The day the event itself happened, when the reports state one before the day they arrived. Else None: a date is never guessed."""
+    import details
+    if inc["start_date"] or inc["stays"] or inc["kind"] == "service_issue":
+        return None
+    when = details.event_day(dict(inc), reports)
+    if when["label"] != "stated":
+        row = con.execute("SELECT data FROM incident_details WHERE incident_id=?", (inc["id"],)).fetchone()
+        when = {"iso": json.loads(row["data"] or "{}").get("day") if row else None}
+    d = date.fromisoformat(when["iso"][:10]) if when["iso"] else None
+    return d if d and d < first else None
+
+def active_dates(inc, reports, today, event=None):
     """-> [date, ...] up to today: the days with a report, every day a notice covers, a closure until it reopens, and a complaint for a week
-    after its latest report. Reports count on the day they were posted."""
-    seen = sorted({ist_date(r["posted_at"]) for r in reports if r["posted_at"]})
+    after its latest report. Reports count in the daily report they arrived in (p.report_day). `event` is the stated day of an event that was
+    reported later; it is active on that day, and the day it was first reported on is kept too."""
+    seen = sorted({p.report_day(r["posted_at"]) for r in reports if r["posted_at"]})
     if not seen:
         return []
-    news = sorted({ist_date(r["posted_at"]) for r in reports if r["posted_at"] and not story.is_comment(r["url"])})
+    news = sorted({p.report_day(r["posted_at"]) for r in reports if r["posted_at"] and not story.is_comment(r["url"])})
     seen = news or seen                                  # a comment is written whenever somebody watches the video
     if inc["category"] == "accident":
         seen = seen[:1]                                  # a crash happens on one day; the stories that follow do not repeat it
     first, last = seen[0], seen[-1]
     start = date.fromisoformat(inc["start_date"]) if inc["start_date"] else None
     end = date.fromisoformat(inc["end_date"]) if inc["end_date"] else None
-    solved = ist_date(inc["resolved_at"]) if inc["resolved_at"] and inc["status"] == "resolved" else None
+    solved = _solved(inc)
     days = set(seen)
     if end or start and inc["scope"] != "point" and not inc["stays"]:
         days |= set(_dates(start or first, min(end or start, today)))
@@ -71,9 +93,11 @@ def active_dates(inc, reports, today):
         for d in seen:
             days |= set(_dates(d, min(today, d + timedelta(days=p.SERVICE_DAYS), solved or today)))
     if start:
-        days = {d for d in days if d >= start}           # before it starts it is a plan, not an incident of that day
+        days = {d for d in days if d >= start} or {start}      # before it starts it is a plan; reported the evening before, it is on its own day
     if end:
         days = {d for d in days if d <= end or d in seen}
+    if event:
+        days.add(event)
     return sorted(d for d in days if d <= today)
 
 def rows_for(con, inc, today):
@@ -81,15 +105,19 @@ def rows_for(con, inc, today):
     if inc["verification"] == "rejected" or inc["review_status"] in ("rejected", "merged"):
         return {}
     reports = _counts(con, inc["id"])
-    days, out = active_dates(inc, reports, today), {}
-    solved = ist_date(inc["resolved_at"]) if inc["resolved_at"] and inc["status"] == "resolved" else None
+    arrived = [p.report_day(r["posted_at"]) for r in reports if r["posted_at"]]
+    event = happened(con, inc, reports, min(arrived)) if arrived else None
+    days, out = active_dates(inc, reports, today, event), {}
+    end = date.fromisoformat(inc["end_date"]) if inc["end_date"] else None
+    late = lambda d: event and d == min(x for x in days if x != event) or end and d > end      # listed because it was reported then, not because it happened then
+    solved = _solved(inc)
     for d in days:
-        mine = [r["posted_at"] for r in reports if r["posted_at"] and ist_date(r["posted_at"]) == d]
+        mine = [r["posted_at"] for r in reports if r["posted_at"] and p.report_day(r["posted_at"]) == d]
         now = d == today
         status = inc["status"] if now or d == days[-1] else "ongoing"
         out[d.isoformat()] = dict(
             first_report=min(mine, key=p.parse_time) if mine else None, last_report=max(mine, key=p.parse_time) if mine else None, n_reports=len(mine),
-            state="resolved" if solved == d and status == "resolved" else "new" if d == days[0] else "continuing", day_no=(d - days[0]).days + 1,
+            state="earlier" if late(d) else "resolved" if solved == d and status == "resolved" else "new" if d == days[0] else "continuing", day_no=(d - days[0]).days + 1,
             severity=inc["severity"] if now else max(inc["severity"] or 0, inc["peak_severity"] or 0),
             severity_band=inc["severity_band"] if now else p.band(max(inc["severity"] or 0, inc["peak_severity"] or 0)),
             verification=inc["verification"], verify_confidence=inc["verify_confidence"], status=status,
@@ -111,7 +139,7 @@ def _reviewed_after(con, inc_id, closed_at):
 def update_incident(con, inc_id, today=None):
     """Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave
     a trace: a report that arrived late, and a reviewer's correction. -> the dates that changed"""
-    today = today or p.today()
+    today = today or p.report_today()
     inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
     want = rows_for(con, inc, today) if inc else {}
     have = {r["date"]: dict(r) for r in con.execute("SELECT * FROM incident_days WHERE incident_id=?", (inc_id,))}
@@ -152,20 +180,28 @@ def update_incident(con, inc_id, today=None):
         retotal(con, d)
     return touched
 
+def confirmed_only(d, i=""):
+    """SQL for the setting "publish only confirmed issues" (off): a published date then leaves out what no reviewer has confirmed."""
+    on = settings.PUBLISH_CONFIRMED_ONLY and date.fromisoformat(d) < p.report_today()
+    return f" AND COALESCE({i}review_status, 'pending') IN ('confirmed', 'resolved')" if on else ""
+
 # the railway records of long-distance trains are listed on request and never counted
 COUNTED = ("NOT (COALESCE(i.long_distance, 0)=1 AND NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id AND r.source NOT IN ('tomtom', 'railway')))")
 
-def retotal(con, d):
+def totals(con, d):
     t = {m: {"incidents": 0, "complaints": 0} for m in tx.MAIN_LABEL}
     t["undecided"] = {"incidents": 0, "complaints": 0}
     for r in con.execute("SELECT x.main_category m, i.kind k, count(*) n FROM incident_days x JOIN incidents i ON i.id=x.incident_id WHERE x.date=? AND "
-                         + COUNTED + " GROUP BY 1, 2", (d,)):
+                         + COUNTED + confirmed_only(d, "i.") + " GROUP BY 1, 2", (d,)):
         t.setdefault(r["m"] or "undecided", {"incidents": 0, "complaints": 0})["complaints" if r["k"] == "service_issue" else "incidents"] += r["n"]
-    con.execute("UPDATE day_records SET totals=? WHERE date=?", (json.dumps(t), d))
+    return t
+
+def retotal(con, d):
+    con.execute("UPDATE day_records SET totals=? WHERE date=?", (json.dumps(totals(con, d)), d))
 
 def update(con, everything=False):
     """After new posts were read, and every few minutes: rows for whatever changed since the last time, and for what is still going on."""
-    today = p.today()
+    today = p.report_today()
     con.execute("INSERT OR IGNORE INTO day_records(date) VALUES(?)", (today.isoformat(),))
     mark = (con.execute("SELECT value FROM cursors WHERE source='days_mark'").fetchone() or [""])[0]
     start = p.now_iso()
@@ -184,11 +220,11 @@ def rebuild(con):
     not recorded; what is known is which ones brought a post of that date on the date itself or the day after. Yesterday stays open until the next morning's fetch closes it."""
     if con.execute("SELECT 1 FROM day_records").fetchone():
         return 0
-    today = p.today()
+    today = p.report_today()
     update(con, everything=True)
     for r in con.execute("SELECT source, source_id, posted_at, fetched_at FROM raw_posts WHERE source NOT IN ('tomtom', 'citizen', 'demo') AND COALESCE(is_test, 0)=0 AND posted_at IS NOT NULL").fetchall():
-        d = ist_date(r["posted_at"])
-        if d > today or not r["fetched_at"] or not 0 <= (ist_date(r["fetched_at"]) - d).days <= 1:
+        d = p.report_day(r["posted_at"])
+        if d > today or not r["fetched_at"] or not 0 <= (p.report_day(r["fetched_at"]) - d).days <= 1:
             continue                                     # an old article found weeks later does not mean the source was read then
         job = "find_yt_news_videos" if r["source_id"].startswith("yt:") else SOURCE_JOB.get(r["source"])
         if job:
@@ -216,8 +252,8 @@ def note_source(con, d, job, state, rebuilt=False):
 
 def note_fetch(con, results, since=None):
     """A fetch reads backwards from now to the last good one, so it also fills the gaps of the days in between."""
-    today = p.today()
-    first = max(ist_date(since) if since else today - timedelta(days=1), today - timedelta(days=CATCH_UP_DAYS))
+    today = p.report_today()
+    first = max(p.report_day(since) if since else today - timedelta(days=1), today - timedelta(days=CATCH_UP_DAYS))
     for d in _dates(first, today):
         state = con.execute("SELECT state FROM day_records WHERE date=?", (d.isoformat(),)).fetchone()
         if state and state[0] == "final":
@@ -228,65 +264,115 @@ def note_fetch(con, results, since=None):
             elif r == "failed":
                 note_source(con, d.isoformat(), job, r)
 
+def publish_time(d):
+    """When the report of a date is published: PUBLISH_HOUR on the next morning, in UTC."""
+    n = d + timedelta(days=1)
+    return datetime(n.year, n.month, n.day, settings.PUBLISH_HOUR, tzinfo=p.IST).astimezone(timezone.utc)
+
+def waiting(con, d):
+    """How many posts of a date are fetched but not read yet."""
+    return con.execute("SELECT count(*) FROM raw_posts WHERE processed=0 AND source != 'tomtom' AND (posted_at IS NULL OR report_day(posted_at)=?)", (d,)).fetchone()[0]
+
+def preparing(con):
+    """Is yesterday's report still to be published?"""
+    r = con.execute("SELECT state, published_at FROM day_records WHERE date=?", ((p.report_today() - timedelta(days=1)).isoformat(),)).fetchone()
+    return not r or r["state"] != "final" and not r["published_at"]
+
 def close_due(con):
-    """Close every open date before today, oldest first. Called only when a morning fetch is done and everything it brought was read."""
+    """Publish and close the dates that are due, oldest first. A date is published at PUBLISH_HOUR when the fetch after its end is done, with
+    whatever is ready; it becomes final when all its posts were read, and not before the dates in front of it. -> the dates closed now"""
     want = con.execute("SELECT value FROM cursors WHERE source='close_before'").fetchone()
+    now = datetime.now(timezone.utc)
     if not want:
         return []
-    out = []
+    last = date.fromisoformat(want[0]) - timedelta(days=1)      # the last date that was completely fetched
+    if now < publish_time(last):
+        last -= timedelta(days=1)
+    done = con.execute("SELECT max(date) FROM day_records WHERE state='final'").fetchone()[0]
+    if done and done >= last.isoformat() and not con.execute("SELECT 1 FROM day_records WHERE state='open' AND date <= ?", (last.isoformat(),)).fetchone():
+        return []
+    want, out = [(last + timedelta(days=1)).isoformat()], []
+    due = [r["date"] for r in con.execute("SELECT date FROM day_records WHERE state='open' AND published_at IS NOT NULL AND date <= ? ORDER BY date", (last.isoformat(),))]
+    if due and due[-1] == last.isoformat() and waiting(con, due[0]):
+        return []                                        # published already, and its posts are still being read
     update(con)
     known = [r[0] for r in con.execute("SELECT date FROM day_records ORDER BY date")]
     if known:                                            # days on which the laptop never ran get a record too, which says so
         for d in _dates(max(date.fromisoformat(known[0]), date.fromisoformat(want[0]) - timedelta(days=60)), date.fromisoformat(want[0]) - timedelta(days=1)):
             con.execute("INSERT OR IGNORE INTO day_records(date) VALUES(?)", (d.isoformat(),))
+    held = False
     for r in con.execute("SELECT date FROM day_records WHERE state='open' AND date < ? ORDER BY date", (want[0],)).fetchall():
         retotal(con, r["date"])
+        con.execute("UPDATE day_records SET published_at=COALESCE(published_at, ?) WHERE date=?", (p.now_iso(), r["date"]))
+        if waiting(con, r["date"]) or held:
+            held = True                                  # one day at a time: a later date is not final before this one
+            continue
         con.execute("UPDATE day_records SET state='final', closed_at=? WHERE date=?", (p.now_iso(), r["date"]))
         out.append(r["date"])
-    con.execute("DELETE FROM cursors WHERE source='close_before'")
     con.commit()
     if out:
         log.info("daily record closed: %s", ", ".join(out))
     return out
 
 # ---------------------------------------------------------------- reading
-def _public(r, names, today):
+def phase(r, today, now=None):
+    """partial = being filled now; preparing = complete at the next PUBLISH_HOUR; late = that hour has passed but the morning fetch is not
+    done; published = shown, some posts still to be read; final."""
+    if r["state"] == "final":
+        return "final"
+    if r["published_at"]:
+        return "published"
+    if r["date"] >= today:
+        return "partial"
+    return "preparing" if (now or datetime.now(timezone.utc)) < publish_time(date.fromisoformat(r["date"])) else "late"
+
+def _public(con, r, names, today):
     src = json.loads(r["sources"] or "{}")
     sources = [{"job": k, "name": names.get(k, k), **v} for k, v in src.items()]
     failed = {k for k, v in src.items() if v["state"] == "failed"}
-    totals = json.loads(r["totals"] or "{}")
+    had = totals(con, r["date"]) if settings.PUBLISH_CONFIRMED_ONLY else json.loads(r["totals"] or "{}")
     out = {}
     for m in tx.MAIN_LABEL:
-        t = totals.get(m, {"incidents": 0, "complaints": 0})
+        t = had.get(m, {"incidents": 0, "complaints": 0})
         n = t["incidents"] + t["complaints"]
         # a zero is only a zero when what feeds this category was read
         known = n or any(feeds(k, m) and v["state"] in ("ok", "partly") for k, v in src.items()) and not any(feeds(k, m) for k in failed)
         out[m] = {**t, "total": n if known else None}
-    u = totals.get("undecided", {"incidents": 0, "complaints": 0})
+    u = had.get("undecided", {"incidents": 0, "complaints": 0})
     return {"date": r["date"], "state": "final" if r["state"] == "final" else "open", "is_today": r["date"] == today, "recorded": bool(src) or any(t["total"] for t in out.values()),
-            "fetched": bool(src), "rebuilt": bool(r["rebuilt"]), "closed_at": r["closed_at"], "totals": out, "total": sum(t["total"] or 0 for t in out.values()) + u["incidents"] + u["complaints"],
+            "fetched": bool(src), "rebuilt": bool(r["rebuilt"]), "closed_at": r["closed_at"], "phase": phase(r, today),
+            "publish_at": publish_time(date.fromisoformat(r["date"])).isoformat(), "waiting": 0 if r["state"] == "final" else waiting(con, r["date"]), "totals": out, "total": sum(t["total"] or 0 for t in out.values()) + u["incidents"] + u["complaints"],
             "sources": sources, "failed": [s["name"] for s in sources if s["state"] == "failed"]}
 
 def _missing(d, today):
-    return {"date": d, "state": "open" if d == today else "none", "is_today": d == today, "recorded": False, "fetched": False, "rebuilt": False, "closed_at": None,
+    return {"date": d, "state": "open" if d == today else "none", "is_today": d == today, "recorded": False, "fetched": False, "rebuilt": False, "closed_at": None, "phase": "partial" if d == today else "none",
+            "publish_at": publish_time(date.fromisoformat(d)).isoformat(), "waiting": 0,
             "totals": {m: {"incidents": 0, "complaints": 0, "total": None} for m in tx.MAIN_LABEL}, "total": 0, "sources": [], "failed": []}
 
 def listing(con, names):
     """Every date from the first record to today; a date without a record is in the list and says so."""
-    today = p.today().isoformat()
+    today = p.report_today().isoformat()
     rows = {r["date"]: r for r in con.execute("SELECT * FROM day_records WHERE date <= ? ORDER BY date", (today,))}
     if not rows:
         return [_missing(today, today)]
-    return [_public(rows[d], names, today) if d in rows else _missing(d, today)
+    return [_public(con, rows[d], names, today) if d in rows else _missing(d, today)
             for d in (x.isoformat() for x in _dates(date.fromisoformat(min(rows)), date.fromisoformat(today)))]
 
+def cycle(con):
+    """What the page needs to choose its date: the last published one, and when the next one comes."""
+    today = p.report_today()
+    last = con.execute("SELECT max(date) FROM day_records WHERE (state='final' OR published_at IS NOT NULL) AND date < ?", (today.isoformat(),)).fetchone()[0]
+    y, at = (today - timedelta(days=1)).isoformat(), publish_time(today - timedelta(days=1))
+    return {"today": today.isoformat(), "day_start": settings.DAY_START, "published": last, "preparing": y if preparing(con) else None, "next_update": at.isoformat() if preparing(con) else publish_time(today).isoformat(),
+            "late": preparing(con) and datetime.now(timezone.utc) >= at, "waiting": waiting(con, y), "confirmed_only": settings.PUBLISH_CONFIRMED_ONLY}
+
 def one(con, d, names):
-    today = p.today().isoformat()
+    today = p.report_today().isoformat()
     r = con.execute("SELECT * FROM day_records WHERE date=?", (d,)).fetchone()
-    out = _public(r, names, today) if r else _missing(d, today)
+    out = _public(con, r, names, today) if r else _missing(d, today)
     out["changes"] = [dict(x) for x in con.execute("SELECT incident_id, at, what, note FROM day_log WHERE date=? ORDER BY id", (d,))]
     return out
 
 def ON(d):
     """SQL that keeps the incidents of one date's record. `d` has been checked to be a date."""
-    return f"id IN (SELECT incident_id FROM incident_days WHERE date='{date.fromisoformat(d).isoformat()}')"
+    return f"id IN (SELECT incident_id FROM incident_days WHERE date='{date.fromisoformat(d).isoformat()}')" + confirmed_only(d)

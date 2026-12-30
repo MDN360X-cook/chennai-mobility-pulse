@@ -1,17 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
-import { DayRecord, dmy, shift, useDay } from '../../api/Day';
+import { Cycle, DayRecord, dmy, shift, useDay } from '../../api/Day';
 import { fmtTime } from '../../api/adapter';
 
 const btn = 'border border-[#DDE2E8] bg-[#FFFFFF] text-[#14181F] hover:bg-[#F3F5F8] transition-colors disabled:opacity-40 disabled:hover:bg-[#FFFFFF]';
 
 /** What kind of record this date has, in words. */
 const describe = (r: DayRecord | null, isToday: boolean) => {
-  if (isToday) return r?.fetched ? 'Open, fills as reports arrive' : 'Not fetched yet today. Showing problems that continue from earlier days';
-  if (!r || !r.recorded) return 'Not recorded';
-  const how = r.rebuilt ? 'Rebuilt from saved reports' : 'Recorded';
-  return r.state === 'final' ? how : `${how}, closes after the next 9 AM fetch`;
+  if (isToday) return `Partial: not final until ${r ? when(r.publish_at) : 'tomorrow 9 AM'}${r?.fetched ? '' : '. Not synced yet, so it shows problems that continue from earlier days'}`;
+  if (!r || (!r.recorded && r.phase !== 'preparing' && r.phase !== 'late')) return 'Not recorded';
+  if (r.phase === 'preparing') return `Being prepared, published at ${when(r.publish_at)}`;
+  if (r.phase === 'late') return 'Not published yet: the morning fetch is not done';
+  if (r.phase === 'published') return `Published, ${r.waiting} post${r.waiting === 1 ? '' : 's'} still to be read`;
+  return r.rebuilt ? 'Rebuilt from saved reports' : 'Published';
 };
+const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+/** "9 AM", "tomorrow 9 AM" or "9 AM on 31/12/2026" */
+const when = (iso: string) => {
+  const t = new Date(iso);
+  const hour = t.toLocaleTimeString('en-US', { hour: 'numeric', ...(t.getMinutes() % 30 ? { minute: '2-digit' } : {}), hour12: true, timeZone: 'Asia/Kolkata' });
+  const d = day(t), now = day(new Date());
+  return d === now ? hour : d === shift(now, 1) ? `tomorrow ${hour}` : `${hour} on ${dmy(d)}`;
+};
+/** Beside the last published day, while the next one is on its way. */
+const next = (c: Cycle) =>
+  c.late
+    ? `The report of ${dmy(c.preparing ?? '')} is not ready: the morning fetch is not done`
+    : `Next update at ${new Date(c.next_update).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}`;
 
 const Calendar: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { date, today, days, setDate } = useDay();
@@ -57,7 +72,7 @@ const Calendar: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 /** Previous day, the date (opens a calendar), next day and Today. Every page shows the chosen date. */
 export const DateBar: React.FC = () => {
-  const { date, isToday, record, setDate } = useDay();
+  const { date, today, cycle, isToday, record, setDate } = useDay();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -83,7 +98,7 @@ export const DateBar: React.FC = () => {
           <CalendarDays className="w-3.5 h-3.5 text-[#5A6472]" /> {dmy(date)}
         </button>
         <button onClick={() => setDate(shift(date, 1))} disabled={isToday} aria-label="Next day" title="Next day" className={`p-1.5 ${btn}`}><ChevronRight className="w-4 h-4" /></button>
-        <button onClick={() => setDate('')} aria-pressed={isToday} className={`px-2.5 py-1.5 border font-medium transition-colors ${isToday ? 'bg-[#FFC20E] text-[#14181F] border-[#FFC20E]' : btn}`}>Today</button>
+        <button onClick={() => setDate(today)} aria-pressed={isToday} className={`px-2.5 py-1.5 border font-medium transition-colors ${isToday ? 'bg-[#FFC20E] text-[#14181F] border-[#FFC20E]' : btn}`}>Today</button>
         {open && <Calendar onClose={() => setOpen(false)} />}
       </div>
       <span
@@ -91,6 +106,7 @@ export const DateBar: React.FC = () => {
         title={[read.length ? `Read: ${read.join(', ')}` : 'Which sources were read is not recorded', record?.closed_at ? `Closed ${fmtTime(record.closed_at)}` : ''].filter(Boolean).join('. ')}
       >
         <strong className="text-[#14181F] font-semibold">{describe(record, isToday)}</strong>
+        {cycle?.preparing && date === cycle.published && <strong className="text-[#14181F] font-semibold"> · {next(cycle)}</strong>}
         {read.length > 0 && ` · ${read.length} source${read.length === 1 ? '' : 's'} read`}
         {failed.length > 0 && <span className="text-[#C77700]"> · Could not be read: {failed.join(', ')}</span>}
       </span>

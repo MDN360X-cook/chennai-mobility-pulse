@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DownloadCloud } from 'lucide-react';
 import { useToast } from '../ui/Toast';
+import { useDay } from '../../api/Day';
 
 interface SyncState {
   state: 'idle' | 'running' | 'reading' | 'done';
@@ -20,6 +21,7 @@ const WORD: Record<string, string> = { waiting: 'waiting', reading: 'reading…'
 /** Fetches new data from the sources (the button beside it only reloads this page). Shows each source as it is read, then the real result. */
 export const SyncButton: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const toast = useToast();
+  const { today, setDate } = useDay();
   const [s, setS] = useState<SyncState | null>(null);
   const [open, setOpen] = useState(false);
   const mine = useRef(false);
@@ -70,7 +72,10 @@ export const SyncButton: React.FC<{ onDone: () => void }> = ({ onDone }) => {
       }
       if (key) sessionStorage.setItem('cmp_sync_key', key);
       setS(j);
-      if (r.ok) mine.current = true;
+      if (r.ok) {
+        mine.current = true;
+        setDate(today);                    // what it brings belongs to today's partial report
+      }
     } catch {
       toast('Cannot reach the server.', 'error');
     }
@@ -82,7 +87,7 @@ export const SyncButton: React.FC<{ onDone: () => void }> = ({ onDone }) => {
       <button
         onClick={start}
         aria-busy={busy}
-        title="Fetch new data from the sources now"
+        title="Fetch what was posted since 6 AM today. It goes into today's report, which is final tomorrow at 9 AM"
         className="px-2.5 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-[#14181F] text-xs font-medium transition-colors flex items-center gap-1.5"
       >
         <DownloadCloud className={`w-3.5 h-3.5 text-[#5A6472] ${busy ? 'animate-pulse' : ''}`} />

@@ -586,7 +586,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       <div className="p-4 bg-[#FFFFFF] border-t border-[#DDE2E8] shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-3 text-xs text-[#5A6472]">
           <span>
-            Review: <strong className="text-[#14181F] capitalize">{incident.reviewStatus}</strong>
+            Review: <strong className="text-[#14181F] first-letter:uppercase inline-block">{incident.reviewStatus === 'pending' ? 'Not checked by staff' : incident.reviewStatus}</strong>
             {incident.reviewedBy ? ` by ${incident.reviewedBy}` : ''}
           </span>
           <input

@@ -1,4 +1,4 @@
-"""Daily records, the 9 AM cycle and Sync now. No network, no AI, and a clock that the test moves."""
+"""Daily records from 6 AM to 6 AM, the 6 AM fetch, publishing at 9 AM and Sync now. No network, no AI, and a clock that the test moves."""
 import csv, io, json, os, tempfile, threading, time
 from datetime import datetime, timedelta, timezone
 import requests
@@ -29,7 +29,7 @@ def read(con):
     while p.process_batch(con): pass
     p.refresh_statuses(con); con.commit()
     days.update(con)
-    if p.nothing_waiting(con): return days.close_due(con)
+    return days.close_due(con)
 
 ist = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=p.IST)
 rows = lambda con, d: {r["place"]: dict(r) for r in con.execute("SELECT * FROM incident_days WHERE date=?", (d,))}
@@ -51,7 +51,7 @@ def sources(con, **posts):
 con = fresh()
 clock(29, 12)
 add(con, "Adyar flyover closed for metro work", ist(29, 8))
-add(con, "Accident at Porur, two hurt", ist(28, 23, 50))           # read on the 29th, posted on the 28th
+add(con, "Accident at Porur, two hurt", ist(29, 5, 59))            # one minute before the 29th starts
 read(con)
 assert set(rows(con, "2026-12-28")) == {"Porur"} and set(rows(con, "2026-12-29")) == {"Adyar"}
 assert rows(con, "2026-12-29")["Adyar"]["state"] == "new" and not rows(con, "2026-12-30")       # no future dates in advance
@@ -65,11 +65,68 @@ i = got[0]["id"]
 con.execute("UPDATE incidents SET status='resolved', resolved_at=?, updated_at=? WHERE id=?", (ist(31, 9).astimezone(timezone.utc).isoformat(), p.now_iso(), i)); con.commit()
 days.update(con); clock(2, 10, month=1, year=2027); days.update(con)
 assert rows(con, "2026-12-31")["Adyar"]["state"] == "resolved" and not rows(con, "2027-01-01") and not rows(con, "2027-01-02")
-# midnight in Chennai, not in London: 00:30 on the 30th is 19:00 UTC on the 29th
-con = fresh(); clock(30, 1); add(con, "Accident at Guindy, road blocked", ist(30, 0, 30)); read(con)
-assert set(rows(con, "2026-12-30")) == {"Guindy"} and not rows(con, "2026-12-29")
+# 6 AM in Chennai is the border, not midnight: 5:59 belongs to the day before, 6:00 to the new day
+con = fresh(); clock(30, 5, 59); assert p.report_today().isoformat() == "2026-12-29"
+clock(30, 6); assert p.report_today().isoformat() == "2026-12-30"
+clock(30, 7); add(con, "Accident at Guindy, road blocked", ist(30, 5, 59)); add(con, "Accident at Porur, two hurt", ist(30, 6)); read(con)
+assert set(rows(con, "2026-12-29")) == {"Guindy"} and set(rows(con, "2026-12-30")) == {"Porur"}
+# the change of year: 1 January, 2 AM, is still in the report of 31 December
+con = fresh(); clock(1, 7, month=1, year=2027)
+add(con, "Accident at Guindy, road blocked", datetime(2027, 1, 1, 2, tzinfo=p.IST)); add(con, "Accident at Porur, two hurt", datetime(2027, 1, 1, 6, tzinfo=p.IST)); read(con)
+assert set(rows(con, "2026-12-31")) == {"Guindy"} and set(rows(con, "2027-01-01")) == {"Porur"}
 
-# ---- the 9 AM fetch closes earlier days, only after everything it brought was read
+# ---- 6 AM fetch, 9 AM publishing
+con = fresh(); clock(29, 6)
+c.JOBS = sources(con, poll_rss=[("Accident at Guindy, two hurt", ist(29, 6))]); c.fetch_all(); read(con)
+clock(29, 9, 1); assert read(con) == ["2026-12-28"]                   # the day before, which had nothing
+clock(30, 6, 1); assert c.fetch_due(c.get_cursor(con, "last_fetch"))
+c.JOBS = sources(con, poll_rss=[("Accident at Porur, two hurt", ist(30, 5, 59)), ("Accident at Velachery, two hurt", ist(30, 6))]); c.fetch_all()
+assert read(con) == [] and state(con, "2026-12-29") == "open"          # complete and read, but it is not 9 yet
+day = {x["date"]: x for x in a.api_days()["days"]}
+assert day["2026-12-29"]["phase"] == "preparing" and day["2026-12-30"]["phase"] == "partial"
+cyc = a.api_days(); assert cyc["published"] == "2026-12-28" and cyc["preparing"] == "2026-12-29" and p.parse_time(cyc["next_update"]) == ist(30, 9) and not cyc["late"]
+clock(30, 8, 59); assert days.close_due(con) == []
+add(con, "Accident at Tambaram, two hurt", ist(29, 20))              # still unread when the hour comes
+clock(30, 9); assert days.close_due(con) == []
+cyc, day = a.api_days(), a.api_day("2026-12-29")
+assert cyc["published"] == "2026-12-29" and day["phase"] == "published" and day["waiting"] == 1 and day["state"] == "open"      # what is ready goes out
+assert read(con) == ["2026-12-29"] and set(rows(con, "2026-12-29")) == {"Guindy", "Porur", "Tambaram"} and a.api_day("2026-12-29")["phase"] == "final"
+assert p.parse_time(a.api_days()["next_update"]) == ist(31, 9) and set(rows(con, "2026-12-30")) == {"Velachery"}
+clock(31, 9, 30); assert a.api_days()["late"] and a.api_days()["published"] == "2026-12-29"        # no fetch this morning: nothing is published, and it says so
+
+# ---- Sync now, then the 6 AM fetch: the day is completed and nothing is there twice
+con = fresh(); clock(30, 6); c.JOBS = sources(con, poll_rss=[]); c.fetch_all(); read(con)
+posts = [("Accident at Guindy, two hurt", ist(30, 8)), ("Accident at Porur, two hurt", ist(29, 22))]
+clock(30, 12); c.JOBS = sources(con, poll_rss=posts); assert a.api_sync().status_code == 202
+while c._fetching.locked(): time.sleep(.01)
+read(con)
+assert set(rows(con, "2026-12-30")) == {"Guindy"} and not rows(con, "2026-12-29")                  # from 6 AM today only
+assert a.api_day("2026-12-30")["phase"] == "partial"
+clock(31, 6); c.JOBS = sources(con, poll_rss=posts + [("Accident at Velachery, two hurt", ist(30, 23))]); c.fetch_all(); read(con)
+assert {k: v["n_reports"] for k, v in rows(con, "2026-12-30").items()} == {"Guindy": 1, "Velachery": 1} and set(rows(con, "2026-12-29")) == {"Porur"}
+assert con.execute("SELECT count(*) FROM raw_posts").fetchone()[0] == 3
+
+# ---- reported later than it happened: on its own day, and in the report of the day it arrived, never as new
+con = fresh(); clock(30, 10); add(con, "Accident at Guindy on December 27, two hurt", ist(29, 10)); read(con)
+assert rows(con, "2026-12-27")["Guindy"]["state"] == "new" and rows(con, "2026-12-29")["Guindy"]["state"] == "earlier" and not rows(con, "2026-12-28")
+assert a.incidents("2026-12-29")["incidents"][0]["day"]["happened"] == "2026-12-27"
+
+# ---- the setting "publish only confirmed issues"
+days.settings.PUBLISH_CONFIRMED_ONLY = True
+assert not a.incidents("2026-12-29")["incidents"] and a.api_day("2026-12-29")["total"] == 0
+a.api_review_action(rows(con, "2026-12-29")["Guindy"]["incident_id"], a.ReviewAction(action="confirm", actor="Tester"))
+assert len(a.incidents("2026-12-29")["incidents"]) == 1 and a.api_day("2026-12-29")["total"] == 1
+days.settings.PUBLISH_CONFIRMED_ONLY = False
+
+# ---- reports collected under the old rule (midnight) are moved once, with a note in the log
+import move_days
+con = fresh(); clock(30, 12); add(con, "Accident at Guindy, two hurt", ist(29, 0, 30)); read(con)
+r = dict(rows(con, "2026-12-28")["Guindy"]); i = r.pop("incident_id"); r.pop("date"); r.pop("added_at")
+con.execute("DELETE FROM incident_days"); days._put(con, i, "2026-12-29", r); con.execute("INSERT OR REPLACE INTO day_records(date, state, closed_at) VALUES('2026-12-28', 'final', ?), ('2026-12-29', 'final', ?)", (p.now_iso(), p.now_iso()))
+assert len(move_days.plan(con)) == 2 and move_days.apply(con) == 2 and move_days.apply(con) == 0
+assert set(rows(con, "2026-12-28")) == {"Guindy"} and not rows(con, "2026-12-29") and [x["what"] for x in a.api_day("2026-12-29")["changes"]] == ["moved"]
+
+# ---- the daily fetch closes earlier days, only after everything it brought was read
 con = fresh(); clock(29, 9)
 c.JOBS = sources(con, poll_rss=[("Accident at Guindy, two hurt", ist(29, 7))])
 c.fetch_all(); read(con)
@@ -101,12 +158,13 @@ assert "Porur" not in rows(con, "2026-12-29") and sum(x["what"] == "correction" 
 # ---- the laptop was off for days: every missed date is closed in order, and posts of the last 7 days are taken
 con = fresh(); clock(24, 9)
 c.JOBS = sources(con, poll_rss=[("Accident at Guindy, two hurt", ist(24, 7))]); c.fetch_all(); read(con)
-clock(29, 7, 30)                                                     # next start, before 9: the 28th's fetch was missed too
+clock(29, 5, 30)                                                     # next start, before 6: the 28th's fetch was missed too
 assert c.fetch_due(c.get_cursor(con, "last_fetch")) and c.look_back(con, "poll_rss") == 6
 c.JOBS = sources(con, poll_rss=[("Accident at Porur, two hurt", ist(25, 10)), ("Accident at Velachery, two hurt", ist(27, 10))])
 c.fetch_if_due()
 closed = read(con)
-assert closed == sorted(closed) and closed[-5:] == [f"2026-12-{d}" for d in range(24, 29)], closed
+assert closed == sorted(closed) and closed[-4:] == [f"2026-12-{d}" for d in range(24, 28)], closed      # at 5:30 the 28th is not over yet
+assert c.fetch_due(c.get_cursor(con, "last_fetch"), ist(29, 6, 1))
 assert set(rows(con, "2026-12-25")) == {"Porur"} and set(rows(con, "2026-12-27")) == {"Velachery"}
 assert not c.fetch_due(c.get_cursor(con, "last_fetch"))
 c.JOBS = [(lambda: (_ for _ in ()).throw(AssertionError("fetched twice")), 1)]; c.fetch_if_due()
@@ -153,14 +211,14 @@ a.api_heatmap(date="2026-12-29"); a.api_clusters(date="2026-12-29"); a.api_trend
 con.executescript("DELETE FROM incident_days; DELETE FROM day_records; DELETE FROM day_log; DELETE FROM cursors")
 assert days.rebuild(con) == 1 and days.rebuild(con) == 0
 d29 = a.api_day("2026-12-29")
-assert d29["rebuilt"] and d29["state"] == "open" and names("2026-12-29") == ["Adyar", "Guindy"]       # yesterday is closed by the next 9 AM fetch
+assert d29["rebuilt"] and d29["state"] == "open" and names("2026-12-29") == ["Adyar", "Guindy"]       # yesterday is closed after the next daily fetch
 days.init(con); days.init(con)
 
 # ---- Sync now
 os.environ.pop("SYNC_KEY", None)
 con = fresh(); clock(29, 9); c.JOBS = sources(con, poll_rss=[]); c.fetch_all(); read(con)
 fetched = c.get_cursor(con, "last_fetch")
-clock(30, 8); go, ran = threading.Event(), []
+clock(30, 8); go, ran = threading.Event(), []       # the morning fetch did not run
 def poll_mastodon(): raise requests.ConnectionError("down")
 def slow(): ran.append(1); go.wait(5); c._tally.ok += 1; k = c.db(); add(k, "Accident at Guindy, two hurt", ist(30, 7)); k.close()
 slow.__name__ = "poll_rss"

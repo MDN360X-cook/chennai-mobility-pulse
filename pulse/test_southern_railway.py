@@ -8,7 +8,7 @@ html = f'''<div><a href="{B}30.11.2026 - CHANGES IN PATTERN OF EMU TRAIN SERVICE
 <a href="{B}02.12.2026 - RAIL COACH RESTAURANT AT CHENNAI CENTRAL SUBURBAN - PRESS RELEASE.pdf">x</a>'''
 r = c.parse_sr_list(html, c.SR_PAGE)
 assert [x[0] for x in r] == ["CHANGES IN PATTERN OF EMU TRAIN SERVICES ON 01ST, 03RD & 05TH DECEMBER 2026", "CHANGES IN PATTERN OF EMU SERVICES ON 16 TH NOVEMBER 2026"], r
-assert r[0][2] == datetime(2026, 11, 30, tzinfo=timezone.utc) and " " not in r[0][3]
+assert r[0][2] == datetime(2026, 11, 30, 0, 30, tzinfo=timezone.utc) and " " not in r[0][3]
 
 intro = "According priority to passenger safety and safety of train operations, as a part of ongoing\nengineering works, Line Block/power Block is permitted "
 def notice(ref, body, pre=""): return f"No.PUB/MAS/{ref} Date:30.11.2026\n{pre}{intro}{body} Consequently, the following are the changes.\n1. Train No. 40527, x\n2. Train No:42017, y\n3. Train No. 40527, x"

@@ -76,17 +76,17 @@ Public posts about Chennai traffic and transport are collected from many sources
 | `GEMINI_API_KEY` | Optional | AI backup |
 | `RAILRADAR_API_KEY` | Optional | Indian Railways data (free plan: 100 requests a month) |
 | `BSKY_HANDLE`, `BSKY_APP_PASSWORD` | Optional | Bluesky |
-| `FETCH_MODE`, `FETCH_HOUR`, `ACTIVE_HOURS`, `YT_SEARCH`, `TG_CHANNELS`, `RAILWAY_STATIONS`, `RAILWAY_MIN_DELAY`, `RAILWAY_POLL_MIN`, `ARCTIC_SHIFT`, `REVIEW_KEY`, `SYNC_KEY`, `TOMTOM_DAILY_CAP`, `ALLOW_SIMULATED`, `PULSE_HOST`, `PULSE_PORT`, `PULSE_DB`, `ALLOWED_ORIGINS`, `NO_COLLECTORS` | Optional | Tuning (see section 3) |
+| `FETCH_MODE`, `DAY_START`, `FETCH_HOUR`, `PUBLISH_HOUR`, `PUBLISH_CONFIRMED_ONLY`, `ACTIVE_HOURS`, `YT_SEARCH`, `TG_CHANNELS`, `RAILWAY_STATIONS`, `RAILWAY_MIN_DELAY`, `RAILWAY_POLL_MIN`, `ARCTIC_SHIFT`, `REVIEW_KEY`, `SYNC_KEY`, `TOMTOM_DAILY_CAP`, `ALLOW_SIMULATED`, `PULSE_HOST`, `PULSE_PORT`, `PULSE_DB`, `ALLOWED_ORIGINS`, `NO_COLLECTORS` | Optional | Tuning (see section 3) |
 
 ### Features
-- **Collection:** 12 collector jobs, run once a day at 9 AM or every few minutes in live mode, polite to the sites (robots.txt, rate limits and back-off).
+- **Collection:** 12 collector jobs, run once a day at 6 AM or every few minutes in live mode, polite to the sites (robots.txt, rate limits and back-off).
 - **Understanding:** Tamil and Tanglish reading, 142 known places with exact and fuzzy matching (Tamil names with case endings too), misspelling tolerance.
 - **One event, one incident:** later news of the same crash and comments under a video join the incident they are about.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
 - **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 33 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
 - **Lines and routes:** a bus, metro or suburban problem can belong to a stop, a line, a route or the whole network. A problem without one place gets no pin.
-- **Daily records:** a date bar on every page; each date is closed after the next morning's fetch and changes later only with a trace.
+- **Daily records:** a date bar on every page; each date runs from 6 AM to 6 AM, is published the next morning at 9 AM and changes later only with a trace.
 - **Upcoming:** announced closures and cancellations, kept apart from incidents until a report of the day confirms them.
 - **Sync now:** fetch at once, at most every 10 minutes and 6 times a day.
 - **Report a problem:** a form in English and Tamil.
@@ -166,7 +166,7 @@ Outside Greater Chennai Corporation, GCC and GCTP become "Local authority".
 ## 2. The big picture
 
 ```
-  SOURCES (collectors.py: once a day at 9 AM, or every 1 to 180 min in live mode)
+  SOURCES (collectors.py: once a day at 6 AM, or every 1 to 180 min in live mode)
   Reddit RSS + Arctic Shift | YouTube (news channels, comments)
   News RSS (Google News, The Hindu, Dinamani) | Mastodon | Bluesky | Telegram channels
   Official notices (CMRL, MTC, Southern Railway) | RailRadar trains | typed reports
@@ -223,7 +223,7 @@ Only one server can use port 8000 at a time. Open http://localhost:8000. The Rea
 Without any key it still runs: a rule-based extractor replaces the AI model.
 
 ### When data is fetched
-`FETCH_MODE=daily` (default): every source is read once a day at 9 AM Chennai time (`FETCH_HOUR`). If the app was off at 9, it fetches when it next starts or wakes, and reads back over the missed days (up to 7). The "how often" columns below apply only to `FETCH_MODE=live`, meant for a live demo.
+`FETCH_MODE=daily` (default): the report of a date holds what was posted from 6 AM that day to 6 AM the next (`DAY_START`). Every source is read at 6 AM (`FETCH_HOUR`), the posts are read and checked until 9 AM, and at 9 AM (`PUBLISH_HOUR`) the report of yesterday is published. If the app was off at 6, it fetches when it next starts or wakes; each post still goes to the day it was posted, and missed days (up to 7) are read and closed one at a time, oldest first. The "how often" columns below apply only to `FETCH_MODE=live`, meant for a live demo.
 
 Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOURS`). Closures stay until a report says they ended, a stated end date passes, or a week goes by without a word (then a person is asked). Reports up to 7 days old go to history and analytics only. `python collectors.py --fetch-now` fetches from yesterday until now and re-reads posts that were rejected.
 
@@ -246,7 +246,10 @@ Incidents stay on the live map for 24 hours after their last report (`ACTIVE_HOU
 | `ARCTIC_SHIFT` | Optional | Set `0` to turn off the Reddit archive backup |
 | `REVIEW_KEY` | Optional | A shared key required for review, pin, commitment and message actions |
 | `FETCH_MODE` | No | `daily` (default) or `live` |
-| `FETCH_HOUR` | No | Hour of the daily fetch, Chennai time (default 9) |
+| `DAY_START` | No | Hour at which the report of a date begins, Chennai time (default 6) |
+| `FETCH_HOUR` | No | Hour of the daily fetch (default 6; never before `DAY_START`) |
+| `PUBLISH_HOUR` | No | Hour at which yesterday's report is published (default 9; never before `FETCH_HOUR`) |
+| `PUBLISH_CONFIRMED_ONLY` | No | `1`: a published date shows only issues a reviewer has confirmed. Off until CUMTA decides who reviews and when |
 | `ACTIVE_HOURS` | No | Hours an incident stays on the live map after its last report (default 24) |
 | `YT_SEARCH` | No | Set `1` to also search all of YouTube by keyword. Off by default |
 | `SYNC_KEY` | Optional | A secret word that "Sync now" must send |
@@ -451,7 +454,7 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 
 - **Freshness** (`freshness`): current, ageing, stale by time since the last report; incidents drop off the active list after **24 hours** (`ACTIVE_HOURS`). Pinned incidents never drop off.
 - **Status** (`incident_status`, `refresh_status`, `refresh_statuses`): `ongoing`, `potentially_resolved` (one report says it cleared, or nothing said for 8 hours although the sources were read), `resolved` (two people or an agency say it cleared, or the stated end date passed), `needs_check` (a closure without a word for 7 days), `unknown`. Changes are logged in `status_log`.
-- **Daily records** (`days.py`): `incident_days` keeps how each incident looked on every Chennai date it was active (New, Continuing day N, Resolved). A date closes after the next morning's fetch has been read; a late report is then marked "Added later" and a reviewer's correction is logged in `day_log`. A date whose sources were not read shows "Not recorded", never 0. A crash is listed only on the day it happened, and a comment under a video adds no day.
+- **Daily records** (`days.py`): `incident_days` keeps how each incident looked on every date it was active (New, Continuing day N, Resolved), and on the date it was reported when that was later ("Reported 29/12, happened 27/12"). A date runs from 6 AM to 6 AM, is published at 9 AM and is final when all its posts were read; a late report is then marked "Added later" and a reviewer's correction is logged in `day_log`. A date whose sources were not read shows "Not recorded", never 0. A crash is listed only on the day it happened, and a comment under a video adds no day.
 - **Trend** (`trend`): report rate in the last 30 minutes against the 30 before: rising, steady, fading, quiet.
 - **Emerging** (`emerging`): a place with 3 or more reports in 30 minutes and at least twice its usual rate.
 - **Recurrence** (`recurrence`): the same issue at the same place on different days in 30 days.
@@ -530,7 +533,7 @@ SQLite (`pulse.db`, or the path in `PULSE_DB`), WAL mode, 30 to 60 s timeouts. T
 | `yt_videos` | Headlines of the 7 TV channels, kept 7 days, used as evidence: `video_id, channel, title, intro, published_at` |
 | `related` | Cause and effect links between incidents: `cause_id, effect_id` |
 | `incident_days` | One row per incident per Chennai date: `date, first_report, last_report, n_reports, state, day_no, severity, verification, status, added_at` and more |
-| `day_records` | One row per date: `state (open/final), totals, sources, closed_at, rebuilt` |
+| `day_records` | One row per date: `state (open/final), totals, sources, published_at, closed_at, rebuilt` |
 | `day_log` | What changed in a date after it was closed |
 | `planned_events` | Announced closures: place, line or route, `start_date, end_date, status (planned/review/cancelled/happened/dismissed), note, incident_id` |
 | `planned_sources` | The posts behind each planned event (links only; the text stays in `raw_posts`) |
@@ -649,7 +652,7 @@ Interactive docs: http://localhost:8000/docs
 
 ## 16. Scheduled jobs
 
-**Daily mode (default):** `fetch_all` runs every job below once, one after another, at 9 AM Chennai time (`FETCH_HOUR`). If the computer was off, it runs at the next start. One source failing never stops the rest.
+**Daily mode (default):** `fetch_all` runs every job below once, one after another, at 6 AM Chennai time (`FETCH_HOUR`). If the computer was off, it runs at the next start. One source failing never stops the rest.
 
 **Live mode (`FETCH_MODE=live`):** APScheduler runs each job on its own timer:
 
@@ -668,7 +671,7 @@ Interactive docs: http://localhost:8000/docs
 | `find_yt_news_videos` | 30 min |
 | `find_yt_videos` | 180 min (does nothing unless `YT_SEARCH=1`) |
 
-A missed 9 AM fetch is caught up within 15 minutes of the next start or wake-up, however late the laptop wakes. The time of the fetch is saved as soon as the sources have been read, before any clean-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
+A missed 6 AM fetch is caught up within 15 minutes of the next start or wake-up, however late the laptop wakes. The time of the fetch is saved as soon as the sources have been read, before any clean-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
 
 The pipeline worker is separate (a thread, always looping). The reverify and status sweeps run inside it.
 
@@ -699,7 +702,7 @@ Other parts: `IncidentDetailDrawer` (tabs Overview, Verification, Automated read
 
 Behaviours: loading placeholders, an error banner if the server is unreachable, keyboard shortcut `/` for search, and Esc to close the panel. The category filter and the date are kept in the page address (`?cat=…&date=…`), so a link shows the same view.
 
-**Date bar** (`DateBar.tsx`): its own slim row under the header, with previous, next, Today and a calendar. A past date is a recording; only today updates live. **Sync now** is `SyncButton.tsx`.
+**Date bar** (`DateBar.tsx`): its own slim row under the header, with previous, next, Today and a calendar. Without a date in the address the pages show the last published day; before 9 AM they also say "Next update at 9:00 AM". A past date is a recording; only today, marked "Partial", updates live. **Sync now** is `SyncButton.tsx`.
 
 ## 18. Function reference (every function)
 
@@ -877,7 +880,7 @@ _Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC)._
 | 1002 | `_start_run(kind)` |  |
 | 1013 | `sync_wait(con, now)` | -> (when the next sync may start or None for now, how many are left today). |
 | 1025 | `start_sync()` | Start one sync in the background. -> 'started', 'running' (a sync or the daily fetch is at work) or 'wait'. |
-| 1043 | `_sync()` | Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set. |
+| 1043 | `_sync()` | Adds to today's record. It never closes a day and does not count as the daily fetch, so neither last_fetch nor close_before is set. |
 | 1054 | `fetch_if_due()` | Every 15 minutes: a fetch that was missed (laptop off or asleep), or that got no answer, is done now. |
 | 1060 | `fetch_due(last, now)` | Has today's fetch been missed (laptop off or asleep at the fetch hour)? |
 | 1068 | `_add_daily(s)` |  |
@@ -1358,7 +1361,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | Reddit 429 | The collector backs off automatically; Arctic Shift covers the gap |
 | AI quota used up | Falls back to the 120b model, then Gemini (if keyed). When all are used up, posts wait up to 24 hours instead of being judged by rules |
 | "This site can't be reached" | The server is not running, for example after Windows restarted for an update. Double-click `start.bat` and keep its window open |
-| The header shows yesterday's fetch time after 9 AM | The laptop was off or asleep. It fetches within 15 minutes of waking; or press Sync now |
+| The header shows yesterday's fetch time after 6 AM | The laptop was off or asleep. It fetches within 15 minutes of waking; or press Sync now |
 | Two incidents for one event | Use **Merge** on the review page. Incidents of two main categories are never merged automatically |
 | A source shows "quiet" | No new items recently; check the log line for that collector |
 | New code not showing | Restart the server and press Ctrl+F5 |
@@ -1393,6 +1396,20 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.000 Part B2: the daily cycle, 30 Dec 2026
+
+- **A day runs from 6 AM to 6 AM.** A post belongs to the report of the day on which it was posted (`pipeline.report_day`): 5:59 AM is still the day before. Dates that a report states for the event itself stay calendar dates.
+- **6 AM fetch, 9 AM publishing** (`days.close_due`). The pages open on the last published day. When posts are still waiting at 9, the day is published with what is ready and says how many are waiting; it becomes final when they are read. When the morning fetch has not run, nothing is published and the page says so.
+- **Sync now** takes the news since 6 AM today, opens today's page and marks it "Partial: not final until tomorrow 9 AM". The next fetch completes that day; a post is stored once.
+- **Two dates:** an event whose stated day is earlier than its first report is listed on the day it happened and, as "Reported 29/12, happened 27/12", on the day it was reported. It is never called new there. An announcement made the evening before is listed on the day it starts, as before.
+- **Missed mornings:** the fetch runs when the app starts. Posts are read oldest day first, and days are closed in order.
+- **Not checked by staff** is shown in the table and in the panel until a reviewer decides. `PUBLISH_CONFIRMED_ONLY` (off) would hold such issues back.
+- **Notices that carry only a date** (CMRL, MTC, Southern Railway) count from 6 AM of that date; before, they were stored as 5:30 AM.
+- **Railway records** describe the moment they are read, so the 6 AM reading opens the new day's report.
+- **Moved once** (`move_days.py`, after a backup): 12 reports in 9 incidents, posted between midnight and 6 AM. #350, #351 and #369 now start one day earlier. Each change is in `day_log`.
+- **Backfill** (`backfill.py`) only shows what it would cost: about 6,800 posts and 2,050 AI requests for 28 dates. The backfill itself is not built, because that is weeks of the free quota.
+- New column `day_records.published_at`. Tests changed on purpose: the 9 AM and midnight rules in `test_daily.py` and `test_days.py`, the time of date-only notices in `test_official.py` and `test_southern_railway.py`, and the overlap of the news searches (30 hours, was 24) in `test_transit.py`.
 
 ### 23.00 Part B1: categories and keywords, 30 Dec 2026
 
@@ -1737,7 +1754,7 @@ Dates up to 29 December were rebuilt from saved reports, because daily records b
 ### Known problems
 - Incident #338 is the Sriperumbudur bus crash a second time. It is under MTC Bus because the TV channel's own title says "MTC Bus", and main categories are never merged automatically. A person can settle it on the review page.
 - The Reddit archive did not answer on 30 December, in the 9 AM fetch or in the later sync.
-- The next 9 AM fetch will be the first full one with the fixes of 23.1.
+- The fetch of 31 December, 6 AM, will be the first real one with the 6 AM cycle (23.000).
 
 ### Waiting for a decision
 - The names of the responsible authorities outside Chennai city (CUMTA).

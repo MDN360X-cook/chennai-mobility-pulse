@@ -24,6 +24,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
 import planned, settings, taxonomy
+from settings import DAY_START, FETCH_HOUR
 
 load_dotenv()
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
@@ -67,6 +68,9 @@ def set_cursor(con, src, val):
 def save(con, source, sid, text, author, posted_at, url, lat=None, lon=None, image=None):
     if source == "tomtom":
         raise ValueError("TomTom data must not be stored (terms 11.4 and 11.6.1)")
+    if source == "news" and _only_since["at"] and posted_at and datetime.fromisoformat(posted_at.replace("Z", "+00:00")) < _only_since["at"]:
+        if hasattr(_tally, "ok"): _tally.ok += 1
+        return 0
     author_hash = hashlib.sha256(str(author).encode()).hexdigest()[:16]   # no raw handles stored
     cur = con.execute("INSERT OR IGNORE INTO raw_posts(source,source_id,text,author_hash,posted_at,url,fetched_at,lat,lon,image_url)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -118,6 +122,11 @@ def note_result(con, job, state):
     if state in ("ok", "partly"):
         set_cursor(con, f"read_ok:{job}", now[job]["at"])
 
+def _note_fetched(con, started):
+    """Every report before the day on which the fetch started is complete: its last post was already out. days.close_due publishes them."""
+    import pipeline
+    set_cursor(con, "close_before", pipeline.report_day(started.isoformat()).isoformat())
+
 def live_job(fn):
     """Live mode: a poll that got an answer moves the 'last fetched' time shown in the dashboard."""
     def job():
@@ -125,14 +134,13 @@ def live_job(fn):
         con = db(); note_result(con, fn.__name__, state)
         if state in ("ok", "partly"):
             set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat())
-            now = datetime.now(IST)                      # earlier days are closed after the fetch hour in live mode too
-            if now.hour >= FETCH_HOUR and con.execute("SELECT 1 FROM day_records WHERE state='open' AND date < ?", (now.date().isoformat(),)).fetchone():
-                set_cursor(con, "close_before", now.date().isoformat())
+            _note_fetched(con, datetime.now(timezone.utc))      # earlier days are complete in live mode too
         con.commit(); con.close()
     job.__name__ = fn.__name__
     return job
 
 CATCH_UP_DAYS = 7
+_only_since = {"at": None}                              # Sync now takes only news of the day being filled; what the sites list late is taken by the next daily fetch
 
 def look_back(con, job, now=None):
     """How many days back to read a source: since it last answered, at least 2 days (sites list some items late) and at most 7."""
@@ -248,7 +256,7 @@ def transit_feeds(last, now=None, searches=TRANSIT_SEARCHES):
     """The search addresses. `last` is the ISO time of the last good read of them, or None. A few hours of overlap, because Google lists
     an article some time after it was published."""
     now = now or datetime.now(timezone.utc)
-    hours = 168 if not last else min(168, max(24, int((now - datetime.fromisoformat(last)).total_seconds() // 3600) + 6))
+    hours = 168 if not last else min(168, max(30, int((now - datetime.fromisoformat(last)).total_seconds() // 3600) + 6))
     return [f"https://news.google.com/rss/search?q={quote(f'{q} when:{hours}h')}&hl={'en-IN' if hl == 'en' else 'ta'}&gl=IN&ceid=IN:{hl}" for q, hl in searches]
 
 # Publisher feeds that are already Chennai-only (checked 6 Nov 2026). They carry everything the paper prints, so a headline is kept
@@ -462,6 +470,10 @@ def _clean_title(t):
     t = re.sub(r"^View\s*-\s*", "", t.strip())
     return re.sub(r",?\s*PDF,? opens in new tab\s*$", "", t).strip()
 
+def _dated(y, mo, d):
+    """A notice that carries only a date belongs to the report of that date, so it counts from the hour the day starts."""
+    return datetime(y, mo, d, DAY_START, tzinfo=IST).astimezone(timezone.utc)
+
 def parse_cmrl_press(html, base):
     """Press-release list: each row links to a PDF whose name carries the date (Press-Release-02.11.2026-English.pdf)."""
     out = []
@@ -470,7 +482,7 @@ def parse_cmrl_press(html, base):
         title = _clean_title(a.get_text(" ", strip=True))
         if m and len(title) > 15:
             d, mo, y = map(int, m.groups())
-            out.append((title, "", datetime(y, mo, d, tzinfo=timezone.utc), urljoin(base, a["href"])))
+            out.append((title, "", _dated(y, mo, d), urljoin(base, a["href"])))
     return out
 
 def parse_mtc(html, base):
@@ -485,7 +497,7 @@ def parse_mtc(html, base):
         body = li.get_text(" ", strip=True) if li else ""
         body = re.sub(r"Date:\s*\d{2}/\d{2}/\d{4}", "", body).strip()
         d, mo, y = map(int, m.groups())
-        out.append((h3.get_text(" ", strip=True), body, datetime(y, mo, d, tzinfo=timezone.utc), base))
+        out.append((h3.get_text(" ", strip=True), body, _dated(y, mo, d), base))
     return out
 
 # name -> (page, parser, who). The URL is a real page; the date window below keeps old items out.
@@ -528,7 +540,7 @@ def poll_official():
         for title, body, when, link in items:
             if when < cutoff or not SERVICE_RE.search(f"{title} {body}"):
                 continue
-            text = f"[Official notice: {who}, {when:%d %b %Y}] {title}." + (f" {body}" if body else "")
+            text = f"[Official notice: {who}, {when.astimezone(IST):%d %b %Y}] {title}." + (f" {body}" if body else "")
             sid = f"{name}:{hashlib.sha1((title + link).encode()).hexdigest()[:12]}"
             new += save(con, "official", sid, text[:1500], name, when.isoformat(), link)
     con.commit(); logging.info("official: +%d", new)
@@ -551,7 +563,7 @@ def parse_sr_list(html, base):
         if not m or not SR_TITLE.search(m[4]) or SR_SKIP.search(m[4]):
             continue
         try:
-            when = datetime(int(m[3]), int(m[2]), int(m[1]), tzinfo=timezone.utc)
+            when = _dated(int(m[3]), int(m[2]), int(m[1]))
         except ValueError:
             continue
         title = re.sub(r"\s+", " ", re.sub(r"-?\s*PRESS RELEASE\s*-?", "", m[4], flags=re.I)).strip(" -")
@@ -637,7 +649,7 @@ def poll_southern_railway():
             except Exception as ex:                      # one unreadable PDF must not stop the rest; it is tried again next time
                 logging.warning("southern railway notice failed (%s): %s", title[:60], type(ex).__name__); continue
             new += save(con, "official", f"sr:{hashlib.sha1(link.encode()).hexdigest()[:12]}",
-                        f"[Official notice: Southern Railway, Chennai Division, {when:%d %b %Y}] {title}.", "sr_chennai", when.isoformat(), link)
+                        f"[Official notice: Southern Railway, Chennai Division, {when.astimezone(IST):%d %b %Y}] {title}.", "sr_chennai", when.isoformat(), link)
             time.sleep(1)
         set_cursor(con, "sr_notices", json.dumps(known))
         logging.info("southern railway: %d notices listed, %d with place, hours and dates, +%d new", len(items),
@@ -942,7 +954,6 @@ JOBS = [(poll_railways, RAIL_EVERY_MIN), (poll_tg_web, 5), (poll_rss, 10), (poll
 # The minutes apply to FETCH_MODE=live only. YouTube free quota is 10,000 units a day plus 100 searches: live mode uses about 3,100
 # units and 8 searches, one daily fetch about 25 units and 1 search.
 
-FETCH_HOUR = int(os.getenv("FETCH_HOUR") or 9)          # daily mode: the hour of the fetch, Chennai time
 _fetching = threading.Lock()
 
 def requeue(con, since):
@@ -954,9 +965,9 @@ def requeue(con, since):
     return cur.rowcount
 
 def yesterday():
-    """Start of yesterday, Chennai time, as a UTC ISO string."""
-    d = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
-    return d.astimezone(timezone.utc).isoformat()
+    """Start of yesterday's report, as a UTC ISO string."""
+    import pipeline
+    return pipeline.day_begins(pipeline.report_today() - timedelta(days=1)).isoformat()
 
 def _read_sources():
     """Every source once, one after another. One source failing never stops the rest. -> {job: state}"""
@@ -980,20 +991,22 @@ def _clean_up():
         con.close()                                      # else its unfinished write would keep the database locked
 
 def fetch_all(catch_up=False):
-    """The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due)."""
+    """The daily fetch at FETCH_HOUR. It completes the report of yesterday (from DAY_START to DAY_START) and of every missed day before it; each
+    post goes to the day on which it was posted, however late the fetch runs. days.close_due publishes them at PUBLISH_HOUR."""
     if not _fetching.acquire(blocking=False):
         logging.info("fetch already running"); return
     try:
         logging.info("daily fetch: started")
         _start_run("daily")
-        con = db(); set_cursor(con, "fetch_started", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
+        started = datetime.now(timezone.utc)
+        con = db(); set_cursor(con, "fetch_started", started.isoformat()); con.commit(); con.close()
         result = _read_sources()
         logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
         try:                                             # first note that it is done: nothing after this may make it look undone
             if any(v in ("ok", "partly") for v in result.values()):
                 set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
-                set_cursor(con, "close_before", datetime.now(IST).date().isoformat())
+                _note_fetched(con, started)
             else:
                 logging.warning("daily fetch: no source answered, so it does not count as done")
             con.commit()
@@ -1053,13 +1066,16 @@ def start_sync():
     return "started"
 
 def _sync():
-    """Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set."""
+    """Adds to today's record. It never closes a day and does not count as the daily fetch, so neither last_fetch nor close_before is set."""
+    import pipeline
     try:
+        _only_since["at"] = pipeline.day_begins(pipeline.report_today())
         result = _read_sources()
         if any(v in ("ok", "partly") for v in result.values()):
             con = db(); set_cursor(con, "last_ok", datetime.now(timezone.utc).isoformat()); con.commit(); con.close()
         logging.info("sync: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
     finally:
+        _only_since["at"] = None
         _run["finished_at"] = datetime.now(timezone.utc).isoformat()
         _fetching.release()
 
