@@ -1,6 +1,6 @@
 # NLP Improvements Guide (`abishek` branch)
 
-Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds all **6 NLP upgrades** in a **modular, merge-friendly** way so future commits on `barath` can adopt them with **near-zero git conflicts**.
+Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds **all 6 NLP upgrades plus 4 trained zero-dependency local NLP assets** in a **modular, merge-friendly** way so future commits on `barath` can adopt them with **near-zero git conflicts**.
 
 ---
 
@@ -10,13 +10,19 @@ Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds 
 
 | File | Purpose | Conflict risk |
 |---|---|---|
-| `pulse/nlp_upgrade.py` | **All 6 NLP rules** (self-contained module) | None (new file) |
-| `pulse/test_nlp_upgrade.py` | Offline unit tests for all 6 rules | None (new file) |
-| `pulse/data/mtc_stops.csv` | **14,933 real MTC bus stops** with exact GPS coords (from CUMTA GPS dump) | None (new file) |
-| `pulse/data/mtc_routes.json` | Real MTC route numbers, origins, destinations, depots (from 75.2M Nov tickets) | None (new file) |
+| `pulse/nlp_upgrade.py` | **All 6 NLP rules + zero-dependency loaders/scorers** for the 4 trained JSON models | None (new file) |
+| `pulse/test_nlp_upgrade.py` | Offline unit tests for all 6 rules + all 4 trained models | None (new file) |
+| `pulse/train_nlp_models.py` | Reproducible offline trainer (DravidianCodeMix + Aksharantar + `pulse.db`) | None (new file) |
+| `pulse/NLP_TRAINING_REPORT.md` | Full metrics report, sample mined aliases & honest caveats | None (new file) |
+| `pulse/data/mtc_stops.csv` | **14,933 real MTC bus stops** with exact GPS coords (732 KB) | None (new file) |
+| `pulse/data/mtc_routes.json` | **1,029 real MTC routes**, depots & origins/destinations (213 KB) | None (new file) |
+| `pulse/data/chennai_translit.json` | **187 place / 68 mobility-word Tanglish aliases** from 3.25M Aksharantar pairs (12.1 KB) | None (new file) |
+| `pulse/data/abuse_filter.json` | Offensive/abusive Tamil-English YouTube comment filter (196.7 KB) | None (new file) |
+| `pulse/data/foreign_filter.json` | Non-Tamil foreign-language comment filter (113.1 KB) | None (new file) |
+| `pulse/data/mobility_gate.json` | Stage-1 mobility vs noise gate (150.2 KB) | None (new file) |
 | `pulse/NLP_IMPROVEMENTS_README.md` | This guide (including exact manual drop-in snippets) | None (new file) |
 | `pulse/pipeline.py` | Only **6 tiny guarded hooks** (`if nlp is not None:`) | Very low |
-| `.gitignore` | Ignores multi-GB raw/parquet folders so they aren't pushed to GitHub | Very low |
+| `.gitignore` | Ignores multi-GB raw/parquet & external NLP dataset folders | Very low |
 
 ---
 
@@ -73,14 +79,53 @@ Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds 
 
 ---
 
+## External Dataset Training & Zero-Dependency Models
+
+Trained offline on **30 Dec 2026** via `pulse/train_nlp_models.py` (full details in `pulse/NLP_TRAINING_REPORT.md`). All outputs are exported as **pure-JSON weights (< 0.5 MB combined)** so they run inside `venv/`, Anaconda, and Docker **without installing `scikit-learn`**.
+
+### Datasets Used
+1. **DravidianCodeMix** (`nlp dataset/{train,dev,test}-00000-of-00001.parquet`) — **43,919** real YouTube Tamil-English code-mixed comments (`0` not offensive, `1` non-Tamil foreign language, `2–5` offensive/abusive).
+2. **AI4Bharat Aksharantar Tamil** (`nlp dataset/tam/tam_{train,valid,test}.json`) — **3,251,225** real Tamil ↔ Romanized (Tanglish) word pairs.
+3. **Local data** — `pulse/gazetteer.csv` (142 places), `pulse/pulse.db` (90 accepted incident reports + 186 rejected posts), `pulse/benchmark/dataset.json` (64 posts), and `pulse/benchmark/tanglish.json` (**`dev` split only** for training; **`heldout` split strictly unseen** for testing).
+
+### Trained Artifacts & Verified Metrics
+
+| Artifact | Size | Function in `nlp_upgrade.py` | Verified Score |
+|---|---:|---|---|
+| `pulse/data/chennai_translit.json` | 12.1 KB | `translit_place_match()`, `translit_mobility_words()` *(wired into `pick_best_place()`)* | **78 gazetteer places** (187 aliases), **35 mobility words** (68 aliases) |
+| `pulse/data/abuse_filter.json` | 196.7 KB | `is_offensive_comment(text)` | Official `test` (n=4,232): **Acc 82.2% · F1 68.5%** (portable JSON: **F1 66.0%**, recall **85.1%**) |
+| `pulse/data/foreign_filter.json` | 113.1 KB | `is_foreign_language(text)` | Official `test` (n=4,392): **Acc 98.3% · F1 77.8%** (portable JSON: **Acc 98.2% · F1 77.1%**) |
+| `pulse/data/mobility_gate.json` | 150.2 KB | `mobility_score(text)` | 5-fold CV: **F1 92.3%** · Unseen `tanglish.json` heldout (n=30): **Recall 95.0% · F1 84.4%** (portable JSON: **82.6%**) |
+
+**Sample Aksharantar variants learned:**
+- **Places:** `Adyar` → `adaiyaaru`, `adayar`, `adaiyaar` · `Alandur` → `aalanthur`, `aalandhoor` · `Ambattur` → `ambathur` · `Adambakkam` → `aathambaakkam`
+- **Mobility words:** `அருகே` → `aruke`, `arugae` · `கூட்டம்` → `koottam`, `kuuttam` · `கோளாறு` → `koolaaru`, `kolaaru` · `சாலை` → `saalai`
+
+**Honest caveats:**
+- DravidianCodeMix is a YouTube **offensive/language** dataset (not a mobility dataset), so its labels directly train abuse and non-Tamil filtering and provide realistic Tanglish YouTube *noise* negatives for `mobility_gate`.
+- `mobility_gate` currently trains on **155 positives** — hand-labelling 100–200 real Chennai posts from `pulse.db` and re-running `train_nlp_models.py` will improve live traffic precision/recall further.
+
+**Re-train anytime as `pulse.db` grows:**
+```powershell
+& "E:\C drive\anaconda3\python.exe" pulse\train_nlp_models.py
+```
+
+---
+
 ## How to Bring These Into `barath` Without Conflicts
 
 ### Option A — Copy Only the New Files + Paste 6 Tiny Hooks *(Zero Merge Conflicts!)*
 1. Copy these files from `abishek` into `barath`:
    - `pulse/nlp_upgrade.py`
    - `pulse/test_nlp_upgrade.py`
+   - `pulse/train_nlp_models.py`
+   - `pulse/NLP_TRAINING_REPORT.md`
    - `pulse/data/mtc_stops.csv`
    - `pulse/data/mtc_routes.json`
+   - `pulse/data/chennai_translit.json`
+   - `pulse/data/abuse_filter.json`
+   - `pulse/data/foreign_filter.json`
+   - `pulse/data/mobility_gate.json`
 2. Add these **6 guarded hooks** into `pulse/pipeline.py` (every hook checks `if nlp is not None:`):
 
 ```python
@@ -135,15 +180,17 @@ Because `barath` and `abishek` only overlap on those 6 tiny spots in `pulse/pipe
 
 ---
 
-## Why the Raw 24.4 GB CSVs & 1.28 GB `data_parquet/` Are NOT on GitHub
+## Why the Raw 24.4 GB CSVs, 1.28 GB `data_parquet/`, & `nlp dataset/` Are NOT on GitHub
 
 GitHub **hard-rejects any single file over 100 MB** and recommends repositories stay under 1 GB:
 - `Gps Dump and All Stops Data/` = **5.81 GB** (files up to 1,136 MB)
 - `November/` = **18.58 GB** (files up to 747 MB)
 - `data_parquet/` = **1.28 GB** (3 GPS parquet files are **111–128 MB**, over GitHub's 100 MB limit!)
 - `data_parquet.zip` = **~1.28 GB** (over GitHub's 100 MB limit!)
+- `nlp dataset/` = **~627 MB** (`tam_train.json` alone is **529.7 MB**, over GitHub's 100 MB limit!)
+- `Dataset/` = moved copy of the raw & parquet MTC datasets
 
-All four are safely listed in `.gitignore`. Instead, the **compact, GitHub-safe extracts** (`pulse/data/mtc_stops.csv` and `pulse/data/mtc_routes.json`, < 1.5 MB combined) **ARE committed** directly inside `abishek` so every teammate gets the full MTC stop & route NLP benefit immediately.
+All of these are safely listed in `.gitignore`. Instead, the **compact, GitHub-safe extracts and trained models** (`mtc_stops.csv`, `mtc_routes.json`, `chennai_translit.json`, `abuse_filter.json`, `foreign_filter.json`, `mobility_gate.json` — **~1.4 MB combined**) **ARE ready to commit** directly inside `abishek` so every teammate gets the full NLP upgrade immediately.
 
 Share the full `data_parquet/` folder separately via **Google Drive / OneDrive / LocalSend**. Use `compress_to_parquet.py` to convert any future raw CSV dumps losslessly to Zstd Parquet.
 
@@ -153,7 +200,8 @@ Share the full `data_parquet/` folder separately via **Google Drive / OneDrive /
 
 ```powershell
 cd pulse
-python test_nlp_upgrade.py
+python test_nlp_upgrade.py   # tests all 6 rules + Aksharantar + 3 trained JSON models
 python test_pipeline.py
 python test_llm_order.py
+python test_taxonomy.py
 ```
