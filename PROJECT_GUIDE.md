@@ -1407,7 +1407,20 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - **Page `/benchmark`** (not in the menu): a person checks each answer, a whole event at a time. Every answer is saved at once. The suggestion is kept beside the checked answer.
 - **30% is a hidden test part,** chosen by event, so that one event is never in both parts. `real_eval.py` shows only its totals; its mistakes are listed only with `--final`.
 - **`benchmark/real_eval.py`:** keeping posts (recall and precision), category, place, date of the event, pairs of duplicates, and verdicts. `--snapshot` writes down what the database says (`real_before.json`, also kept off GitHub because its keys point to single comments). `--run` reads the posts again with the present code in an empty database, for a fair comparison later; it uses about 1 AI request for 10 posts.
-- **State:** the "before" answers of the system are saved. The score is provisional until a person has checked the labels; only then is `real_scores.json` written.
+- **The "before" score** (labels checked by the owner on 30 Dec 2026, 8 of 185 corrected; `benchmark/real_scores.json`), from what the database held, read over several days by older versions of the code too:
+
+| | Open part (129) | Hidden part (56) |
+|---|---|---|
+| Real problems kept | 79% | 55% |
+| Kept posts that are real | 84% | 90% |
+| Right category | 97% | 100% |
+| Right place | 96% | 100% |
+| Right event date | 90% | 100% |
+| Same event joined | 96% | 46% |
+| Joined posts that belong together | 77% | 100% |
+| Right verdict | 40% | 33% |
+
+  The verdict line rests on only 10 and 3 incidents, because most events are marked "not sure". The suggested answers were written by someone who had seen the system's answers, so category and place may look better than they are.
 - New test `test_benchmark.py`.
 
 ### 23.0000 Part B5, part 4: bus road speeds, 30 Dec 2026

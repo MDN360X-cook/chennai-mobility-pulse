@@ -1,0 +1,38 @@
+{
+ "open": {
+  "Before": {
+   "posts": 129,
+   "real_problems": 96,
+   "kept": 90,
+   "missed": 20,
+   "kept_wrongly": 14,
+   "keep_recall": 0.792,
+   "keep_precision": 0.844,
+   "sub_category": 0.974,
+   "place": 0.961,
+   "event_date": 0.895,
+   "pair_precision": 0.77,
+   "pair_recall": 0.961,
+   "verdicts_right": 0.4,
+   "verdicts": 10
+  }
+ },
+ "hidden": {
+  "Before": {
+   "posts": 56,
+   "real_problems": 33,
+   "kept": 20,
+   "missed": 15,
+   "kept_wrongly": 2,
+   "keep_recall": 0.545,
+   "keep_precision": 0.9,
+   "sub_category": 1.0,
+   "place": 1.0,
+   "event_date": 1.0,
+   "pair_precision": 1.0,
+   "pair_recall": 0.462,
+   "verdicts_right": 0.333,
+   "verdicts": 3
+  }
+ }
+}
