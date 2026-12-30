@@ -195,9 +195,12 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const every = isToday ? window.setInterval(loadIncidents, 60_000) : 0;
 
     // live updates: the server pushes only the incidents that changed. A hosted read-only snapshot has no stream.
+    // A browser allows six open connections to one site, so only the tab on screen keeps a stream; otherwise the seventh tab never loads.
     let es: EventSource | null = null;
+    let streaming = false;
     const openStream = () => {
-      if (!alive.current) return;
+      streaming = true;
+      if (!alive.current || es || document.hidden) return;
       es = new EventSource('/events');
       es.onopen = () => setConnection('live');
       es.onerror = () => setConnection('reconnecting');
@@ -214,6 +217,17 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       };
     };
+    const onVisibility = () => {
+      if (!streaming) return;
+      if (document.hidden) {
+        es?.close();
+        es = null;
+      } else {
+        loadIncidents();              // what changed while the tab was hidden
+        openStream();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     getJSON<{ demo: boolean; snapshot_at: string | null; allow_simulated?: boolean }>('/api/mode')
       .then((m) => {
         if (!alive.current) return;
@@ -228,6 +242,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       alive.current = false;
       clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisibility);
       es?.close();
     };
   }, [loadIncidents, isToday]);

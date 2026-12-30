@@ -191,12 +191,17 @@ async function load() {
   const r = await fetch('/incidents'); const j = await r.json();
   j.incidents.forEach(upsert); render();
 }
-function live() {
-  const es = new EventSource('/events');
+let es = null;
+function live() {   // only the tab on screen keeps a stream: a browser allows six connections to one site
+  if (es || document.hidden) return;
+  es = new EventSource('/events');
   es.onopen = () => document.getElementById('live').textContent = 'live';
   es.onerror = () => document.getElementById('live').textContent = 'reconnecting…';
   es.onmessage = ev => { JSON.parse(ev.data).forEach(upsert); render(); };
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (es) es.close(); es = null; } else { load(); live(); }
+});
 document.getElementById('showFeed').onchange = e => {
   showFeed = e.target.checked;
   incidents.forEach(applyVisibility); render();

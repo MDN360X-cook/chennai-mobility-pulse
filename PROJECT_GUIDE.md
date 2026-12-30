@@ -1407,6 +1407,11 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - Tables: `tax_mains`, `tax_subs`, `tax_keywords`, `tax_history`; new column `incidents.tags`. Code: `categories.py`; tests: `test_categories.py`.
 - Test changed on purpose: `test_taxonomy.py` expected a problem that fits no category to be thrown away; it is now kept as Uncategorised.
 
+### 23.0a The site did not open in a seventh tab, 30 Dec 2026
+
+- A browser allows six open connections to one site. Every dashboard tab kept one for live updates, also in the background, so with six tabs open the next tab or a refresh waited for ever while the server was fine. Now only the tab on screen keeps the live connection; a hidden tab closes it and loads the changes when it is shown again. The same on the classic map.
+- `start.bat` does not open a browser tab when `NO_BROWSER` is set.
+
 ### 23.0 Before the CUMTA review, 30 Dec 2026
 
 - **Hover card** (`b7bf577`): the card over a map marker stays while the mouse is on the marker or the card, lists every problem on the same spot and opens the details. The same on the 2D, 3D and classic maps.
