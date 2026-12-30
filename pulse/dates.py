@@ -51,7 +51,7 @@ def stated_end(text, posted_at):
 _DAY = r"\d{1,2}(?!\d)(?:st|nd|rd|th)?"
 _LIST = [(re.compile(_M_EN + r"\s*(" + _DAY + r"(?:\s*(?:,|and|&)\s*" + _DAY + r"\b)*)(?!\s*(?:am|pm|:|\.\d))" + _Y, re.I), 0),
          (re.compile(r"\b(" + _DAY + r"(?:\s*(?:,|and|&)\s*" + _DAY + r")*)\s+" + _M_EN + _Y, re.I), 1),
-         (re.compile(_M_TA + r"\s*(\d{1,2}(?:\s*,\s*\d{1,2})*)" + _Y), 0)]
+         (re.compile(_M_TA + r"\s*(\d{1,2}(?:\s*,\s*\d{1,2})*)(?!\d)(?!\s*(?:நாட்|நாள்|மணி|பேர்))" + _Y), 0)]      # "ஜனவரியில் 15 நாட்கள்" is 15 days in January
 _WEEK_EN = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _WEEK_TA = ("திங்கள்", "செவ்வா", "புதன்", "வியாழ", "வெள்ளிக்", "சனிக்", "ஞாயி")
 
@@ -97,6 +97,8 @@ def stated_range(text, posted_at, weekdays=True):
 # "reopens on 5 January" dates the end of a closure, not its start
 _REOPEN = re.compile(r"\b(?:re-?open\w*|resum\w*|restor\w*|complet\w*|normal\w*|ready)\b[^.;|]{0,40}|[^.;|,]{0,30}(?:மீண்டும் ?)?திறக்க\S*|[^.;|,]{0,30}திறப்பு", re.I)
 _VAGUE = re.compile(r"\bnext (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:next|this|coming) (?:week|month|year|few days)\b|\b(?:soon|shortly|in the coming days)\b|அடுத்த ?(?:வார|மாத)|விரைவில்", re.I)
+_IN_MONTH = re.compile(r"\b(?:in|during|from) " + _M_EN + r"(?!\s*\d)|" + _M_TA[:-3] + r"(?<=ல்)(?!\s*\d{1,2}(?!\d)(?!\s*(?:நாட்|நாள்)))", re.I)
+MONTH_ONLY = "it names a month but no day"
 _SLASH = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)\b")
 _BARE_WEEKDAY = re.compile(r"(?<!last )(?<!every )(?<!previous )(?<!until )(?<!till )(?<!through )(?<!since )\b(" + "|".join(_WEEK_EN) + r")\b", re.I)
 
@@ -118,6 +120,8 @@ def _plan_range(text, posted_at):
     first, last = stated_range(t, posted_at, weekdays=False)
     if first or last:
         return (first, last, None) if first else (None, last, "the notice gives an end date but no start date")
+    if (m := _IN_MONTH.search(t)) and 1 <= (month_no(m[1] or m[2]) - posted.month) % 12 <= 3:
+        return None, None, MONTH_ONLY                     # "for 15 days in January", said in December
     if m := _VAGUE.search(t):
         return None, None, f'"{m[0].strip()}" does not name a day'
     if re.search(r"\b(?:this |the |coming )?weekend\b|வார ?இறுதி", t, re.I):

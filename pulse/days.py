@@ -9,6 +9,7 @@ written to day_log.
 import json, logging
 from datetime import date, datetime, timedelta, timezone
 import pipeline as p
+import story
 import taxonomy as tx
 
 log = logging.getLogger("days")
@@ -42,7 +43,7 @@ def _dates(a, b):
 
 def _counts(con, inc_id):
     """People's and railway reports only: an incident made of test reports or old TomTom records is in no daily record."""
-    return con.execute("SELECT posted_at, source FROM incident_reports WHERE incident_id=? AND source != 'tomtom' AND COALESCE(is_test, 0)=0 ORDER BY posted_at",
+    return con.execute("SELECT posted_at, source, url FROM incident_reports WHERE incident_id=? AND source != 'tomtom' AND COALESCE(is_test, 0)=0 ORDER BY posted_at",
                        (inc_id,)).fetchall()
 
 def active_dates(inc, reports, today):
@@ -51,6 +52,10 @@ def active_dates(inc, reports, today):
     seen = sorted({ist_date(r["posted_at"]) for r in reports if r["posted_at"]})
     if not seen:
         return []
+    news = sorted({ist_date(r["posted_at"]) for r in reports if r["posted_at"] and not story.is_comment(r["url"])})
+    seen = news or seen                                  # a comment is written whenever somebody watches the video
+    if inc["category"] == "accident":
+        seen = seen[:1]                                  # a crash happens on one day; the stories that follow do not repeat it
     first, last = seen[0], seen[-1]
     start = date.fromisoformat(inc["start_date"]) if inc["start_date"] else None
     end = date.fromisoformat(inc["end_date"]) if inc["end_date"] else None
@@ -99,7 +104,7 @@ def _put(con, inc_id, d, row, added_at=None):
                 (inc_id, d, *row.values(), added_at))
 
 def _reviewed_after(con, inc_id, closed_at):
-    return con.execute("SELECT actor, action, details FROM review_actions WHERE incident_id=? AND at > ? AND actor != 'System' ORDER BY id DESC LIMIT 1",
+    return con.execute("SELECT actor, action, details FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
                        (inc_id, closed_at or "")).fetchone()
 
 def update_incident(con, inc_id, today=None):

@@ -99,14 +99,14 @@ Public posts about Chennai traffic and transport are collected from many sources
 ### By the numbers
 | | |
 |---|---|
-| Python code | about 8,700 lines in 50 files (including tests) |
+| Python code | about 9,000 lines in 52 files (including tests) |
 | Dashboard code | 36 TypeScript files |
 | Web routes | 52 (pages and API) |
 | Database tables | 21 |
 | Known places | 91 |
 | Problem categories | 4 main, 33 subcategories |
 | Verification statuses | 5 |
-| Tests | 26 test scripts |
+| Tests | 27 test scripts |
 
 ---
 
@@ -752,7 +752,7 @@ _Evidence-based severity assessment, one engine per dashboard category group._
 | 92 | `assess(inc, ctx)` | -> the assessment dict. Pure: all outside data arrives through ctx. |
 | 111 | `context_for(con, inc)` | Gathers the outside data an engine needs for one incident row. Live TomTom values are left out on purpose: they may be shown, never used. |
 
-### `cma.py`  (69 lines)
+### `cma.py`  (80 lines)
 
 _The Chennai Metropolitan Area: the one boundary used by the maps, the place search and the collectors._
 
@@ -761,11 +761,12 @@ _The Chennai Metropolitan Area: the one boundary used by the maps, the place sea
 | 13 | `load(path)` | -> (list of polygons, each a list of rings of [lon, lat], and the properties of the first feature that has a shape) |
 | 32 | `_in_ring(lat, lon, ring)` |  |
 | 39 | `inside(lat, lon)` | Is this spot in the Chennai Metropolitan Area? |
-| 47 | `in_city(lat, lon)` | Is this spot under the Greater Chennai Corporation? Only used to say who is responsible. |
-| 51 | `boxes(limit_sq_km)` | The box around the area, cut from north to south into parts no larger than the limit. (TomTom answers for at most 10,000 sq km.) |
-| 64 | `about(text, local)` | Does something in the text, or the feed it came from, tie it to this area? |
+| 49 | `_edge_m(lat, lon, ring)` | Metres from a spot to the nearest side of a ring. |
+| 58 | `in_city(lat, lon)` | Is this spot under the Greater Chennai Corporation? Only used to say who is responsible. |
+| 62 | `boxes(limit_sq_km)` | The box around the area, cut from north to south into parts no larger than the limit. (TomTom answers for at most 10,000 sq km.) |
+| 75 | `about(text, local)` | Does something in the text, or the feed it came from, tie it to this area? |
 
-### `collectors.py`  (1087 lines)
+### `collectors.py`  (1100 lines)
 
 _Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC)._
 
@@ -821,16 +822,17 @@ _Chennai Mobility Pulse - automatic ingestion layer (FREE, FULLY AUTOMATIC)._
 | 936 | `requeue(con, since)` | Give posts since `since` that never became an incident another reading (used by a catch-up, after rules have improved). |
 | 944 | `yesterday()` | Start of yesterday, Chennai time, as a UTC ISO string. |
 | 949 | `_read_sources()` | Every source once, one after another. One source failing never stops the rest. -> {job: state} |
-| 959 | `fetch_all(catch_up)` | The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due). |
-| 989 | `_start_run(kind)` |  |
-| 1000 | `sync_wait(con, now)` | -> (when the next sync may start or None for now, how many are left today). |
-| 1012 | `start_sync()` | Start one sync in the background. -> 'started', 'running' (a sync or the daily fetch is at work) or 'wait'. |
-| 1030 | `_sync()` | Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set. |
-| 1041 | `fetch_if_due()` | Every 15 minutes: a fetch that was missed (laptop off or asleep), or that got no answer, is done now. |
-| 1047 | `fetch_due(last, now)` | Has today's fetch been missed (laptop off or asleep at the fetch hour)? |
-| 1055 | `_add_daily(s)` |  |
-| 1063 | `_add_jobs(s)` |  |
-| 1073 | `start_background()` | Used by app.py so one command runs collectors + pipeline + map. |
+| 959 | `_clean_up()` | Remove YouTube texts older than 30 days. If it fails, the fetch still counts and the clean-up is tried again tomorrow. |
+| 970 | `fetch_all(catch_up)` | The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due). |
+| 1002 | `_start_run(kind)` |  |
+| 1013 | `sync_wait(con, now)` | -> (when the next sync may start or None for now, how many are left today). |
+| 1025 | `start_sync()` | Start one sync in the background. -> 'started', 'running' (a sync or the daily fetch is at work) or 'wait'. |
+| 1043 | `_sync()` | Adds to today's record. It never closes a day and does not count as the 9 AM fetch, so neither last_fetch nor close_before is set. |
+| 1054 | `fetch_if_due()` | Every 15 minutes: a fetch that was missed (laptop off or asleep), or that got no answer, is done now. |
+| 1060 | `fetch_due(last, now)` | Has today's fetch been missed (laptop off or asleep at the fetch hour)? |
+| 1068 | `_add_daily(s)` |  |
+| 1076 | `_add_jobs(s)` |  |
+| 1086 | `start_background()` | Used by app.py so one command runs collectors + pipeline + map. |
 
 ### `commitments.py`  (125 lines)
 
@@ -846,7 +848,7 @@ _Official commitments register._
 | 78 | `add(con, title, place, deadline, department, actor)` |  |
 | 92 | `listing(con, on)` | The register, as of today or of an earlier Chennai date: only what was announced by then, with its state on that day. |
 
-### `dates.py`  (147 lines)
+### `dates.py`  (151 lines)
 
 _Reads a stated end date ("until 3 January", "Dec 29 to Jan 3", "ஜன. 3 வரை") from a report. Dates are Chennai calendar dates._
 
@@ -856,38 +858,38 @@ _Reads a stated end date ("until 3 January", "Dec 29 to Jan 3", "ஜன. 3 வ�
 | 25 | `day_near(month, day, year, posted)` | The date meant by "3 January" in a post: without a year, the one nearest to (and not long before) the posting day. |
 | 37 | `stated_end(text, posted_at)` | The last day the report says the problem will last, or None when it gives no end date. |
 | 59 | `stated_range(text, posted_at, weekdays)` | -> (first day, last day) a notice says it applies to: "today", "from today until January 3", "on Sunday", "December 30, 31". Either |
-| 104 | `plan_range(text, posted_at)` |  |
-| 111 | `_plan_range(text, posted_at)` | -> (first day, last day, why not clear) of a notice about the future. The first day is None when the text leaves room for doubt: it is |
-| 138 | `after_move(text)` | The part of "closure on 29 December postponed to 5 January" that holds the new date. |
-| 146 | `today()` |  |
+| 106 | `plan_range(text, posted_at)` |  |
+| 113 | `_plan_range(text, posted_at)` | -> (first day, last day, why not clear) of a notice about the future. The first day is None when the text leaves room for doubt: it is |
+| 142 | `after_move(text)` | The part of "closure on 29 December postponed to 5 January" that holds the new date. |
+| 150 | `today()` |  |
 
-### `days.py`  (283 lines)
+### `days.py`  (288 lines)
 
 _Daily records, like CCTV recordings: every Chennai calendar date keeps its own list of incidents._
 
 | Line | Function | What it does |
 |---|---|---|
-| 22 | `init(con)` |  |
-| 35 | `ist_date(iso)` |  |
-| 38 | `_dates(a, b)` |  |
-| 43 | `_counts(con, inc_id)` | People's and railway reports only: an incident made of test reports or old TomTom records is in no daily record. |
-| 48 | `active_dates(inc, reports, today)` | -> [date, ...] up to today: the days with a report, every day a notice covers, a closure until it reopens, and a complaint for a week |
-| 73 | `rows_for(con, inc, today)` | What incident_days should hold for one incident. |
-| 93 | `_log(con, d, inc_id, what, note)` |  |
-| 96 | `_put(con, inc_id, d, row, added_at)` |  |
-| 101 | `_reviewed_after(con, inc_id, closed_at)` |  |
-| 105 | `update_incident(con, inc_id, today)` | Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave |
-| 149 | `retotal(con, d)` |  |
-| 157 | `update(con, everything)` | After new posts were read, and every few minutes: rows for whatever changed since the last time, and for what is still going on. |
-| 173 | `rebuild(con)` | Once, for the dates before daily records existed: made from the saved reports and marked so. Which sources were read on those dates was |
-| 196 | `note_source(con, d, job, state, rebuilt)` | Remember that a source was read, or failed, for a date. Once read, a later failure the same day only makes it 'partly'. |
-| 208 | `note_fetch(con, results, since)` | A fetch reads backwards from now to the last good one, so it also fills the gaps of the days in between. |
-| 222 | `close_due(con)` | Close every open date before today, oldest first. Called only when a morning fetch is done and everything it brought was read. |
-| 244 | `_public(r, names, today)` |  |
-| 261 | `_missing(d, today)` |  |
-| 265 | `listing(con, names)` | Every date from the first record to today; a date without a record is in the list and says so. |
-| 274 | `one(con, d, names)` |  |
-| 281 | `ON(d)` | SQL that keeps the incidents of one date's record. `d` has been checked to be a date. |
+| 23 | `init(con)` |  |
+| 36 | `ist_date(iso)` |  |
+| 39 | `_dates(a, b)` |  |
+| 44 | `_counts(con, inc_id)` | People's and railway reports only: an incident made of test reports or old TomTom records is in no daily record. |
+| 49 | `active_dates(inc, reports, today)` | -> [date, ...] up to today: the days with a report, every day a notice covers, a closure until it reopens, and a complaint for a week |
+| 78 | `rows_for(con, inc, today)` | What incident_days should hold for one incident. |
+| 98 | `_log(con, d, inc_id, what, note)` |  |
+| 101 | `_put(con, inc_id, d, row, added_at)` |  |
+| 106 | `_reviewed_after(con, inc_id, closed_at)` |  |
+| 110 | `update_incident(con, inc_id, today)` | Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave |
+| 154 | `retotal(con, d)` |  |
+| 162 | `update(con, everything)` | After new posts were read, and every few minutes: rows for whatever changed since the last time, and for what is still going on. |
+| 178 | `rebuild(con)` | Once, for the dates before daily records existed: made from the saved reports and marked so. Which sources were read on those dates was |
+| 201 | `note_source(con, d, job, state, rebuilt)` | Remember that a source was read, or failed, for a date. Once read, a later failure the same day only makes it 'partly'. |
+| 213 | `note_fetch(con, results, since)` | A fetch reads backwards from now to the last good one, so it also fills the gaps of the days in between. |
+| 227 | `close_due(con)` | Close every open date before today, oldest first. Called only when a morning fetch is done and everything it brought was read. |
+| 249 | `_public(r, names, today)` |  |
+| 266 | `_missing(d, today)` |  |
+| 270 | `listing(con, names)` | Every date from the first record to today; a date without a record is in the list and says so. |
+| 279 | `one(con, d, names)` |  |
+| 286 | `ON(d)` | SQL that keeps the incidents of one date's record. `d` has been checked to be a date. |
 
 ### `demo_ctx.py`  (49 lines)
 
@@ -943,7 +945,7 @@ _Build a read-only demo package for Vercel from the current database._
 | 75 | `save_lookups(dst, points)` | Run each live lookup once, now, and keep the answer. Failures are stored as null so the page says 'not available'. |
 | 102 | `package(now)` |  |
 
-### `pipeline.py`  (1907 lines)
+### `pipeline.py`  (1962 lines)
 
 _Chennai Mobility Pulse - intelligence pipeline._
 
@@ -978,84 +980,88 @@ _Chennai Mobility Pulse - intelligence pipeline._
 | 534 | `is_local(p)` |  |
 | 537 | `posted_note(p)` | When a post was written, in Chennai time, so the AI can work out "today" and "Sunday". |
 | 545 | `set_when(ext, post)` | kind, start_date and end_date. Dates written in the text win over the AI's reading; the AI's are used for looser wording. |
-| 581 | `extract_batch(con, posts)` |  |
-| 605 | `_norm(t)` |  |
-| 608 | `similarity(a, b)` |  |
-| 612 | `classify_report(con, inc_id, post)` | How a new report relates to what the incident already holds: |
-| 630 | `log_evidence(con, inc_id)` | Append a point to the incident's corroboration history whenever evidence or verdict changes. |
-| 642 | `evidence_window(inc)` | The times an outside item must carry to say anything about this incident: a closure is written about for a day before and |
-| 649 | `in_window(inc, item)` |  |
-| 657 | `author_ref(name)` |  |
-| 660 | `own_authors(con, inc)` |  |
-| 663 | `class EvidenceSource` | Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...). |
-| 666 | &nbsp;&nbsp;`EvidenceSource.search(self, con, inc)` |  |
-| 669 | `about_same_service(inc, text)` | For a problem without one place (a line, a route, the network): is this text about the same service, and the same line or route? |
-| 679 | `has_place(inc)` |  |
-| 682 | `where(inc)` | The place as the AI judge and a reader should see it: "Whole network" alone does not say whose. |
-| 686 | `class LocalCorpus` | Everything the collectors already gathered from OTHER platforms, published around the time of the incident. |
-| 689 | &nbsp;&nbsp;`LocalCorpus.search(self, con, inc)` |  |
-| 712 | `class NewsSearch` | Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the |
-| 725 | &nbsp;&nbsp;`NewsSearch.search(self, con, inc)` |  |
-| 759 | `class YouTubeNews` | Headlines of the Tamil news channels, stored by the daily fetch (no request here). A channel never confirms its own report. |
-| 762 | &nbsp;&nbsp;`YouTubeNews.search(self, con, inc)` |  |
-| 781 | `class WeatherRain` | Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause: |
-| 786 | &nbsp;&nbsp;`WeatherRain.search(self, con, inc)` |  |
-| 832 | `incident_claims(con, inc)` | What the incident's reports assert, claim by claim, and who asserted it (copies add nothing). |
-| 854 | `_claim(status, conf, note, sup, con_)` |  |
-| 857 | `outlet(x)` | Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article. |
-| 865 | `check_claims(con, inc, claims, reports, evidence)` | -> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}} |
-| 959 | `overall_status(claims)` | Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified, |
-| 975 | `verify(con, inc)` |  |
-| 1034 | `mark_feed_only(con, inc_id)` | Feed-only incident: a railway record shows it, nobody independent has reported it yet. |
-| 1047 | `freshness(last_seen, now)` | Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS). |
-| 1063 | `is_open(con, inc_id)` |  |
-| 1066 | `is_closure(con, inc_id)` | Closures, diversions and road works last until someone says they ended. A jam or a stalled lorry does not. |
-| 1072 | `incident_status(con, inc_id, now)` | -> (status, note): planned \| ongoing \| potentially_resolved \| resolved \| needs_check \| unknown, from what the reports say, in time order. |
-| 1122 | `refresh_status(con, inc_id)` |  |
-| 1136 | `refresh_statuses(con)` | Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them. |
-| 1144 | `_report_times(con, inc_id)` |  |
-| 1149 | `trend(con, inc_id, now)` | Is the report rate rising, steady, fading or quiet? Last 30 min vs the 30 before. |
-| 1158 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
-| 1184 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
-| 1192 | `recirculated(con, post, lat, lon, place)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
-| 1202 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
-| 1224 | `_since(days, hours)` |  |
-| 1227 | `_until(on)` | The last moment of a Chennai date, or now. Statistics for a past date look back from there. |
-| 1232 | `_only(subs)` | SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query. |
-| 1237 | `locality_stats(con, days, include_feed, subs, on)` | Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days). |
-| 1262 | `clusters(con, hours, radius_m, include_feed, subs, on)` | Group nearby open incidents. A cluster is an area with several problems, NOT one event. |
-| 1286 | `heat_points(con, days, category, include_feed, on)` |  |
-| 1295 | `trends_over_time(con, days, include_feed, subs, on)` | Incidents and reports per day, plus per-category change between the two halves of the window. |
-| 1326 | `days_on(on)` |  |
-| 1332 | `rank_score(inc, impact_level, fresh_score)` | Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink. |
-| 1343 | `band(score)` |  |
-| 1346 | `base_severity(x)` | Starting severity of a subcategory ID or an old category name. |
-| 1351 | `authority_of(sub, lat, lon)` | Who a problem is routed to. The city's corporation and traffic police stop at the city's edge; who takes over in each town beyond it |
-| 1357 | `settle_area(con)` | Once the map covers the whole metropolitan area: correct what the old city-only map got wrong. Safe to run again. |
-| 1375 | `rescore(con, inc_id)` |  |
-| 1389 | `recount(con, inc_id)` | Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports |
-| 1399 | `_day(iso)` |  |
-| 1402 | `_same_days(inc, ext, t)` | Do an incident and a report cover a common day? Stated dates count first, else the days of the reports. A complaint has no last day: |
-| 1412 | `fuse(con, post, ext, place, lat, lon, radius, spot)` | `spot` (from transit.locate) says which line, route or network a bus or train problem is on. General problems merge by distance; |
-| 1512 | `link_related(con, inc_id)` | Link this incident with those of another main category that it probably caused, or was caused by: a kind of problem that often leads |
-| 1530 | `reclassify(con)` | Give incidents stored before the subcategories existed their main and subcategory, from their report text by rules only (no AI). |
-| 1570 | `railway_sub(text)` | A railway record says what happened in fixed words, so no AI is needed. |
-| 1576 | `fuse_railway(con, p, any_age)` | One incident per train and date, with the train's number and route as its name and no pin: the record gives no position. |
-| 1594 | `upgrade_transit(con)` | Incidents stored before kind, scope and line existed: fill them in from their report text by rules only (no AI), keep their pins, and |
-| 1628 | `_extra_call(con)` | Take one of the extra AI requests of this fetch. False when they are used up. Kept in the database, so a restart does not reset it. |
-| 1639 | `second_look(con, p, ext)` | In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when |
-| 1660 | `place_transit(con, p, ext)` | Where a bus, metro or train problem is (see transit.locate): what the text names, helped by the places and line the AI read in it. |
-| 1681 | `tied_here(p, name)` | "Anna Nagar" is also in Madurai. A news item that names such a place needs something else that ties it to this area: the word Chennai, |
-| 1691 | `not_here(p, ext, name, spot)` | Why a placed report does not belong on this map, or None. A problem of a line, route or the network has no position of its own. |
-| 1702 | `file(con, p, ext, name, lat, lon, radius, spot)` | Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident. |
-| 1718 | `process_batch(con, limit)` |  |
-| 1833 | `reverify_pending(con)` | Every few minutes, look again at unverified active incidents: new evidence may have arrived. |
-| 1843 | `nothing_waiting(con)` | Has everything that was fetched been read? Posts that wait for the AI count as waiting, so a day is not closed without them. |
-| 1847 | `verify_new(con)` | Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources. |
-| 1855 | `last_fetch(con)` | Unix time of the last completed daily fetch, or 0. |
-| 1863 | `last_success(con)` | Unix time when a source last answered: the daily fetch, or any single poll in live mode. 0 when none has. |
-| 1870 | `reverify_due(con, last_reverify, now)` | Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between. |
-| 1877 | `run_forever(stop)` |  |
+| 581 | `misplaced(e, text)` | Is this AI answer about another post of the batch? It must quote phrases of the post it answers; when none of them is in the post, the |
+| 587 | `_ask(con, posts)` | -> {index: answer} for the posts the AI answered, without the answers that belong to another post. |
+| 598 | `extract_batch(con, posts)` |  |
+| 622 | `_norm(t)` |  |
+| 625 | `similarity(a, b)` |  |
+| 629 | `classify_report(con, inc_id, post)` | How a new report relates to what the incident already holds: |
+| 650 | `log_evidence(con, inc_id)` | Append a point to the incident's corroboration history whenever evidence or verdict changes. |
+| 662 | `evidence_window(inc)` | The times an outside item must carry to say anything about this incident: a closure is written about for a day before and |
+| 669 | `in_window(inc, item)` |  |
+| 677 | `author_ref(name)` |  |
+| 680 | `own_authors(con, inc)` |  |
+| 683 | `class EvidenceSource` | Subclass this to add a new place to look for confirmation (future: X API, Instagram, CCTV...). |
+| 686 | &nbsp;&nbsp;`EvidenceSource.search(self, con, inc)` |  |
+| 689 | `about_same_service(inc, text)` | For a problem without one place (a line, a route, the network): is this text about the same service, and the same line or route? |
+| 699 | `has_place(inc)` |  |
+| 702 | `where(inc)` | The place as the AI judge and a reader should see it: "Whole network" alone does not say whose. |
+| 706 | `class LocalCorpus` | Everything the collectors already gathered from OTHER platforms, published around the time of the incident. |
+| 709 | &nbsp;&nbsp;`LocalCorpus.search(self, con, inc)` |  |
+| 732 | `class NewsSearch` | Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the |
+| 745 | &nbsp;&nbsp;`NewsSearch.search(self, con, inc)` |  |
+| 779 | `class YouTubeNews` | Headlines of the Tamil news channels, stored by the daily fetch (no request here). A channel never confirms its own report. |
+| 782 | &nbsp;&nbsp;`YouTubeNews.search(self, con, inc)` |  |
+| 801 | `class WeatherRain` | Rainfall at the incident's location (Open-Meteo, a weather MODEL, not a rain gauge). It can only support a rain or water cause: |
+| 806 | &nbsp;&nbsp;`WeatherRain.search(self, con, inc)` |  |
+| 852 | `incident_claims(con, inc)` | What the incident's reports assert, claim by claim, and who asserted it (copies add nothing). |
+| 874 | `_claim(status, conf, note, sup, con_)` |  |
+| 877 | `outlet(x)` | Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article. |
+| 885 | `check_claims(con, inc, claims, reports, evidence)` | -> {claim: {status, confidence, note, supporting: [labels], contradicting: [labels], sources: [names]}} |
+| 979 | `overall_status(claims)` | Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified, |
+| 995 | `verify(con, inc)` |  |
+| 1054 | `mark_feed_only(con, inc_id)` | Feed-only incident: a railway record shows it, nobody independent has reported it yet. |
+| 1067 | `freshness(last_seen, now)` | Current / ageing / stale, from the time of the latest report (stale ones drop off at ACTIVE_HOURS). |
+| 1083 | `is_open(con, inc_id)` |  |
+| 1086 | `is_closure(con, inc_id)` | Closures, diversions and road works last until someone says they ended. A jam or a stalled lorry does not. |
+| 1092 | `incident_status(con, inc_id, now)` | -> (status, note): planned \| ongoing \| potentially_resolved \| resolved \| needs_check \| unknown, from what the reports say, in time order. |
+| 1142 | `refresh_status(con, inc_id)` |  |
+| 1156 | `refresh_statuses(con)` | Time-based transitions (an ongoing incident going quiet) need a sweep: no new post triggers them. |
+| 1164 | `_report_times(con, inc_id)` |  |
+| 1169 | `trend(con, inc_id, now)` | Is the report rate rising, steady, fading or quiet? Last 30 min vs the 30 before. |
+| 1178 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
+| 1204 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
+| 1212 | `recirculated(con, post, lat, lon, place)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
+| 1222 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
+| 1244 | `_since(days, hours)` |  |
+| 1247 | `_until(on)` | The last moment of a Chennai date, or now. Statistics for a past date look back from there. |
+| 1252 | `_only(subs)` | SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query. |
+| 1257 | `locality_stats(con, days, include_feed, subs, on)` | Per-locality comparison; 'hotspot' = repeatedly affected (3+ incidents, or seen on 2+ different days). |
+| 1282 | `clusters(con, hours, radius_m, include_feed, subs, on)` | Group nearby open incidents. A cluster is an area with several problems, NOT one event. |
+| 1306 | `heat_points(con, days, category, include_feed, on)` |  |
+| 1315 | `trends_over_time(con, days, include_feed, subs, on)` | Incidents and reports per day, plus per-category change between the two halves of the window. |
+| 1346 | `days_on(on)` |  |
+| 1352 | `rank_score(inc, impact_level, fresh_score)` | Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink. |
+| 1363 | `band(score)` |  |
+| 1366 | `base_severity(x)` | Starting severity of a subcategory ID or an old category name. |
+| 1371 | `authority_of(sub, lat, lon)` | Who a problem is routed to. The city's corporation and traffic police stop at the city's edge; who takes over in each town beyond it |
+| 1377 | `settle_area(con)` | Once the map covers the whole metropolitan area: correct what the old city-only map got wrong. Safe to run again. |
+| 1395 | `rescore(con, inc_id)` |  |
+| 1409 | `recount(con, inc_id)` | Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports |
+| 1419 | `_day(iso)` |  |
+| 1422 | `_same_days(inc, ext, t)` | Do an incident and a report cover a common day? Stated dates count first, else the days of the reports. A complaint has no last day: |
+| 1432 | `_texts(con, inc_id)` | What was reported about an incident. Comments under a video are left out: they talk about anything. |
+| 1437 | `_same_video(con, post, ext, main, t, lat, lon, radius)` | The incident a video, or a comment under it, belongs to: the one that holds the video or other comments under it. A comment that names |
+| 1451 | `fuse(con, post, ext, place, lat, lon, radius, spot)` | `spot` (from transit.locate) says which line, route or network a bus or train problem is on. General problems merge by distance; |
+| 1565 | `link_related(con, inc_id)` | Link this incident with those of another main category that it probably caused, or was caused by: a kind of problem that often leads |
+| 1583 | `reclassify(con)` | Give incidents stored before the subcategories existed their main and subcategory, from their report text by rules only (no AI). |
+| 1623 | `railway_sub(text)` | A railway record says what happened in fixed words, so no AI is needed. |
+| 1629 | `fuse_railway(con, p, any_age)` | One incident per train and date, with the train's number and route as its name and no pin: the record gives no position. |
+| 1647 | `upgrade_transit(con)` | Incidents stored before kind, scope and line existed: fill them in from their report text by rules only (no AI), keep their pins, and |
+| 1681 | `_extra_call(con)` | Take one of the extra AI requests of this fetch. False when they are used up. Kept in the database, so a restart does not reset it. |
+| 1692 | `second_look(con, p, ext)` | In a batch of ten the AI model sometimes drops a plain closure or cancellation ("Adyar flyover closed") that it accepts when |
+| 1713 | `place_transit(con, p, ext)` | Where a bus, metro or train problem is (see transit.locate): what the text names, helped by the places and line the AI read in it. |
+| 1734 | `tied_here(p, name)` | "Anna Nagar" is also in Madurai. A news item that names such a place needs something else that ties it to this area: the word Chennai, |
+| 1744 | `not_here(p, ext, name, spot)` | Why a placed report does not belong on this map, or None. A problem of a line, route or the network has no position of its own. |
+| 1755 | `file(con, p, ext, name, lat, lon, radius, spot)` | Put an accepted, placed post where it belongs: a notice about a coming day in planned_events, everything else in an incident. |
+| 1771 | `process_batch(con, limit)` |  |
+| 1886 | `reverify_pending(con)` | Every few minutes, look again at unverified active incidents: new evidence may have arrived. |
+| 1896 | `nothing_waiting(con)` | Has everything that was fetched been read? Posts that wait for the AI count as waiting, so a day is not closed without them. |
+| 1900 | `verify_new(con)` | Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources. |
+| 1908 | `last_fetch(con)` | Unix time of the last completed daily fetch, or 0. |
+| 1916 | `last_success(con)` | Unix time when a source last answered: the daily fetch, or any single poll in live mode. 0 when none has. |
+| 1923 | `reverify_due(con, last_reverify, now)` | Live mode: every 5 minutes. Daily mode: once, 10 minutes after a fetch, because no new evidence arrives in between. |
+| 1930 | `run_forever(stop)` |  |
 
 ### `planned.py`  (344 lines)
 
@@ -1103,16 +1109,17 @@ _Show the latest collected posts and what became of them.   Run:  python recent.
 
 A script; it has no functions.
 
-### `retention.py`  (45 lines)
+### `retention.py`  (53 lines)
 
 _YouTube's API policy: data read without the user's own sign-in must be refreshed or deleted within 30 days. After 30 days this removes the_
 
 | Line | Function | What it does |
 |---|---|---|
 | 13 | `_is_yt(x)` |  |
-| 17 | `clean_youtube(con, now)` | Safe to run every day. -> number of reports cleaned. |
+| 17 | `clean_youtube(con, now)` | Safe to run every day. -> number of reports cleaned. Takes any connection: the collectors' one gives plain tuples. |
+| 26 | `_clean_youtube(con, now)` |  |
 
-### `review.py`  (161 lines)
+### `review.py`  (217 lines)
 
 _Authority review: a human confirms, rejects, resolves, merges or corrects an incident, or keeps it pending._
 
@@ -1122,9 +1129,11 @@ _Authority review: a human confirms, rejects, resolves, merges or corrects an in
 | 20 | `_log(con, inc_id, actor, action, old, new, reason, details)` |  |
 | 25 | `act(con, inc_id, action, actor, reason, category, place, merge_into)` | Apply one reviewer action. Returns the incident's review fields. Raises ReviewError on invalid requests. |
 | 101 | `_merge(con, src, dst_id)` | Fold incident `src` into `dst_id`: its reports move over and the survivor is re-scored and re-verified. |
-| 127 | `why(d)` | Why this incident is in the queue (d is an incident row as built by app.incident_rows). |
-| 147 | `queue_ids(con, hours)` | Incidents a person should look at: reported by people, recent, and not yet decided. |
-| 155 | `history(con, inc_id, limit)` |  |
+| 127 | `_one_voice(con, inc_id)` | The comments under one video count as one source, see classify_report. |
+| 139 | `join_duplicates(con)` | Join stored incidents that are about the same event, by the rules new reports now follow: a crash that is told again (story.py), and |
+| 183 | `why(d)` | Why this incident is in the queue (d is an incident row as built by app.incident_rows). |
+| 203 | `queue_ids(con, hours)` | Incidents a person should look at: reported by people, recent, and not yet decided. |
+| 211 | `history(con, inc_id, limit)` |  |
 
 ### `roads.py`  (56 lines)
 
@@ -1165,6 +1174,22 @@ _Where the server listens and where it keeps its data, from environment variable
 | 56 | `only_one(db)` | The scheduler and SQLite live inside the server process, so a second one on the same database would fetch and count everything twice. |
 | 73 | `daily_backup(db, now)` | One copy a day in backups/, the newest 7 kept. Copies made by hand, under other names, are never touched. -> path, or None when today's exists |
 | 98 | `backup_forever(stop)` |  |
+
+### `story.py`  (73 lines)
+
+_Are two reports about the same accident? News of one crash keeps coming for a day or two, in two languages and with different place names_
+
+| Line | Function | What it does |
+|---|---|---|
+| 22 | `_count(rx, text)` |  |
+| 28 | `headline(text)` |  |
+| 32 | `facts(text)` |  |
+| 36 | `match(a, b, big)` | How well two texts agree, 0 to 5; SAME or more is the same accident. `big` says b's accident already has several reports: a follow-up |
+| 49 | `best(text, others)` | The best match with any of an accident's reports. |
+| 54 | `near(points, d, place_a, place_b, radius)` | Is the distance right for the same accident? Neighbouring names for the same article, or a district's name for its town, are. |
+| 62 | `video_id(url)` |  |
+| 67 | `is_comment(url)` |  |
+| 71 | `own_words(text)` | A comment without the video title that the collector puts in front of it. |
 
 ### `taxonomy.py`  (242 lines)
 
@@ -1238,6 +1263,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_live_traffic.py` | TomTom is never stored; the clean-up; YouTube's 30 days |
 | `test_taxonomy.py` | The 33 subcategories, the sorting rules, headline tests |
 | `test_transit.py` | Lines, routes, dates, service complaints, merging, the form |
+| `test_events.py` | One crash told for days stays one incident, comments follow their video, mixed-up AI answers, a fetch that must count as done |
 | `test_days.py` | Daily records, closing, late reports, catch-up with a fake clock, Sync now |
 | `test_planned.py` | Upcoming notices: dates, changes, confirmation, review |
 | `test_cma.py` | The boundary, an official file in its place, TomTom parts, place search, "Outside the CMA", a Kancheepuram report on the map, town searches |
@@ -1313,6 +1339,17 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change.
+
+### 30 Dec 2026: Fixes after the first real 9 AM fetch
+
+The fetch at 09:00 brought 198 posts and showed faults that the tests had not:
+
+- **Not marked as done.** The clean-up of old YouTube texts failed on the collectors' database connection and stopped the fetch just before it saved its time. The time is now saved first, and a failed clean-up is only logged. The 15-minute retry also runs after the laptop wakes up late.
+- **One crash, many incidents.** News of a crash within 48 hours now joins the same incident when the vehicles, deaths and injuries agree (`story.py`). Comments under a video follow the incident of that video and count together as one source. `review.join_duplicates` joined 14 stored duplicates; each join is in the review log.
+- **Mixed-up AI answers.** The AI sometimes gave one post the answer of another. An answer whose quoted phrases are not in the post is now thrown away and asked again once (`pipeline.misplaced`).
+- **A crash is listed on its own day only**, not again on each day somebody writes about it.
+- **"15 days in January" was read as 15 January.** A month without a day now goes to review.
+- **Marina beach** is routed to GCC again: the city line may be missed by 150 m.
 
 ### 30 Dec 2026: Preparing for a server, Phase 8 (`2173344`)
 - Host, port, database path and allowed web addresses are settings. On a host other than this computer the server refuses to start without `REVIEW_KEY` and `SYNC_KEY`. `start.bat` works as before.

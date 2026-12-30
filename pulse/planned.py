@@ -70,7 +70,7 @@ def read(ext, post):
     if first and first > day:
         return {"what": "plan", "start": first, "end": last, "why": None}
     said = FUTURE.search(text)
-    if first or not said or re.search(r"\btoday\b|இன்று|\btonight\b", text, re.I) or re.search(r"remain|stay", said[0], re.I):
+    if first or not (said or why == dates.MONTH_ONLY) or re.search(r"\btoday\b|இன்று|\btonight\b", text, re.I) or said and re.search(r"remain|stay", said[0], re.I):
         return None                                     # it says today, an earlier day, or that it is in force ("to remain closed until 3 January")
     why = why or "the notice gives no start date"
     if (ext.get("start_date") or "") > day.isoformat():

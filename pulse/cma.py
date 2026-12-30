@@ -44,9 +44,20 @@ def inside(lat, lon):
 
 CITY, _ = load(os.path.join(os.path.dirname(PATH), "gcc_boundary.geojson"))      # Greater Chennai Corporation, from OpenStreetMap
 
+EDGE_M = 150          # Marina beach lies 119 m outside the simplified city line. The nearest place that really is outside is 201 m away
+
+def _edge_m(lat, lon, ring):
+    """Metres from a spot to the nearest side of a ring."""
+    kx, ky, best = 111320 * math.cos(math.radians(lat)), 110600, float("inf")
+    for (x1, y1, *_), (x2, y2, *_) in zip(ring, ring[1:] + ring[:1]):
+        ax, ay, dx, dy = (x1 - lon) * kx, (y1 - lat) * ky, (x2 - x1) * kx, (y2 - y1) * ky
+        t = max(0, min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy or 1)))
+        best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
 def in_city(lat, lon):
     """Is this spot under the Greater Chennai Corporation? Only used to say who is responsible."""
-    return any(_in_ring(lat, lon, rings[0]) for rings in CITY)
+    return any(_in_ring(lat, lon, rings[0]) or _edge_m(lat, lon, rings[0]) <= EDGE_M for rings in CITY)
 
 def boxes(limit_sq_km=9500):
     """The box around the area, cut from north to south into parts no larger than the limit. (TomTom answers for at most 10,000 sq km.)"""

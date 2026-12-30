@@ -8,7 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
-import planned
+import planned, story
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -122,6 +122,62 @@ def _merge(con, src, dst_id):
     p.rescore(con, dst_id)
     p.log_evidence(con, dst_id)
     return {"merged_into": dst_id, "reports_moved": moved}
+
+
+def _one_voice(con, inc_id):
+    """The comments under one video count as one source, see classify_report."""
+    seen = set()
+    for r in con.execute("SELECT rowid, text, url, relation FROM incident_reports WHERE incident_id=? ORDER BY instr(url, '&lc=') > 0, posted_at", (inc_id,)).fetchall():
+        vid = story.video_id(r["url"])
+        if vid in seen and r["relation"] == "original" and not p.GAZ.match(story.own_words(r["text"]), fuzzy=False):
+            con.execute("UPDATE incident_reports SET relation='update' WHERE rowid=?", (r["rowid"],))
+        if vid:
+            seen.add(vid)
+    p.recount(con, inc_id); p.rescore(con, inc_id)
+
+
+def join_duplicates(con):
+    """Join stored incidents that are about the same event, by the rules new reports now follow: a crash that is told again (story.py), and
+    comments under a video whose incident is known. Only incidents no reviewer has touched. Every join is logged. Safe to run again. -> number joined"""
+    rows = [dict(r) for r in con.execute(
+        "SELECT * FROM incidents i WHERE main_category='general' AND COALESCE(review_status, 'pending')='pending' AND reviewed_by IS NULL AND last_seen > ? "
+        "AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id AND r.source NOT IN ('tomtom','railway','demo','citizen')) "
+        "AND NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id AND r.source IN ('railway','demo','citizen'))",
+        ((p.datetime.now(p.timezone.utc) - p.timedelta(hours=p.HISTORY_HOURS)).isoformat(),))]
+    for i in rows:
+        i["reports"] = [dict(r) for r in con.execute("SELECT rowid, source, text, url, relation FROM incident_reports WHERE incident_id=? ORDER BY posted_at", (i["id"],))]
+        i["feed"] = any(r["source"] == "tomtom" for r in i["reports"])         # old map data: it may take reports in, but its records are not moved
+        i["only_comments"] = all(story.is_comment(r["url"]) and not p.GAZ.match(story.own_words(r["text"]), fuzzy=False) for r in i["reports"])
+        i["videos"] = {story.video_id(r["url"]) for r in i["reports"]} - {None}
+    kept, n = [], 0
+    for i in sorted(rows, key=lambda i: (not i["feed"], i["only_comments"], i["place"] in story.DISTRICTS, -i["n_reports"], i["id"])):
+        for k in () if i["feed"] else kept:
+            d, radius = p.haversine_m(i["lat"], i["lon"], k["lat"], k["lon"]), max(p.MIN_RADIUS_M, i["radius_m"], k["radius_m"])
+            hours = abs((p.parse_time(i["first_seen"]) - p.parse_time(k["first_seen"])).total_seconds()) / 3600
+            texts, mine = ([r["text"] for r in x["reports"] if r["text"] and r["source"] != "tomtom" and not story.is_comment(r["url"])] for x in (k, i))
+            if i["only_comments"] and i["videos"] & k["videos"] and d <= radius:
+                reason = "Comments under a video that this incident already holds"
+            elif i["category"] == k["category"] == "accident" and hours <= story.WINDOW_H and \
+                    story.near(max((story.best(x, texts) for x in mine), default=0), d, i["place"], k["place"], radius):
+                reason = "Reports of the same accident"
+            else:
+                continue
+            last = con.execute("SELECT last_seen FROM incidents WHERE id=?", (k["id"],)).fetchone()[0]
+            src = con.execute("SELECT * FROM incidents WHERE id=?", (i["id"],)).fetchone()
+            details = _merge(con, src, k["id"])
+            _one_voice(con, k["id"])
+            if i["only_comments"] or i["category"] == "accident":      # later stories and comments do not make the event last longer
+                con.execute("UPDATE incidents SET last_seen=? WHERE id=?", (last, k["id"]))
+            planned.follow(con, i["id"], k["id"])
+            con.execute("UPDATE incidents SET review_status='merged', merged_into=?, updated_at=? WHERE id=?", (k["id"], p.now_iso(), i["id"]))
+            p.link_related(con, i["id"]); p.link_related(con, k["id"])
+            _log(con, i["id"], "System", "merge", "pending", "merged", reason, details)
+            k["reports"] += i["reports"]; k["videos"] |= i["videos"]; n += 1
+            break
+        else:
+            kept.append(i)
+    con.commit()
+    return n
 
 
 def why(d):

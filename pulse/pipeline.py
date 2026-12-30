@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import planned
+import planned, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -578,14 +578,31 @@ def set_when(ext, post):
     ext["start_date"], ext["end_date"] = (d.isoformat() if d else None for d in (first, last))
     return ext
 
-def extract_batch(con, posts):
+def misplaced(e, text):
+    """Is this AI answer about another post of the batch? It must quote phrases of the post it answers; when none of them is in the post, the
+    model has mixed up the posts. (In the first full fetch every answer below 85 was another post's.)"""
+    said = [_norm(str(x)) for x in e.get("evidence_spans") or [] if x and _norm(str(x))]
+    return bool(said) and max(fuzz.partial_ratio(x, _norm(text)) if len(x) <= len(_norm(text)) else fuzz.ratio(x, _norm(text)) for x in said) < 85
+
+def _ask(con, posts):
+    """-> {index: answer} for the posts the AI answered, without the answers that belong to another post."""
     numbered = "\n".join(f"[{i}] {posted_note(p)}{p['text'][:600]}" for i, p in enumerate(posts))
     out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:
-            if isinstance(r, dict) and isinstance(r.get("i"), int):
+            if isinstance(r, dict) and isinstance(r.get("i"), int) and 0 <= r["i"] < len(posts):
                 results[r["i"]] = r
+    return {i: r for i, r in results.items() if not misplaced(r, posts[i]["text"])}, bool(results)
+
+def extract_batch(con, posts):
+    results, answered = _ask(con, posts)
+    lost = [i for i in range(len(posts)) if i not in results]
+    if answered and lost and len(posts) > 1 and _extra_call(con):      # it answers a few posts more reliably than ten
+        log.info("extract: %d of %d answers were missing or about another post, asking again", len(lost), len(posts))
+        con.commit()                                     # do not hold the write lock while waiting for the AI
+        for n, r in _ask(con, [posts[i] for i in lost])[0].items():
+            results[lost[n]] = r
     exts = []
     for i, post in enumerate(posts):
         e = results.get(i)
@@ -612,10 +629,10 @@ def similarity(a, b):
 def classify_report(con, inc_id, post):
     """How a new report relates to what the incident already holds:
        copy     - near-identical text or the same image as an earlier report (a repost, not new evidence)
-       update   - same author again (counts as one source)
+       update   - same author again, or one more comment under a video it already holds (counts as one source)
        original - a different author with their own wording (independent evidence)
     ponytail: lexical similarity, not embeddings; swap in sentence-transformers if paraphrases slip through."""
-    rows = con.execute("SELECT author_hash, text, image_url FROM incident_reports WHERE incident_id=?",
+    rows = con.execute("SELECT author_hash, text, image_url, url FROM incident_reports WHERE incident_id=?",
                        (inc_id,)).fetchall()
     best = 0.0
     for row in rows:
@@ -625,6 +642,9 @@ def classify_report(con, inc_id, post):
             return "copy", best
     if any(row["author_hash"] == post["author_hash"] for row in rows):
         return "update", best
+    vid = story.video_id(post.get("url"))
+    if vid and any(story.video_id(row["url"]) == vid for row in rows) and not GAZ.match(story.own_words(post["text"]), fuzzy=False):
+        return "update", best                           # a reaction to what the video shows, not another witness
     return "original", best
 
 def log_evidence(con, inc_id):
@@ -1367,7 +1387,7 @@ def settle_area(con):
                 "WHERE r.incident_id=? AND (r.source IN ('tomtom', 'railway') OR p.lat IS NOT NULL)", (inc["id"],)).fetchone():
             lat, lon, radius = g["lat"], g["lon"], g["radius_m"]
         who = authority_of(inc["sub_category"], lat, lon) or inc["authority"]
-        if (lat, lon) != (inc["lat"], inc["lon"]) or who == "Local authority" != inc["authority"]:
+        if (lat, lon) != (inc["lat"], inc["lon"]) or who != inc["authority"] and "Local authority" in (who, inc["authority"]):
             con.execute("UPDATE incidents SET lat=?, lon=?, radius_m=?, authority=? WHERE id=?", (lat, lon, radius, who, inc["id"])); n += 1
     con.commit()
     return n
@@ -1409,6 +1429,25 @@ def _same_days(inc, ext, t):
     c, d = inc["start_date"] or min(_day(inc["first_seen"]), inc["end_date"] or "9"), inc["end_date"] or max(_day(inc["last_seen"]), inc["start_date"] or "")
     return a <= d and c <= b
 
+def _texts(con, inc_id):
+    """What was reported about an incident. Comments under a video are left out: they talk about anything."""
+    return [r["text"] for r in con.execute("SELECT text, url FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,))
+            if r["text"] and not story.is_comment(r["url"])]
+
+def _same_video(con, post, ext, main, t, lat, lon, radius):
+    """The incident a video, or a comment under it, belongs to: the one that holds the video or other comments under it. A comment that names
+    a place itself is a report of its own."""
+    vid = story.video_id(post.get("url"))
+    if not vid or main != "general" or story.is_comment(post["url"]) and GAZ.match(story.own_words(post["text"]), fuzzy=False):
+        return None
+    for inc in con.execute("SELECT i.*, 0 AS feed_only, 0 AS simulated, 1 AS recent, max(r.url NOT LIKE '%&lc=%') AS has_video FROM incidents i "
+                           "JOIN incident_reports r ON r.incident_id=i.id WHERE instr(r.url, ?) > 0 AND i.main_category='general' AND i.last_seen > ? "
+                           "AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') GROUP BY i.id ORDER BY has_video DESC, i.n_reports DESC, i.id",
+                           ("watch?v=" + vid, (t - timedelta(hours=HISTORY_HOURS)).isoformat())).fetchall():
+        if haversine_m(lat, lon, inc["lat"], inc["lon"]) <= max(MIN_RADIUS_M, radius, inc["radius_m"]):
+            return inc, (0,)
+    return None
+
 def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     """`spot` (from transit.locate) says which line, route or network a bus or train problem is on. General problems merge by distance;
     bus, metro and train problems by line, route, network or stop, and day."""
@@ -1426,9 +1465,14 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     mine = tr.key({**spot, "sub_category": sub, "place": place})
     window = timedelta(days=SERVICE_DAYS + 1) if transit else timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
-    best = None
+    best, late = _same_video(con, post, ext, main, t, lat, lon, radius), False
+    follows = bool(best)                                 # a comment under a video is about what the video shows
+    crash = cat == "accident" and main == "general"
+    near = window
+    if crash:
+        window = timedelta(hours=story.WINDOW_H)         # beyond the first hour only for a story that matches, see story.py
     # both ends of the window matter: a catch-up reads old posts late, and yesterday's accident is not part of today's jam
-    for inc in con.execute("SELECT *, NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
+    for inc in () if follows else con.execute("SELECT *, NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id "
                            "AND r.source NOT IN ('tomtom','railway')) AS feed_only, "
                            "EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=incidents.id AND r.source='demo') AS simulated, "
                            "last_seen > ? AS recent FROM incidents "
@@ -1451,6 +1495,11 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
                     best = (inc, rank)
             continue
         d = haversine_m(lat, lon, inc["lat"], inc["lon"])
+        if crash and not (inc["last_seen"] > (t - near).isoformat() and inc["first_seen"] < (t + near).isoformat() and d <= max(MIN_RADIUS_M, radius, inc["radius_m"])):
+            if inc["category"] == "accident" and best is None and not inc["feed_only"] and not story.is_comment(post["url"]) and story.near(
+                    story.best(post["text"] or "", _texts(con, inc["id"])), d, place, inc["place"], max(MIN_RADIUS_M, radius, inc["radius_m"])):
+                best = (inc, (9, 9, float("inf")) if person else (float("inf"),))      # anything found at the same place and hour is better
+            continue
         # a person's report goes to the incident about the same problem first, then to one people reported, then to the nearest
         rank = (inc["category"] != cat, inc["feed_only"], d) if person else (d,)
         if d <= max(MIN_RADIUS_M, radius, inc["radius_m"]) and (best is None or rank < best[1]):
@@ -1465,8 +1514,12 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
         before = dict(flags)
         for k, v in ev.items():
             flags[k] = flags.get(k) or bool(v)
+        # a crash is over long before the news of it is, and a comment is written whenever somebody watches the video
+        until = inc["last_seen"] if follows and story.is_comment(post["url"]) or crash and t - parse_time(inc["first_seen"]) > near else t.isoformat()
         con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, updated_at=? WHERE id=?",
-                    (t.isoformat(), t.isoformat(), json.dumps(flags), now_iso(), inc["id"]))
+                    (inc["first_seen"] if follows and story.is_comment(post["url"]) else t.isoformat(), until, json.dumps(flags), now_iso(), inc["id"]))
+        if crash and inc["place"] in story.DISTRICTS and place not in story.DISTRICTS and haversine_m(lat, lon, inc["lat"], inc["lon"]) > inc["radius_m"]:
+            con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?", (place, lat, lon, radius, authority_of(sub, lat, lon), inc["id"]))
         # a second notice may add dates: the incident covers all the days its reports name
         first, last = (f(x for x in (inc[k], ext.get(k)) if x) if inc[k] or ext.get(k) else None for k, f in (("start_date", min), ("end_date", max)))
         con.execute("UPDATE incidents SET start_date=?, end_date=? WHERE id=?", (first, last, inc["id"]))
@@ -1882,7 +1935,9 @@ def run_forever(stop=None):
         log.info("gave %d stored incident(s) a kind and scope", n)
     if (n := settle_area(con)):
         log.info("corrected the position or authority of %d stored incident(s) outside the city", n)
-    import days
+    import days, review
+    if (n := review.join_duplicates(con)):
+        log.info("joined %d stored incident(s) with another one about the same event", n)
     if (n := days.rebuild(con)):
         log.info("daily records rebuilt from saved reports for %d date(s)", n)
     last_reverify = time.time() if DAILY else 0

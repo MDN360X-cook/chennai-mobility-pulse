@@ -956,6 +956,17 @@ def _read_sources():
         _run["sources"][fn.__name__] = state
     return dict(_run["sources"])
 
+def _clean_up():
+    """Remove YouTube texts older than 30 days. If it fails, the fetch still counts and the clean-up is tried again tomorrow."""
+    import retention
+    con = db()
+    try:
+        logging.info("youtube texts older than %d days removed from %d report(s)", retention.DAYS, retention.clean_youtube(con))
+    except Exception:
+        con.rollback(); logging.exception("youtube clean-up failed")
+    finally:
+        con.close()                                      # else its unfinished write would keep the database locked
+
 def fetch_all(catch_up=False):
     """The daily fetch. When it has been read, the pipeline closes the records of all earlier days (days.close_due)."""
     if not _fetching.acquire(blocking=False):
@@ -967,16 +978,18 @@ def fetch_all(catch_up=False):
         result = _read_sources()
         logging.info("daily fetch: %s", ", ".join(f"{k} {v}" for k, v in result.items()))
         con = db()
-        import retention
-        logging.info("youtube texts older than %d days removed from %d report(s)", retention.DAYS, retention.clean_youtube(con))
-        if catch_up:
-            logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
-        if any(v in ("ok", "partly") for v in result.values()):
-            set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
-            set_cursor(con, "close_before", datetime.now(IST).date().isoformat())
-        else:
-            logging.warning("daily fetch: no source answered, so it does not count as done")
-        con.commit(); con.close()
+        try:                                             # first note that it is done: nothing after this may make it look undone
+            if any(v in ("ok", "partly") for v in result.values()):
+                set_cursor(con, "last_fetch", datetime.now(timezone.utc).isoformat())
+                set_cursor(con, "close_before", datetime.now(IST).date().isoformat())
+            else:
+                logging.warning("daily fetch: no source answered, so it does not count as done")
+            con.commit()
+            if catch_up:
+                logging.info("catch-up: %d earlier posts will be read again", requeue(con, yesterday()))
+        finally:
+            con.close()
+        _clean_up()
         logging.info("daily fetch: finished, next one at %02d:00", FETCH_HOUR)
     finally:
         _run["finished_at"] = _run["finished_at"] or datetime.now(timezone.utc).isoformat()
@@ -1056,7 +1069,7 @@ def _add_daily(s):
     con = db(); last = get_cursor(con, "last_fetch"); con.close()
     # a laptop asleep at the fetch hour runs it on waking (no grace limit), and only once
     s.add_job(fetch_all, "cron", hour=FETCH_HOUR, minute=0, timezone="Asia/Kolkata", misfire_grace_time=None, coalesce=True, max_instances=1)
-    s.add_job(fetch_if_due, "interval", minutes=15, next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
+    s.add_job(fetch_if_due, "interval", minutes=15, next_run_time=datetime.now(timezone.utc), misfire_grace_time=None, max_instances=1, coalesce=True)
     if last is not None and not fetch_due(last):
         logging.info("daily fetch: next one at %02d:00", FETCH_HOUR)
 
