@@ -3,7 +3,7 @@
 Hackathon problem statement **PS5, Citizen Mobility Intelligence, Chennai**.
 This file explains what the project is, how every part works, every function, every database table, every HTTP endpoint and every outside API it uses.
 Facts here were read from the code on **30 Dec 2026** (branch `barath`). Where something is simulated, proposed or not built, it says so.
-**Every change made so far is listed in [section 23](#23-change-history), newest first.**
+**Every change made so far is listed in [section 23](#23-change-history), newest first, down to the small ones. Section 23.13 lists every commit. [Section 24](#24-where-things-stand-now) says where things stand and what is still open.**
 
 ---
 
@@ -32,6 +32,7 @@ Facts here were read from the code on **30 Dec 2026** (branch `barath`). Where s
 21. [Operations: checking, troubleshooting, git](#21-operations-checking-troubleshooting-git)
 22. [Glossary](#22-glossary)
 23. [Change history](#23-change-history)
+24. [Where things stand now](#24-where-things-stand-now)
 
 ---
 
@@ -79,7 +80,8 @@ Public posts about Chennai traffic and transport are collected from many sources
 
 ### Features
 - **Collection:** 12 collector jobs, run once a day at 9 AM or every few minutes in live mode, polite to the sites (robots.txt, rate limits and back-off).
-- **Understanding:** Tamil and Tanglish reading, 91 known Chennai places with exact and fuzzy matching (Tamil names with case endings too), misspelling tolerance.
+- **Understanding:** Tamil and Tanglish reading, 142 known places with exact and fuzzy matching (Tamil names with case endings too), misspelling tolerance.
+- **One event, one incident:** later news of the same crash and comments under a video join the incident they are about.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
 - **Categories:** 4 main categories (General Issues, MTC Bus, Metro, Suburban Train) with 33 subcategories, one shared filter with counts on every page.
@@ -103,7 +105,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Dashboard code | 36 TypeScript files |
 | Web routes | 52 (pages and API) |
 | Database tables | 21 |
-| Known places | 91 |
+| Known places | 142 |
 | Problem categories | 4 main, 33 subcategories |
 | Verification statuses | 5 |
 | Tests | 27 test scripts |
@@ -121,6 +123,45 @@ What it handles:
 - **Four main categories with 33 subcategories** (`taxonomy.py`): General Issues (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
 - **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and stays for 7 days after its latest report.
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
+
+### All 33 subcategories
+| Main category | ID | Name | Base severity | Goes to |
+|---|---|---|---|---|
+| MTC Bus | `bus_delay` | Delay / not arriving | 15 | MTC |
+| MTC Bus | `bus_low_frequency` | Low frequency / not enough services | 15 | MTC |
+| MTC Bus | `bus_breakdown` | Breakdown | 20 | MTC |
+| MTC Bus | `bus_overcrowding` | Overcrowding | 15 | MTC |
+| MTC Bus | `bus_route_change` | Route change or cancelled | 15 | MTC |
+| MTC Bus | `bus_accident` | Bus accident | 40 | MTC |
+| MTC Bus | `bus_stop` | Bus stop / terminus problem | 10 | MTC |
+| MTC Bus | `bus_staff_fare` | Staff, fare or ticket problem | 10 | MTC |
+| Metro | `metro_delay` | Delay | 30 | CMRL |
+| Metro | `metro_low_frequency` | Low frequency / not enough services | 15 | CMRL |
+| Metro | `metro_stopped` | Service stopped / technical fault | 30 | CMRL |
+| Metro | `metro_overcrowding` | Overcrowding | 15 | CMRL |
+| Metro | `metro_station` | Station, lift or escalator problem | 10 | CMRL |
+| Metro | `metro_ticket` | Ticket / QR / card problem | 10 | CMRL |
+| Metro | `metro_parking` | Parking or last-mile problem | 10 | CMRL |
+| Suburban Train | `suburban_delay` | Delay | 30 | Southern Railway |
+| Suburban Train | `suburban_low_frequency` | Low frequency / not enough services | 15 | Southern Railway |
+| Suburban Train | `suburban_cancelled` | Cancelled or diverted | 30 | Southern Railway |
+| Suburban Train | `suburban_line_block` | Line block / maintenance | 30 | Southern Railway |
+| Suburban Train | `suburban_signal_fault` | Signal or technical fault | 30 | Southern Railway |
+| Suburban Train | `suburban_overcrowding` | Overcrowding | 15 | Southern Railway |
+| Suburban Train | `suburban_derailment` | Derailment or accident | 40 | Southern Railway |
+| Suburban Train | `suburban_station` | Station problem | 10 | Southern Railway |
+| General Issues | `congestion` | Congestion | 25 | GCTP |
+| General Issues | `accident` | Accident | 40 | GCTP |
+| General Issues | `pothole` | Pothole / road damage | 15 | GCC |
+| General Issues | `waterlogging` | Waterlogging | 30 | GCC |
+| General Issues | `road_closed` | Road or flyover closed | 40 | GCTP |
+| General Issues | `road_work` | Road work / metro work diversion | 40 | GCTP |
+| General Issues | `signal_not_working` | Signal not working | 25 | GCTP |
+| General Issues | `obstruction` | Fallen tree or obstruction | 40 | GCTP |
+| General Issues | `footpath` | Footpath / pedestrian problem | 10 | GCC |
+| General Issues | `illegal_parking` | Illegal parking | 10 | GCTP |
+
+Outside Greater Chennai Corporation, GCC and GCTP become "Local authority".
 
 ## 2. The big picture
 
@@ -234,6 +275,7 @@ chennai-mobility-pulse\
     weather.py           rain lookup (Open-Meteo)
     roads.py             ward/zone/road lookup (GCC road GIS)
     taxonomy.py          the 4 main categories and 33 subcategories, with labels, severity, authority and icons
+    story.py             are two reports about the same crash? which video does a comment belong to?
     transit.py           bus routes, metro and suburban lines and stations; what two reports must share
     dates.py             dates in English and Tamil text, counted from the posting day
     days.py              one record per Chennai date
@@ -266,6 +308,7 @@ chennai-mobility-pulse\
     test_*.py            tests
     pulse.db             the SQLite database (created on first run)
     claude.md, README.txt   older notes (parts are out of date; this file replaces them)
+  tools\build_transit_lines.py   made data\transit_lines.json from OpenStreetMap (not needed to run)
   venv\                  Python environment (not committed)
 ```
 
@@ -309,7 +352,9 @@ Text from Google News is first cleaned of link markup (`clean_text`). Posts olde
 ### Step 3: AI extraction (`extract_batch`, `llm_json`)
 The posts that passed go to the AI model in one prompt (`EXTRACT_PROMPT`). For each post it returns: `is_mobility`, `relevance`, `sub_category`, `kind`, `scope`, `line`, `route_no`, `start_date`, `end_date`, `language`, `sentiment`, `location_mentions`, `location_confidence`, `location_ambiguous`, `minutes_ago`, `status` (ongoing / resolved / unknown), `direction`, `cause`, the five **claims** (issue, location, time, cause, service impact), `evidence_spans` (exact phrases), `evidence` flags (`road_blocked`, `vehicles_stuck`, `injury`, `official_source`) and a 12-word `summary`. The prompt contains a Tamil and Tanglish glossary and rules such as "an angry complaint about a concrete road problem is still a report".
 `normalize()` repairs the output. If every AI model is unavailable, `rule_extract()` (regex rules) takes over so the system never stops, and posts the rules cannot judge are retried up to 3 times (45 s, 90 s, 135 s). When the free daily limit is used up, posts wait for it instead (24 hours at most). `set_when` settles the dates: dates written in the text win over the AI's reading.
-**Second look** (`second_look`): in a batch of ten, the AI sometimes drops a plain closure or cancellation that it accepts when asked about it alone. When the keyword rules see one at a known place, the AI is asked once more about that post only. The AI still decides. At most 20 such extra calls are made per fetch.
+**Second look** (`second_look`): in a batch of ten, the AI sometimes drops a plain closure or cancellation that it accepts when asked about it alone. When the keyword rules see one at a known place, the AI is asked once more about that post only. The AI still decides. It covers closures, train and Metro disruption, waterlogging, accidents and road damage.
+**Mixed-up answers** (`misplaced`): in a batch the AI sometimes gives one post the answer of another. Every answer must quote phrases of its own post (`evidence_spans`). If the best quote matches the post by less than 85%, the answer is thrown away, and the posts with missing or wrong answers are asked again together, once. If that fails too, the keyword rules decide.
+The second look and the repeat for mixed-up answers share one limit of 20 extra calls per fetch.
 
 ### Step 4: Rejection checks
 A post is dropped, with a stored reason, if: it is not mobility or relevance is under 0.5; its place is too vague ("near the station"); or no Chennai place is found. A bus, metro or suburban post is also accepted when a line, a route or Chennai's whole network is clear.
@@ -319,7 +364,7 @@ A post is dropped, with a stored reason, if: it is not mobility or relevance is 
 1. `Gazetteer.match()` against 142 places (`gazetteer.csv`), first by exact alias, then fuzzy (whole-word spans, `ratio >= 85`, so "velachary" matches but "Nanganallur" does not match "Sholinganallur", and "Thillai Ganga Nagar" is not read as "Anna Nagar"). Tamil names match with their case endings (போரூரில், தாம்பரத்தில்).
 2. Fallback: `search_place()` (OpenStreetMap), at most 1 request a second, answers kept in `geo_cache`. A name counts only when the text or its feed is tied to the area (Chennai, Kancheepuram, a city feed and so on), because street names repeat across Tamil Nadu.
 3. **Inside or outside:** a report with a position is accepted only inside `data/cma_boundary.geojson`; otherwise it is rejected as "Outside the CMA". "Anna Nagar" and a few other names that other towns share need a second clue. Line, route and network problems have no position and are accepted when the line or route serves the area.
-4. **Who is responsible:** outside the Greater Chennai Corporation, road problems say "Local authority" until the names are confirmed.
+4. **Who is responsible:** outside the Greater Chennai Corporation, road problems say "Local authority" until the names are confirmed. A spot up to 150 m outside the simplified city line still counts as the city, so Marina beach goes to GCC.
 
 ### Step 6: Fuse into incidents (`fuse`)
 A report joins an existing incident if all three hold:
@@ -328,7 +373,10 @@ A report joins an existing incident if all three hold:
 - **Distance:** within the largest of **500 m**, the place's radius and the incident's radius.
 
 Otherwise a new incident is created. A person's report goes first to an incident about the same problem, then to one that people reported, then to the nearest. When it is the first human report on a sensor-only incident, it can rename it, so "Adyar flyover closed" is not filed as a jam. Bus, metro and suburban problems never merge by distance: they must share the line, route, stop or network, the subcategory and the day. Incidents of two main categories are linked as cause and effect, never merged. Reports up to 7 days old go to history; older ones never become incidents. A "cleared" report with nothing active to clear is dropped.
-`classify_report` labels each report: `copy` (wording at least 85% similar by token-sort ratio, or the same image, so a repost and not new evidence), `update` (the same author again, counted as one source) or `original` (a different author in their own words). Only `original` reports count as independent evidence. Similarity is by wording, not meaning.
+**The same crash told again** (`story.py`): news of a crash keeps coming for a day or two. Beyond the first hour, an accident report joins an accident of the last 48 hours only when the story matches: points are given for the same vehicles, the same number of deaths (2 or more), the same number of injured, and similar wording. Different vehicles, or death counts more than 2 apart, rule it out. "In Kancheepuram" may mean the district, so district names may match a town up to 45 km away, and the incident then takes the more exact place.
+**Videos** (`_same_video`): a comment follows the incident of its video, unless the comment itself names a place. Later stories and comments do not make an incident look more recent.
+
+`classify_report` labels each report: `copy` (wording at least 85% similar by token-sort ratio, or the same image, so a repost and not new evidence), `update` (the same author again, or one more comment under a video the incident already holds, counted as one source) or `original` (a different author in their own words). Only `original` reports count as independent evidence. Similarity is by wording, not meaning.
 New worse details (road blocked, injury) trigger an `escalation` note.
 
 ### Step 7: Verify, score, status
@@ -401,8 +449,8 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 
 - **Freshness** (`freshness`): current, ageing, stale by time since the last report; incidents drop off the active list after **24 hours** (`ACTIVE_HOURS`). Pinned incidents never drop off.
 - **Status** (`incident_status`, `refresh_status`, `refresh_statuses`): `ongoing`, `potentially_resolved` (one report says it cleared, or nothing said for 8 hours although the sources were read), `resolved` (two people or an agency say it cleared, or the stated end date passed), `needs_check` (a closure without a word for 7 days), `unknown`. Changes are logged in `status_log`.
-- **Daily records** (`days.py`): `incident_days` keeps how each incident looked on every Chennai date it was active (New, Continuing day N, Resolved). A date closes after the next morning's fetch has been read; a late report is then marked "Added later" and a reviewer's correction is logged in `day_log`. A date whose sources were not read shows "Not recorded", never 0.
-- **Trend** (`trend`): report rate in the last 30 minutes vs the 30 before: rising, steady, fading, quiet.
+- **Daily records** (`days.py`): `incident_days` keeps how each incident looked on every Chennai date it was active (New, Continuing day N, Resolved). A date closes after the next morning's fetch has been read; a late report is then marked "Added later" and a reviewer's correction is logged in `day_log`. A date whose sources were not read shows "Not recorded", never 0. A crash is listed only on the day it happened, and a comment under a video adds no day.
+- **Trend** (`trend`): report rate in the last 30 minutes against the 30 before: rising, steady, fading, quiet.
 - **Emerging** (`emerging`): a place with 3 or more reports in 30 minutes and at least twice its usual rate.
 - **Recurrence** (`recurrence`): the same issue at the same place on different days in 30 days.
 - **Recirculated** (`recirculated`): same wording as an incident that already expired nearby (possible old news going round again).
@@ -416,14 +464,14 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 
 ### Review (`review.py`)
 `act()` applies one reviewer action, always with a typed reviewer name, and logs it in `review_actions`:
-`confirm`, `reject` (reason required), `resolve`, `keep_pending`, `correct` (new category and/or place), `merge` (moves the reports into another incident and re-verifies it). A rejected or merged incident can no longer be changed by automation. `queue_ids` and `why` build the review queue with the reason each incident is there. `REVIEW_KEY` protects the actions; it is optional on your own computer and required on any other host. Real user accounts are future work.
+`confirm`, `reject` (reason required), `resolve`, `keep_pending`, `correct` (new category and/or place), `merge` (moves the reports into another incident and re-verifies it). `join_duplicates` does the same by itself at every start, for untouched incidents that are clearly the same crash or comments on the same video; it is logged with the name "System". A rejected or merged incident can no longer be changed by automation. `queue_ids` and `why` build the review queue with the reason each incident is there. `REVIEW_KEY` protects the actions; it is optional on your own computer and required on any other host. Real user accounts are future work.
 
 ### Citizen follow-up messages (`interact.py`): drafted and reviewed by a person, **sending is simulated**
 `draft_for_incident` writes one draft per individual reporter, in the reporter's language (English, Tamil, Tanglish). Two kinds: a "cleared" notice and a one-question follow-up (direction or status). A person approves, edits or rejects each. `eligibility` blocks reporters who opted out and non-individuals (feeds, publishers, agencies). Nothing is really sent, and replies are not processed. Reddit prohibits unsolicited automated messages.
 
 ### Upcoming closures and cancellations (`planned.py`)
 A notice such as "Adyar flyover to be closed on 29 December" is a plan, not an incident. It is stored in `planned_events` and shown in the **Upcoming** section of Overview and Briefing, sorted by date, with source links. It is in no incident count.
-- **Dates** are read from English and Tamil text ("tomorrow", "Sunday", "டிச. 29"), counted from the posting day. If a date leaves doubt ("next week", or "Sunday" written on a Sunday), it is not guessed: the notice waits on the review page, where a person sets the date.
+- **Dates** are read from English and Tamil text ("tomorrow", "Sunday", "டிச. 29"), counted from the posting day. If a date leaves doubt ("next week", or "Sunday" written on a Sunday), or only a month is named ("15 days in January"), it is not guessed: the notice waits on the review page, where a person sets the date.
 - **Merging:** notices about the same place, line or route and overlapping dates are one event. A postponed or called-off plan updates the event; `planned_history` keeps every earlier state. Two notices with different dates and no word of a change stay two events, with a note.
 - **On the day** it reads "Planned for today, not yet confirmed". Only a report or notice of that day makes a normal incident, and the two are linked. Without one it leaves the list after its last day (7 days after the start when no end was given).
 - Typed notices wait for a person and cannot call a plan off.
@@ -465,10 +513,10 @@ SQLite (`pulse.db`, or the path in `PULSE_DB`), WAL mode, 30 to 60 s timeouts. T
 
 | Table | Purpose and key columns |
 |---|---|
-| `raw_posts` | Every collected post. `source, source_id` (primary key), `text, author_hash, posted_at, url, fetched_at, processed, lat, lon, image_url, reject_reason, llm_tries, next_try`. Authors are stored only as a hash |
+| `raw_posts` | Every collected post. `source, source_id` (primary key), `text, author_hash, posted_at, url, fetched_at, processed, lat, lon, image_url, reject_reason, llm_tries, next_try, is_test`. Authors are stored only as a hash |
 | `incidents` | One row per incident. `category, place, lat, lon, radius_m, first_seen, last_seen, n_reports, n_sources, n_independent, severity, severity_band, peak_severity, authority, verification, verify_reason, verify_confidence, verified_at, evidence (JSON), flags (JSON), summary, status, status_note, resolved_at, direction, cause, language, completeness, verified_n, escalation, escalated_at, recirculated, review_status, reviewed_by, reviewed_at, review_note, merged_into, pinned, updated_at`. Added later: `main_category, sub_category, category_note, kind, scope, line_id, route_no, from_stop, to_stop, train_no, start_date, end_date, stays, long_distance` |
-| `incident_reports` | Reports attached to an incident. `incident_id, source, source_id, text, url, author_hash, posted_at, image_url, analysis (JSON), relation (original/copy/update), similarity`. A post belongs to one incident |
-| `claim_checks` | One row per claim per incident: `claim, claimed, status, confidence, supporting, contradicting, note` |
+| `incident_reports` | Reports attached to an incident. `incident_id, source, source_id, text, url, author_hash, posted_at, image_url, analysis (JSON), relation (original/copy/update), similarity, is_test`. A post belongs to one incident |
+| `claim_checks` | One row per claim per incident: `claim, claimed, status, confidence, supporting, contradicting, note, checked_at` |
 | `evidence_log` | History of evidence: `n_reports, n_independent, verification, confidence` over time |
 | `status_log` | Status changes: old, new, note |
 | `review_actions` | Audit log of reviewer actions: actor, action, old and new state, reason, details |
@@ -618,7 +666,7 @@ Interactive docs: http://localhost:8000/docs
 | `find_yt_news_videos` | 30 min |
 | `find_yt_videos` | 180 min (does nothing unless `YT_SEARCH=1`) |
 
-A missed 9 AM fetch is caught up within 15 minutes of the next start or wake-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
+A missed 9 AM fetch is caught up within 15 minutes of the next start or wake-up, however late the laptop wakes. The time of the fetch is saved as soon as the sources have been read, before any clean-up. "Sync now" runs the same jobs at most every 10 minutes and 6 times a day, and never closes a date. The daily backup runs in its own small thread.
 
 The pipeline worker is separate (a thread, always looping). The reverify and status sweeps run inside it.
 
@@ -1291,7 +1339,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 **Not built:** water-depth input, flood history, pothole size from photos, alternative routes, transit delay times, CUMTA bus routes, citizen reply processing, semantic (meaning-based) duplicate detection (only wording similarity), user accounts, full-scale indexing.
 
-**Known limits:** YouTube community posts and video captions are not available through the official API, so they are not collected; Open-Meteo is a model, and even light rain supports a rain cause (never the waterlogging itself); Reddit RSS had an announced end date of 13 Nov 2026 (Arctic Shift is the backup); the Groq daily budget can run out; locality-centre positions are approximate; Tambaram is outside the GCC road map; some junk can slip in from site-wide Reddit search (for example an unrelated subreddit post once became an "ECR waterlogging" incident).
+**Known limits:** YouTube community posts and video captions are not available through the official API, so they are not collected; Open-Meteo is a model, and even light rain supports a rain cause (never the waterlogging itself); Reddit RSS had an announced end date of 13 Nov 2026, and its backup, the Arctic Shift archive, did not answer on 30 Dec 2026, so Reddit currently brings nothing; the Groq daily budget can run out; locality-centre positions are approximate; Tambaram is outside the GCC road map; some junk can slip in from site-wide Reddit search (for example an unrelated subreddit post once became an "ECR waterlogging" incident).
 
 ## 21. Operations: checking, troubleshooting, git
 
@@ -1306,7 +1354,10 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 |---|---|
 | `database is locked` | Fixed with WAL mode and longer timeouts. Restart if it persists |
 | Reddit 429 | The collector backs off automatically; Arctic Shift covers the gap |
-| AI quota used up | Falls back to the 120b model, then Gemini (if keyed), then rules |
+| AI quota used up | Falls back to the 120b model, then Gemini (if keyed). When all are used up, posts wait up to 24 hours instead of being judged by rules |
+| "This site can't be reached" | The server is not running, for example after Windows restarted for an update. Double-click `start.bat` and keep its window open |
+| The header shows yesterday's fetch time after 9 AM | The laptop was off or asleep. It fetches within 15 minutes of waking; or press Sync now |
+| Two incidents for one event | Use **Merge** on the review page. Incidents of two main categories are never merged automatically |
 | A source shows "quiet" | No new items recently; check the log line for that collector |
 | New code not showing | Restart the server and press Ctrl+F5 |
 | Telegram `not a channel username` | Use the part after `t.me/`, with no spaces |
@@ -1325,6 +1376,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 - **Gazetteer:** the list of known Chennai places with coordinates.
 - **Incident:** a real-world problem fused from one or more reports.
 - **Report:** one post attached to an incident.
+- **Final date:** a daily record that is closed; it changes only with a trace.
 - **Independent report:** a report that is `original` (not a copy of another).
 - **Claim:** one thing a report asserts (issue, place, time, cause, impact).
 - **Corroborated:** issue and place both supported by something other than the post itself.
@@ -1338,96 +1390,316 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 ## 23. Change history
 
-Newest first. The short codes are git commits; `git show <code>` prints the exact change.
+Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
-### 30 Dec 2026: Fixes after the first real 9 AM fetch
+### 23.1 After the first real 9 AM fetch, 30 Dec 2026 (`c2d586c`)
 
-The fetch at 09:00 brought 198 posts and showed faults that the tests had not:
+The fetch at 09:00 brought 198 posts (102 news, 84 YouTube, 12 railway) and showed faults that the tests had not.
 
-- **Not marked as done.** The clean-up of old YouTube texts failed on the collectors' database connection and stopped the fetch just before it saved its time. The time is now saved first, and a failed clean-up is only logged. The 15-minute retry also runs after the laptop wakes up late.
-- **One crash, many incidents.** News of a crash within 48 hours now joins the same incident when the vehicles, deaths and injuries agree (`story.py`). Comments under a video follow the incident of that video and count together as one source. `review.join_duplicates` joined 14 stored duplicates; each join is in the review log.
-- **Mixed-up AI answers.** The AI sometimes gave one post the answer of another. An answer whose quoted phrases are not in the post is now thrown away and asked again once (`pipeline.misplaced`).
-- **A crash is listed on its own day only**, not again on each day somebody writes about it.
-- **"15 days in January" was read as 15 January.** A month without a day now goes to review.
-- **Marina beach** is routed to GCC again: the city line may be missed by 150 m.
+**Fetching**
+- The fetch was not marked as done. The 30-day clean-up of YouTube texts crashed on the collectors' database connection, which returns plain rows. The time is now saved first, the clean-up works on any connection, and a failed clean-up is only logged.
+- The crash also left the database locked for later jobs. The connection is now always closed.
+- The 15-minute retry was skipped after the laptop woke up, because it was more than a second late. It now runs however late it is.
 
-### 30 Dec 2026: Preparing for a server, Phase 8 (`2173344`)
-- Host, port, database path and allowed web addresses are settings. On a host other than this computer the server refuses to start without `REVIEW_KEY` and `SYNC_KEY`. `start.bat` works as before.
-- The simulated STOP reply was the one change that asked for no key; it does now. The dashboard asks for the key when the server needs one.
-- `/healthz`, a Dockerfile, a daily backup (7 kept), a lock that allows one process only, and `DEPLOY.md`. Nothing was deployed.
-- The demo package includes the new modules and tables, and TomTom data is removed from its copy.
-- Fixed: the TomTom clean-up stopped on incidents that had been merged, and the classic map broke on problems without a position.
+**Incidents**
+- One bus crash at Sriperumbudur had become about 14 incidents. Later news of the same crash now joins it for 48 hours (`story.py`, new).
+- Comments under a video follow the incident of that video and count together as one source, not as many witnesses.
+- A crash is listed on its own day only. Comments no longer add a day or make an incident look recent.
+- `review.join_duplicates` (new) joins stored duplicates at start and logs each one. A join is also written into closed dates as a correction.
+- "Kancheepuram" as a district is replaced by the exact town when a later report names it.
 
-### 30 Dec 2026: Upcoming closures and cancellations, Phase 7 (`12b5011`)
-- Notices about a coming day were rejected or shown as planned incidents. They now have their own list, history and review step, and become incidents only when the day's reports say so.
-- Fixed: "2 January 2027" was read as 20 January.
+**AI answers**
+- The AI sometimes gave one post the answer of another: a train cancellation was filed as a crash. Such answers are found by their quotes and asked again once.
+- An answer with a post number that does not exist is ignored.
 
-### 30 Dec 2026: Chennai Metropolitan Area boundary, Phase 6 (`27d8ae2`, then the commit "the whole Chennai Metropolitan Area")
-- The first commit is the tracing tool; the second saves the boundary after the owner accepted the one failed check (section 20) and uses it for the 2D, 3D and classic maps, place search, collection and live traffic (two requests, because TomTom allows 10,000 sq km each).
-- 51 more places, mostly the towns outside the city; not every village (the owner chose no bulk import). Four news searches for the towns, about 15 headlines a day after filtering.
-- Fixed: the old city-only place search had pinned the Sriperumbudur bus crash near Porur, 24 km away. Stored positions and the authority outside the city are corrected at start.
+**Dates and routing**
+- "15 days in January" was read as 15 January. A month without a day now waits for a person.
+- Marina beach goes to GCC again (150 m tolerance at the city line). `settle_area` can now also turn "Local authority" back into GCC or GCTP.
 
-### 30 Dec 2026: Daily records, Phase 5 (`5c500e6`)
-- A record for every Chennai date, a date bar on every page, closing after the 9 AM fetch, catch-up of missed fetches, and Sync now.
+**Repairs to the stored data** (after a backup, `pulse_2026-12-30_before_repair.db`)
+- 14 duplicates joined; 2 posts read again (the train cancellation is now a train incident at Arakkonam, the other was no incident); 1 wrong incident rejected; wrong quotes removed from 13 reports; the Tiruttani notice moved to review; 6 authorities corrected; 29 December closed.
 
-### 30 Dec 2026: Bus, metro and suburban problems, Phase 4 (`3d2c618`, `caf8a87`)
-- They were collected and then lost, mostly for having no single place. They now belong to a line, route, stop or network. Service complaints, stated dates, seven new searches, Tamil bus words and the "Report a problem" form were added.
-- When the free AI limit is used up, posts wait instead of being judged by keyword rules.
+**Tests and guide:** `test_events.py` added (27 scripts). This guide was then checked against the code: the number of places, the fusion rules, the table columns and the troubleshooting list were out of date, and sections 23.13 and 24 are new.
 
-### 30 Dec 2026: Four main categories, Phase 3 (`2eed91e`)
-- 33 subcategories with one shared filter and counts on every page, instead of 11 categories in 6 groups.
+### 23.2 The whole metropolitan area, Phase 6, 30 Dec 2026 (`27d8ae2`, `3daf52e`, `6e509c3`)
 
-### 30 Dec 2026: TomTom live only, Phase 2 (`e45d314`)
-- TomTom's terms forbid storing its results, so it is a live layer and nothing else. YouTube texts are removed after 30 days. The old TomTom rows were not deleted.
+**Boundary**
+- `tools/trace_cma.py` traces the boundary from the CMDA map and saves nothing until every check passes. The owner accepted the one failed check (99.5% of the city corporation inside), so it got the switch `--accept-city-gap`.
+- One file, `data/cma_boundary.geojson`, now serves the 2D, 3D and classic maps, place search, collection and live traffic. `data/gcc_boundary.geojson` only decides who is responsible. The old boundary in the dashboard code was removed.
 
-### 30 Dec 2026: Trust fixes, Phase 1 (`88bb91c`)
-- A typed report can no longer pose as official or confirm another one. Closures stay open until they end. The page shows when the sources were really last read.
-
-### 29 Dec 2026: Chennai One text style (`2933864`)
-- The dashboard and the older pages (data tables, review queue, classic map, news channels, analytics) use Chennai One's text style: Inter for text and an extra-bold sans font for titles and big numbers.
-- Before this, normal text was falling back to the system font, because Inter was named but not applied.
-- Colours, wording, icons and the order of menus and buttons did not change. The layout was compared before and after on 14 pages, at computer and phone width.
-
-### 29 Dec 2026: Cross-checking by time, links everywhere, chosen channels (`42692b8`)
-**Verification**
-- Outside evidence counts only if it is from around the time of the report. Every incident now has a "time" claim that is checked like the others.
-- Rainfall is read for the 6 hours before the first report, not for the current moment, and the rain check is shown for all incidents.
-- Headlines from 7 TV channels are a new evidence source (`YouTubeNews`).
-- The news search covers chosen Chennai outlets and leaves out the outlet that reported the incident.
-- A jam or rainfall can no longer confirm a different problem. Two incidents that had been "corroborated" only by unrelated TomTom records nearby (T Nagar waterlogging, Tambaram derailment) went back to "unverified".
-
-**Collection**
-- YouTube reports come from five channels only: Puthiya Thalaimurai TV, Polimer News, Thanthi TV, News7 Tamil and Sun News. Headlines, comments and replies are read. News18 Tamil Nadu and ABP Nadu are used only to verify. Keyword search over all of YouTube is off.
+**Places and posts**
+- 51 more places, mostly towns outside the city (142 in all). No bulk import of villages, by the owner's choice.
+- Four news searches for the towns, about 15 headlines a day after filtering; the first run looks back 2 days.
+- Place search covers the whole area. Names that other towns share (Anna Nagar, KK Nagar and others) need a second clue. Posts from elsewhere are rejected as "Outside the CMA".
+- News checks for places more than 30 km from the city search without the word "Chennai".
+- The Sriperumbudur bus crash had been pinned near Porur, 24 km away, by the old city-only search. 53 stored incidents were corrected: 4 positions and 52 authorities.
+- Tamil names ending in -பாக்கம் no longer match each other by mistake; the spelling "Kanchipuram" is recognised.
 
 **Dashboard**
-- First-reported and latest times on every incident; a time and an "Open source" link on sources, evidence and verification items.
-- Fixed: one quote was repeated under several different sources, all labelled "Google News". A quote now appears only beside the item it came from, and each news item names its outlet.
-- Fixed: a critical incident could be hidden under a less severe pin at the same spot.
+- The maps open on the whole area, can zoom out further and have a City button. The header says "Chennai Metropolitan Area".
+- Ward lookup says "Ward data not available here" outside the city instead of showing an error.
+- Live traffic is read in two parts, because TomTom allows 10,000 sq km a request. A jam on the seam is shown once, and the caption is asked for only once.
+- The report form refuses a station outside the area and says so.
+- On phones, the classic map stacks the list under the map and the map's search box is narrower.
 
-### 29 Dec 2026: Fixes from the first full daily fetch
-- **Dashboard went blank** (`a16f482`): a new incident has no verdict for a few seconds, and the page crashed on that. Also, real CMRL and Southern Railway notices are no longer labelled "simulated", and an earlier post that is read later now moves the incident's start time back.
-- **Tamil place names** (`b42dd76`): none of the 34 Tamil names could match exactly, because of how Tamil vowel signs are treated. They now match, including with case endings. "Thillai Ganga Nagar" is no longer read as "Anna Nagar".
-- **People's reports buried in sensor jams** (`b42dd76`): "Adyar flyover closed" was shown as a traffic jam. A person's report now prefers an incident about the same problem and can rename a sensor-only one.
-- **Google News markup** (`9934869`): 349 of 380 waiting news posts carried a long hidden link. It made the text sent to the AI about three times larger and made unrelated headlines look like copies.
+### 23.3 Preparing for a server, Phase 8, 30 Dec 2026 (`2173344`, `1e5cee6`)
+- Host, port, database path and allowed web addresses are settings (`settings.py`, `serve.py`). On a host other than this computer, the server refuses to start without `REVIEW_KEY` and `SYNC_KEY`. `start.bat` works as before.
+- Changes sent from another website are refused.
+- The simulated STOP reply was the one change that asked for no key; it does now. The dashboard and the review page ask for the key when the server needs one.
+- `/healthz`, a Dockerfile, `.dockerignore`, `DEPLOY.md`, a daily backup (7 kept) and a lock that allows one process only. Nothing was deployed.
+- The demo package includes the new modules and tables, and TomTom data is removed from its copy.
+- Fixed: the TomTom clean-up stopped on merged incidents; the classic map broke on problems without a position.
 
-### 29 Dec 2026: Once-a-day fetching and better reading
-- **Daily fetch** (`ca4fc78`): every source is read once a day at 9 AM Chennai time, with `FETCH_MODE=live` for demos. Incidents stay on the map for 24 hours instead of 3. A missed fetch runs at the next start, and the first one also catches up from yesterday.
-- **Second look** (`db5a150`): the AI is asked again about a closure or cancellation it dropped in a batch. YouTube search titles must name an actual problem.
-- **YouTube choice** (`1161a54`): Chennai transport videos come first, political road shows are skipped, and the place can be read from the description.
-- **Suburban trains** (`58c138a`): Southern Railway line-block notices were added, along with news about suburban (EMU) trains and more stations in the place list.
-- **Tamil closures** (`42efb5a`): Tamil posts about closed roads and flyovers were being dropped before the AI saw them.
-- **Hosted demo** (`9f318d4`): a read-only snapshot mode and a script that builds a package for Vercel.
-- This guide moved to the repository root (`a03f3f6`).
+### 23.4 Upcoming closures and cancellations, Phase 7, 30 Dec 2026 (`12b5011`)
+- Notices about a coming day were rejected or shown as planned incidents. They now have their own list, sources, history and review step (`planned.py`), and become incidents only when that day's reports say so.
+- "Upcoming" appears on Overview and Briefing; an incident that was announced shows its earlier changes; the review page can set a date, cancel or dismiss.
+- A train cancelled for a coming day goes to Upcoming too.
+- "Reopens on 5 January" is read as the end of a closure, not its start. A weekday written on that same weekday is not guessed.
+- Fixed: "2 January 2027" was read as 20 January.
 
-### 11 Dec 2026: Key safety (`c8f544e`)
+### 23.5 Daily records and Sync now, Phase 5, 30 Dec 2026 (`5c500e6`)
+- One record for every Chennai date (`days.py`), rebuilt from saved reports for earlier dates and marked as rebuilt.
+- A date bar with previous, next, Today and a calendar on every page. The date is part of the page address. Future dates are refused.
+- States New, Continuing day N and Resolved. A date closes after the next 9 AM fetch has been read; later changes are marked "Added later" or logged as corrections.
+- "Not recorded" and "Not fetched yet" replace a false 0. Charts show a dash for days that were not recorded.
+- Missed fetches are caught up, and posts of the missed days (up to 7) are read.
+- Sync now: at most every 10 minutes and 6 times a day, with progress for each source. It never closes a date.
+- CSV export follows the chosen date and has new columns (kind, scope, route, stops, dates, state). Briefing says that sudden increases are only watched live.
+- RailRadar is asked at most once in 8 hours, to stay inside its free plan.
+
+### 23.6 Bus, metro and suburban problems, Phase 4, 30 Dec 2026 (`3d2c618`, `caf8a87`)
+- These posts were collected and then lost, mostly for having no single place. They now belong to a stop, line, route or the whole network (`transit.py`, `data/transit_lines.json` built by `tools/build_transit_lines.py`).
+- The map highlights the line. No pin is made up for a problem without one place.
+- "Service complaint" for continuing problems such as too few buses, kept for 7 days.
+- Dates are read from English and Tamil text. Seven more news searches, and more Tamil bus words.
+- "Report a problem" form in English and Tamil. "Sources read" is shown with the results.
+- Railway records: one incident per train and date, labelled "Railway record via RailRadar". Long-distance trains only on request.
+- Posts are read up to 7 days back instead of 48 hours.
+- Then fixed: posts wait when the free AI limit is used up, instead of being judged by keyword rules; a stopped train is not a metro station problem; "Sunday" counts from the posting day; "Chennai to Arakkonam" means Chennai Central.
+
+### 23.7 Four main categories, Phase 3, 30 Dec 2026 (`2eed91e`)
+- 33 subcategories under General Issues, MTC Bus, Metro and Suburban Train (`taxonomy.py`), instead of 11 categories in 6 groups. The old name is kept inside for internal rules.
+- One shared filter with counts on every page, kept in the page address.
+- The AI chooses the subcategory, fixed rules correct it, and unclear ones go to review.
+- Different main categories never merge; likely cause and effect are linked as Related.
+- Stored incidents were sorted by rules only, without using the AI.
+- The limit of 16 shown incidents was removed, so counts match the list and the CSV.
+
+### 23.8 TomTom live only, Phase 2, 30 Dec 2026 (`e45d314`)
+- TomTom's terms forbid storing its results. No collector, table, log, AI prompt, export or snapshot receives them any more.
+- "Show feed-only" became a **Live traffic** switch, off by default, read every 15 minutes while a map is visible, at most 80 requests a day.
+- TomTom no longer affects verification, severity or the assessment. Speed appears only under "Right now at this spot".
+- `purge_tomtom.py` can remove the old records (only with `--delete`). The owner chose not to run it yet.
+- `retention.py` removes YouTube titles, comments and author references after 30 days; our record and the link stay.
+- Tests that let TomTom confirm an incident were removed on purpose.
+
+### 23.9 Trust fixes, Phase 1, 30 Dec 2026 (`88bb91c`)
+- A typed report is always a citizen's word. It can no longer pose as official or confirm another report. Published news can confirm it.
+- The made-up agency advisory needs `ALLOW_SIMULATED=1` and is labelled "Simulated".
+- Empty or over-long text is refused; 5 reports in 10 minutes for each sender; no address is stored.
+- Four typed test reports are kept, marked as tests and not counted.
+- Closures, diversions and road works stay until they reopen, their end date passes or a reviewer closes them; after 7 days without a word they need a check. Other problems fade only if a fetch ran since.
+- Only the official collector can mark an item official.
+- The second AI look also covers waterlogging, accidents and road damage, at most 20 extra calls per fetch.
+- The header shows when a source last answered. A fetch in which nothing answered does not count.
+- The header no longer overlaps on phones, the gap above the Overview map is gone, and the map redraws when its box changes size.
+- Some cases in `test_pipeline.py` changed on purpose, because the rules changed.
+
+### 23.10 29 December 2026
+
+**Chennai One text style (`2933864`)**
+- Inter for text and an extra-bold sans font for titles and big numbers, on the dashboard and the older pages. Before this, Inter was named but never applied.
+- Colours, wording, icons and the order of menus and buttons did not change. The layout was compared before and after on 14 pages, at computer and phone width.
+
+**Cross-checking by time, links, chosen channels (`42692b8`)**
+- Outside evidence counts only if it is from around the time of the report. Every incident has a "time" claim.
+- Rainfall is read for the 6 hours before the first report, not for the current moment, and the rain check is shown for all incidents.
+- Headlines from 7 TV channels are a new evidence source. News searches use chosen Chennai outlets and leave out the one that reported the incident.
+- A jam or rainfall can no longer confirm a different problem. Two wrongly "corroborated" incidents (T Nagar waterlogging, Tambaram derailment) went back to "unverified".
+- YouTube reports come from five channels only: Puthiya Thalaimurai TV, Polimer News, Thanthi TV, News7 Tamil and Sun News. News18 Tamil Nadu and ABP Nadu only verify. Keyword search over all of YouTube is off.
+- First-reported and latest times on every incident; a time and "Open source" link on sources, evidence and verification.
+- Fixed: one quote was repeated under several sources; news items now name their outlet; the more severe of two pins at one spot is on top.
+
+**Fixes from the first full daily fetch**
+- `a16f482`: the dashboard went blank while a new incident waited for its verdict. Real CMRL and Southern Railway notices are no longer labelled "simulated". An earlier post read later moves the start time back. Tamil names ending in -ம் match with case endings.
+- `b42dd76`: none of the 34 Tamil place names could match exactly; they do now, with case endings. "Thillai Ganga Nagar" is no longer read as "Anna Nagar". A person's report is no longer buried in a sensor jam. Posts read late no longer join incidents that began later.
+- `9934869`: 349 of 380 waiting news posts carried a long hidden link, which made the AI text about three times larger and unrelated headlines look alike. It is removed.
+
+**Once-a-day fetching and better reading**
+- `ca4fc78`: every source once a day at 9 AM, `FETCH_MODE=live` for demos. Incidents stay 24 hours instead of 3. News searches look back 2 days instead of 1. A missed fetch runs at the next start. `fetch-now.bat` works from yesterday.
+- `db5a150`: the AI is asked again about a closure or cancellation it dropped in a batch. YouTube search titles must name an actual problem. English "flyover closed" wording is recognised by the rules.
+- `1161a54`: Chennai transport videos come first, political road shows are skipped, the place can come from the description, and 50 instead of 15 videos are looked at for the same quota.
+- `58c138a`: Southern Railway line-block notices, news about suburban (EMU) trains and a wider station filter. The label of official sources names CMRL, MTC and Southern Railway.
+- `42efb5a`: Tamil posts about closed roads and flyovers were dropped before the AI saw them.
+- `9f318d4`: a read-only snapshot mode and a script that builds a package for Vercel. It was not put online.
+- `a03f3f6`, `5490872`: this guide moved to the repository root and got its change history.
+
+### 23.11 Key safety, 11 Dec 2026 (`c8f544e`)
 - The YouTube key is sent in a header, and network errors are caught, so keys never reach the log.
 
-### 5 to 6 Nov 2026: The original build
-- **Prototype** (`7872764`): collectors, AI reading, fusing into incidents, claim-by-claim verification, live map.
-- **AI order** (`21b5441`): Groq is the main model and Gemini is only a safety net.
-- **More sources:** Arctic Shift for Reddit (`c5da076`), The Hindu and Dinamani plus more news searches (`3ff1eb9`), TV news channels through the YouTube API (`1a36aa4`), CMRL and MTC notices (`1cca3be`), Telegram channels (`b551ff5`), Indian Railways through RailRadar (`daa07d5`).
-- **Dashboard:** the React dashboard (`ea4c497`), a 3D density map (`c469d24`, `3eff3f5`), problem icons on markers (`943cc53`), the real Chennai boundary (`91e4949`), shareable links, loading and error states, keyboard use and printing (`159948f`), the yellow colour theme (`3e0ae4d`), and at most 16 incidents shown (`b4d4861`).
-- **Severity and context:** rain check (`942a4e4`), ward, zone and road (`9789508`), six category-specific severity engines (`358e2d7`).
-- **Proof for reviewers:** pinned incidents (`eb47e72`), the case file and rainfall as evidence (`bc5a866`), and rainfall supporting a rain cause as a fixed rule (`12cdfa1`).
-- **Commitments** (`2126e3c`): official promises compared with what people report nearby.
-- **Misspellings** (`658c50e`): real reports with spelling mistakes are no longer dropped.
+### 23.12 The original build, 5 to 6 Nov 2026
+
+**Reading and collecting**
+- `7872764`: the working prototype: collectors, AI reading, incidents, claim-by-claim verification, live map, review queue, simulated citizen messages, analytics and the Tanglish benchmark.
+- `c5da076`: Arctic Shift as a second route to Reddit.
+- `21b5441`: Groq is the main model, Gemini only a safety net; its key moved from the address to a header.
+- `658c50e`: real reports with spelling mistakes ("plot hole") are no longer dropped; 22 more places.
+- `3ff1eb9`: The Hindu and Dinamani feeds and more news searches.
+- `1a36aa4`: page for TV news channels.
+- `1cca3be`: CMRL and MTC notices.
+- `b551ff5`, `7e71e06`: Telegram channels from the settings, with a warning for a name that is not a channel username.
+- `daa07d5`: Indian Railways through RailRadar.
+
+**Severity, context and proof**
+- `942a4e4`, `101c75e`: rain check, then also in the map's side panel.
+- `9789508`: ward, zone and nearest road.
+- `358e2d7`, `dc7406b`: six severity engines, then a compact box with the factors behind a toggle.
+- `2126e3c`: official commitments page.
+- `eb47e72`, `4855303`: review pins, then compact cards.
+- `bc5a866`, `12cdfa1`: case file, best-evidence star, and rainfall as evidence for a rain cause as a fixed rule.
+
+**Dashboard and look**
+- `ea4c497`: the React dashboard on real data; all invented content of the design was removed.
+- `c469d24`, `3eff3f5`, `0f75025`: 3D density map, then its animations and replay, then a Rotate button that always works.
+- `943cc53`: an icon for the kind of problem on every marker.
+- `91e4949`: the real Chennai boundary from OpenStreetMap (replaced by the metropolitan area in 23.2).
+- `159948f`: links that can be shared, loading, empty and error states, keyboard use, messages and printing.
+- `65072c8`: warm paper theme with serif titles, soon replaced by `3e0ae4d`, the auto-rickshaw yellow theme.
+- `82f328b`: repeated titles and decorative icons removed.
+- `01f7293`: newspaper-style layout, undone in `d169e40` at the owner's request.
+- `9ae53c2`, `b4d4861`: at most 20, then 16 incidents shown (limit removed in 23.7); REAL and SIMULATED badges hidden.
+- `25ef32d`, `681ab56`: evidence cards show the source only; the word "independent" removed from the pages.
+- `a61e536`: no empty "Open source" link for reports without one.
+
+**Guide**
+- `92c839b`, `a8cccf4`: first version of this guide, then an update.
+
+### 23.13 Every commit
+
+All 66 commits up to this update of the guide, newest first.
+
+| Commit | Time | Message |
+|---|---|---|
+| `c2d586c` | 30 Dec 2026 10:59 | fix: first real 9 AM fetch: it counts as done, one crash is one incident, mixed-up AI answers are asked again |
+| `6e509c3` | 30 Dec 2026 08:34 | fix: classic map and search box fit a phone screen |
+| `3daf52e` | 30 Dec 2026 08:33 | feat: the whole Chennai Metropolitan Area: one boundary for the maps, place search, collection and live traffic; town places and news searches; positions and authority outside the city corrected |
+| `1e5cee6` | 30 Dec 2026 01:49 | docs: PROJECT_GUIDE.md covers Phases 1 to 8; classic map no longer breaks on problems without a position |
+| `2173344` | 30 Dec 2026 01:46 | feat: server settings from the environment, keys required off this computer, healthz, daily backup, Dockerfile, DEPLOY.md; demo package without TomTom data |
+| `12b5011` | 30 Dec 2026 01:42 | feat: upcoming closures and cancellations kept apart from incidents until a report of the day confirms them |
+| `27d8ae2` | 30 Dec 2026 01:33 | feat: tool that traces the CMA boundary from the CMDA map; it saves nothing until every check passes |
+| `5c500e6` | 30 Dec 2026 01:19 | feat: a record for every Chennai date, date bar on every page, 9 AM closing and catch-up, Sync now |
+| `caf8a87` | 30 Dec 2026 01:07 | fix: posts wait when the free AI limit is used up; a stopped train is not a metro station problem; Sunday means the posting day |
+| `3d2c618` | 30 Dec 2026 01:05 | feat: bus, metro and suburban problems by line, route or network, service complaints, dated notices, Report a problem form |
+| `2eed91e` | 30 Dec 2026 00:45 | feat: four main categories with 33 subcategories, one shared filter with counts on every page |
+| `e45d314` | 30 Dec 2026 00:24 | feat: TomTom is live view only and never stored; YouTube texts are removed after 30 days |
+| `88bb91c` | 30 Dec 2026 00:18 | fix: typed reports can no longer pose as official or verify themselves; closures stay open; real last-fetch time |
+| `5490872` | 29 Dec 2026 23:10 | docs: bring PROJECT_GUIDE.md up to date and add the full change history |
+| `2933864` | 29 Dec 2026 23:05 | style: use Chennai One's text style across the UI |
+| `42692b8` | 29 Dec 2026 17:06 | feat: cross-check every incident by time, link every source, use the chosen YouTube channels and Chennai outlets |
+| `a16f482` | 29 Dec 2026 16:35 | fix: dashboard no longer goes blank while a new incident waits for verification |
+| `b42dd76` | 29 Dec 2026 16:31 | fix: Tamil place names now match, and people's reports are not buried in sensor jams |
+| `9934869` | 29 Dec 2026 16:27 | fix: strip Google News link markup before the AI and the copy check |
+| `ca4fc78` | 29 Dec 2026 15:58 | feat: fetch every source once a day at 9 AM (FETCH_MODE=live for demos), keep incidents 24 hours, catch up from yesterday |
+| `db5a150` | 29 Dec 2026 15:42 | fix: ask the AI again about closures and cancellations it drops in a batch; stricter YouTube search titles |
+| `1161a54` | 29 Dec 2026 15:36 | fix: YouTube picks Chennai transport videos first, skips road shows, and reads the place from the description |
+| `58c138a` | 29 Dec 2026 14:59 | feat: suburban trains from Southern Railway notices, EMU news and wider station filter; correct the official-source label |
+| `42efb5a` | 29 Dec 2026 14:20 | fix: read Tamil road and flyover closure posts (they were dropped before the AI saw them) |
+| `a03f3f6` | 29 Dec 2026 12:48 | docs: move PROJECT_GUIDE.md to the repository root |
+| `9f318d4` | 29 Dec 2026 12:17 | feat: read-only hosted demo mode and a script that builds the Vercel package (snapshot, frozen clock, saved rain/speed/road lookups) |
+| `c8f544e` | 11 Dec 2026 12:45 | fix: send the YouTube key in a header and catch network errors so keys never reach the log |
+| `a8cccf4` | 06 Nov 2026 10:48 | Update PROJECT_GUIDE.md: what we use at a glance, case file, 3D map, rain evidence, railways, fresh function tables |
+| `daa07d5` | 06 Nov 2026 10:34 | Indian Railways via RailRadar: cancelled/diverted/rescheduled and badly delayed trains at Chennai stations as train_disruption incidents (needs RAILRADAR_API_KEY) |
+| `12cdfa1` | 06 Nov 2026 10:26 | Rain-cause claim is supported by recorded rainfall as a fixed rule (no AI judge needed) |
+| `bc5a866` | 06 Nov 2026 10:19 | Case file for pins: claim-by-claim verification, evidence, live context, timeline; rainfall as verification evidence for rain/water causes; best-evidence star |
+| `4855303` | 06 Nov 2026 10:10 | Review pins: compact cards (grouped source chips, one rain/road line) |
+| `0f75025` | 06 Nov 2026 09:42 | 3D map: Rotate button always works (even with reduced motion), clearer label, slightly faster |
+| `3eff3f5` | 06 Nov 2026 09:39 | 3D map: rising columns, pulsing hottest areas with ping badges, fly-in and auto-rotate, replay over time, richer colours and sky |
+| `92c839b` | 06 Nov 2026 09:31 | Add PROJECT_GUIDE.md: full A to Z project documentation |
+| `7e71e06` | 06 Nov 2026 09:26 | Telegram: warn when a channel name is not a username |
+| `b551ff5` | 06 Nov 2026 09:22 | Telegram: channels from TG_CHANNELS in .env, mobility + 3-day filter, per-channel error handling |
+| `dc7406b` | 06 Nov 2026 09:19 | Severity assessment box: compact summary, factors behind a toggle |
+| `1cca3be` | 06 Nov 2026 09:12 | Official notices: CMRL press releases and MTC news/notices collectors (real pages, 45-day window, MTC intermediate cert) |
+| `a61e536` | 06 Nov 2026 08:43 | No empty Open source link for reports without a URL |
+| `eb47e72` | 06 Nov 2026 08:32 | Review pins: permanent numbered markers and always-visible label cards (sources, rain meter, GPS/road, assessment) |
+| `358e2d7` | 06 Nov 2026 08:23 | Category-specific severity assessment: 6 engines, unknown factors, separate confidence, live TomTom flow and rain |
+| `1a36aa4` | 06 Nov 2026 06:55 | News channels page: TV channel headlines collected through the YouTube API |
+| `3ff1eb9` | 06 Nov 2026 06:50 | News: The Hindu Chennai and Dinamani Chennai feeds, more Google News queries (Tamil, roads, transit, DT Next) |
+| `9789508` | 06 Nov 2026 06:41 | Ward, zone and nearest road from GCC road GIS |
+| `101c75e` | 06 Nov 2026 06:37 | Rain check also in the map side panel |
+| `942a4e4` | 06 Nov 2026 06:31 | Rain check for waterlogging incidents (Open-Meteo) |
+| `2126e3c` | 06 Nov 2026 06:23 | Official Commitments page works: finds promises in news, manual entry, links to nearby incidents |
+| `681ab56` | 06 Nov 2026 05:15 | Remove "independent" wording from the dashboard |
+| `25ef32d` | 06 Nov 2026 05:13 | Evidence cards show the source only |
+| `b4d4861` | 06 Nov 2026 04:51 | Show at most 16 incidents instead of 20 |
+| `9ae53c2` | 06 Nov 2026 04:50 | Show at most 20 incidents and hide the SIMULATED badge |
+| `d169e40` | 06 Nov 2026 03:41 | Revert "Rework the layout so it no longer looks like a generated admin template" |
+| `01f7293` | 06 Nov 2026 03:39 | Rework the layout so it no longer looks like a generated admin template |
+| `159948f` | 06 Nov 2026 03:33 | Usability pass: shareable links, loading/empty/error states, keyboard, toasts, print |
+| `91e4949` | 06 Nov 2026 03:10 | Use the real Chennai boundary from OpenStreetMap on the map |
+| `3e0ae4d` | 06 Nov 2026 03:04 | Brighter, cleaner colour theme with an auto-rickshaw yellow accent |
+| `82f328b` | 06 Nov 2026 02:57 | Remove repeated titles and the generated-looking boilerplate |
+| `65072c8` | 06 Nov 2026 02:51 | New visual theme: editorial, not generic dashboard |
+| `658c50e` | 06 Nov 2026 01:49 | Stop dropping real reports that misspell words ("plot hole") |
+| `943cc53` | 06 Nov 2026 01:35 | Show the kind of problem on every map marker |
+| `c469d24` | 06 Nov 2026 01:22 | Add a 3D density map and make the dashboard look less generated |
+| `ea4c497` | 06 Nov 2026 01:13 | Add the new React dashboard UI, wired to the real backend |
+| `21b5441` | 06 Nov 2026 00:35 | Keep Groq as the main LLM; Gemini only as a safety net |
+| `c5da076` | 06 Nov 2026 00:00 | Add Arctic Shift as a second route to Reddit posts |
+| `7872764` | 05 Nov 2026 23:54 | Chennai Mobility Pulse: snapshot of the working prototype |
+
+## 24. Where things stand now
+
+Read from the running system on 30 Dec 2026, late morning.
+
+### The eight phases
+| Phase | What | State |
+|---|---|---|
+| 1 | Trust fixes | Done |
+| 2 | TomTom live only | Done. Old records still stored, waiting for the owner |
+| 3 | Four main categories | Done |
+| 4 | Bus, metro and suburban problems | Done |
+| 5 | Daily records, Sync now | Done. The first real Sync now ran at 11:04: 28 posts, 2 new incidents |
+| 6 | Metropolitan area | Done. One boundary check accepted by the owner |
+| 7 | Upcoming notices | Done |
+| 8 | Ready for a server | Done, but the Docker image was never built and nothing is online |
+
+### What is stored
+| Source | Posts |
+|---|---|
+| News and TV headlines | 744 |
+| Old TomTom records (hidden) | 717 |
+| YouTube comments | 125 |
+| Mastodon | 118 |
+| Railway records | 43 |
+| Official notices | 19 |
+| Typed test reports | 4 |
+| **Total** | **1770** |
+
+### The daily records
+Each cell shows incidents + service complaints.
+
+| Date | State | General | MTC Bus | Metro | Suburban |
+|---|---|---|---|---|---|
+| 2026-12-30 | open | 4 + 0 | 0 + 2 | 0 + 0 | 5 + 1 |
+| 2026-12-29 | final | 9 + 0 | 0 + 2 | 0 + 0 | 7 + 1 |
+| 2026-12-28 | final | 6 + 0 | 3 + 1 | 0 + 0 | 4 + 2 |
+| 2026-12-27 | final | 0 + 0 | 0 + 1 | 0 + 0 | 3 + 2 |
+| 2026-12-26 | final | 0 + 0 | 0 + 1 | 0 + 0 | 4 + 1 |
+| 2026-12-25 | final | 0 + 0 | 0 + 0 | 1 + 0 | 0 + 1 |
+| 2026-12-24 | final | 0 + 0 | 0 + 0 | 0 + 0 | 2 + 1 |
+| 2026-12-23 | final | 0 + 0 | 0 + 0 | 0 + 0 | 0 + 1 |
+
+Dates up to 29 December were rebuilt from saved reports, because daily records began on 30 December. The earlier ones hold less than a normal day.
+
+### Known problems
+- Incident #338 is the Sriperumbudur bus crash a second time. It is under MTC Bus because the TV channel's own title says "MTC Bus", and main categories are never merged automatically. A person can settle it on the review page.
+- The Reddit archive did not answer on 30 December, in the 9 AM fetch or in the later sync.
+- The next 9 AM fetch will be the first full one with the fixes of 23.1.
+
+### Waiting for a decision
+- The names of the responsible authorities outside Chennai city (CUMTA).
+- Whether to delete the old TomTom records, and then the backups that hold them.
+- An official boundary file, if CMDA provides one.
+
+### Not tested
+- The Docker image, because Docker is not installed on the development computer.
