@@ -203,6 +203,57 @@ def test_trained_models_and_aksharantar():
     )
 
 
+def test_unknown_language_and_english_interpreter():
+    # Non-Tamil / non-English / non-Tanglish -> "not known language"
+    for foreign in (
+        "في قناتي على اليوتيوب",                                # Arabic
+        "यह सड़क बहुत खराब है और ट्रैफिक जाम है",                 # Hindi (Devanagari)
+        "ഈ റോഡിൽ വലിയ ഗതാഗതക്കുരുക്കാണ്",                         # Malayalam
+        "ఇక్కడ చాలా ట్రాఫిక్ ఉంది",                              # Telugu
+        "ಇಲ್ಲಿ ತುಂಬಾ ಟ್ರಾಫಿಕ್ ಇದೆ",                             # Kannada
+        "今天交通很堵",                                           # Chinese
+        "сегодня сильные пробки на дороге",                      # Russian
+        "kya bhai kaisa hai",                                    # Hindi in Latin (Hinglish)
+        "je vous aime bravo pour clip de merde",                 # French (DravidianCodeMix)
+    ):
+        assert nlp.detect_language_v2(foreign) == "not known language", foreign
+        out = nlp.interpret_to_english(foreign, GAZ)
+        assert out["language"] == "not known language", out
+        assert "Not known language" in out["english"], out
+    assert nlp.detect_language_v2("Good morning everyone have a great day") == "english"
+
+    # Tanglish -> clear English interpretation
+    r1 = nlp.interpret_to_english("Velachery la mazhai thanni nikkudhu, bus varala", GAZ)
+    assert r1["language"] == "tanglish" and r1["place"] == "Velachery", r1
+    assert "waterlogging" in r1["english"].lower() and "rain" in r1["english"].lower(), r1
+    assert r1["status"] == "ongoing", r1
+
+    # Tamil script -> clear English interpretation
+    r2 = nlp.interpret_to_english("வேளச்சேரியில் மழை காரணமாக தண்ணீர் தேங்கி உள்ளது", GAZ)
+    assert r2["language"] == "tamil" and r2["place"] == "Velachery", r2
+    assert "waterlogging" in r2["english"].lower() and "velachery" in r2["english"].lower(), r2
+
+    # Aksharantar place + relative time in Tanglish -> English
+    r3 = nlp.interpret_to_english("adaiyaaru bridge kitta 20 nimisham munnadi accident aachu", GAZ)
+    assert r3["place"] == "Adyar" and r3["minutes_ago"] == 20, r3
+    assert "accident" in r3["english"].lower() and "20 min ago" in r3["english"].lower(), r3
+
+    # English stays English
+    r4 = nlp.interpret_to_english("Heavy traffic near Guindy flyover", GAZ)
+    assert r4["language"] == "english" and r4["english"] == "Heavy traffic near Guindy flyover", r4
+
+    # Regression: "ரத்து" must NOT match inside "போக்குவரத்து" (traffic)!
+    r5 = nlp.interpret_to_english("இங்கு மிகுந்த போக்குவரத்து நெரிசல் உள்ளது", GAZ)
+    assert r5["language"] == "tamil" and "cancel" not in r5["issues"] and "traffic" in r5["issues"], r5
+    assert "cancellation" not in r5["english"].lower(), r5
+
+    # Regression: "road romba mosama irukku" -> pothole / road damage
+    r6 = nlp.interpret_to_english("Intha road romba mosama irukku", GAZ)
+    assert r6["language"] == "tanglish" and "pothole" in r6["issues"], r6
+
+    print("  [PASS] Unknown language detection + Tamil/Tanglish -> English interpreter")
+
+
 if __name__ == "__main__":
     mode = "full pipeline" if USING_FULL_PIPELINE else "standalone (no rapidfuzz)"
     print(f"Running NLP upgrade tests [{mode}]...")
@@ -213,4 +264,5 @@ if __name__ == "__main__":
     test_rule5_mtc_stops_and_routes()
     test_rule6_cross_language_dedup()
     test_trained_models_and_aksharantar()
-    print("ALL 6 NLP UPGRADE RULES + TRAINED MODELS PASSED!")
+    test_unknown_language_and_english_interpreter()
+    print("ALL 6 NLP UPGRADE RULES + TRAINED MODELS + INTERPRETER PASSED!")

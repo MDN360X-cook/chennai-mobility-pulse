@@ -173,6 +173,44 @@ if os.path.isdir(os.path.join(UI_DIST, "assets")):
 def data_page():
     return FileResponse(os.path.join(HERE, "data.html"))
 
+@app.get("/nlp-test")
+def nlp_test_page():
+    return FileResponse(os.path.join(HERE, "nlp_test.html"))
+
+@app.get("/api/nlp-test/status")
+def api_nlp_test_status():
+    nlp_mod = getattr(pipeline, "nlp", None)
+    if nlp_mod is None:
+        return {"available": False}
+    return {"available": True, **nlp_mod.status_summary()}
+
+@app.post("/api/nlp-test")
+async def api_nlp_test(req: Request):
+    nlp_mod = getattr(pipeline, "nlp", None)
+    if nlp_mod is None:
+        raise HTTPException(503, "nlp_upgrade module not loaded")
+    body = await req.json()
+    text = str((body or {}).get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "Enter a sentence to analyze")
+    if len(text) > 1000:
+        raise HTTPException(400, "Sentence must be 1000 characters or less")
+    interp = nlp_mod.interpret_to_english(text, pipeline.GAZ)
+    is_mob, p_mob = nlp_mod.mobility_score(text)
+    is_ab, p_ab = nlp_mod.is_offensive_comment(text)
+    is_for, p_for = nlp_mod.is_foreign_language(text)
+    mtc_stop = nlp_mod.match_mtc_stop(text)
+    mtc_route = nlp_mod.lookup_mtc_route(interp.get("route_no")) if interp.get("route_no") else None
+    return {
+        "interpretation": interp,
+        "mobility": {"flagged": is_mob, "probability": p_mob},
+        "offensive": {"flagged": is_ab, "probability": p_ab},
+        "foreign": {"flagged": is_for, "probability": p_for},
+        "mtc_stop": mtc_stop,
+        "mtc_route": mtc_route,
+        "aksharantar_words": nlp_mod.translit_mobility_words(text),
+    }
+
 # News-video headlines are stored as source 'news' (a publisher) but people want to see them under YouTube.
 PLATFORM = "CASE WHEN source_id LIKE 'yt:%' THEN 'youtube' ELSE source END"
 PLATFORM_R = "CASE WHEN r.source_id LIKE 'yt:%' THEN 'youtube' ELSE r.source END"
@@ -191,6 +229,15 @@ def api_reports(limit: int = 1000):
         by_platform = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM + " AS platform, count(*) AS collected, sum(processed) AS processed "
             "FROM raw_posts WHERE source != 'tomtom' GROUP BY platform ORDER BY collected DESC")]
+        nlp_mod = getattr(pipeline, "nlp", None)
+        if nlp_mod is not None:
+            for row in rows:
+                raw_txt = row.get("text") or ""
+                # Strip the typed-form header prefix so pure Tamil/Tanglish reports keep their real language
+                body_txt = raw_txt.split(". ", 1)[1] if (" › " in raw_txt[:80] and ". " in raw_txt[:120]) else raw_txt
+                interp = nlp_mod.interpret_to_english(body_txt, pipeline.GAZ)
+                row["detected_language"] = interp["language"]
+                row["english_interpretation"] = interp["english"]
         return {"reports": rows, "by_platform": by_platform}
     finally:
         con.close()
@@ -206,6 +253,12 @@ def api_rejected(limit: int = 500):
             "FROM raw_posts WHERE processed=1 AND source NOT IN ('tomtom','railway') AND NOT EXISTS ("
             "SELECT 1 FROM incident_reports ir WHERE ir.source=raw_posts.source AND ir.source_id=raw_posts.source_id) "
             "ORDER BY fetched_at DESC LIMIT ?", (limit,))]
+        nlp_mod = getattr(pipeline, "nlp", None)
+        if nlp_mod is not None:
+            for row in rows:
+                interp = nlp_mod.interpret_to_english(row.get("text") or "", pipeline.GAZ)
+                row["detected_language"] = interp["language"]
+                row["english_interpretation"] = interp["english"]
         return {"rejected": rows}
     finally:
         con.close()

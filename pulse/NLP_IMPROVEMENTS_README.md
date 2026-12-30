@@ -21,7 +21,10 @@ Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds 
 | `pulse/data/foreign_filter.json` | Non-Tamil foreign-language comment filter (113.1 KB) | None (new file) |
 | `pulse/data/mobility_gate.json` | Stage-1 mobility vs noise gate (150.2 KB) | None (new file) |
 | `pulse/NLP_IMPROVEMENTS_README.md` | This guide (including exact manual drop-in snippets) | None (new file) |
+| `pulse/nlp_test.html` | Standalone interactive `/nlp-test` web page (zero React rebuild) | None (new file) |
 | `pulse/pipeline.py` | Only **6 tiny guarded hooks** (`if nlp is not None:`) | Very low |
+| `pulse/app.py` | Adds `/nlp-test`, `/api/nlp-test`, `/api/nlp-test/status` + enriches `/api/reports` & `/api/rejected` with `detected_language` & `english_interpretation` | Low |
+| `pulse/data.html` | Adds **Language** column, **`EN:`** interpretation box, **NLP tester** header link, search & CSV fields | Low |
 | `.gitignore` | Ignores multi-GB raw/parquet & external NLP dataset folders | Very low |
 
 ---
@@ -112,6 +115,41 @@ Trained offline on **30 Dec 2026** via `pulse/train_nlp_models.py` (full details
 
 ---
 
+## Unknown-Language Detection, Tamil/Tanglish → English Interpreter & Live UI
+
+Added offline (₹0 API cost) support for translating/interpreting Tamil & Tanglish sentences into English, rejecting unsupported languages clearly, and inspecting results directly in the browser (**React `pulse/ui/` and `pulse/ui_dist/` were intentionally left untouched** to avoid hashed-bundle merge conflicts with `barath`).
+
+### 1. `"not known language"` Detection (`nlp.detect_language_v2`)
+- **Non-Tamil Unicode scripts** (Hindi/Devanagari, Malayalam, Telugu, Kannada, Bengali, Gujarati, Punjabi, Odia, Arabic/Urdu, Russian/Cyrillic, Chinese, Japanese, Korean, Hebrew, Thai) → returns `"not known language"`.
+- **Latin-script foreign text** (e.g. Hinglish `"namaste bhai kaise ho"`, `"kya bhai kaisa hai"`, French `"je vous aime bravo pour clip de merde"`) → caught via DravidianCodeMix `foreign_filter.json` (`threshold=0.80`), guarded so English mobility text is never misflagged.
+
+### 2. Offline English Interpreter (`nlp.interpret_to_english`)
+- Converts **Tamil, Tanglish, and mixed** mobility text into readable English using rules + Aksharantar variants + 142 gazetteer places + 14,933 MTC stops + 1,029 MTC routes.
+- Returns `"Not known language (only English, Tamil, and Tanglish are supported)."` for unsupported languages.
+- Fixed regex word boundaries so `"ரத்து"` (cancelled) **never** matches inside `"போக்குவரத்து"` (traffic), and added `"road romba mosama irukku"` → `Pothole / road damage.`
+- Strips the typed-form header prefix (`"MTC Bus › ... . "`) on `/api/reports` so pure Tamil/Tanglish typed reports keep their true detected language.
+
+| Sample Input | Language | English Output |
+|---|---|---|
+| `Velachery la mazhai thanni nikkudhu, bus varala` | `tanglish` | *Waterlogging, delay / not arriving (bus affected) due to rain near Velachery — ongoing.* |
+| `70V bus varala Koyambedu kitta, romba koottam` | `tanglish` | *MTC bus route 70V delay / not arriving, overcrowding near Koyambedu — ongoing.* |
+| `adaiyaaru bridge kitta 20 nimisham munnadi accident aachu` | `tanglish` | *Accident near Adyar (about 20 min ago).* |
+| `வேளச்சேரியில் மழை காரணமாக தண்ணீர் தேங்கி உள்ளது` | `tamil` | *Waterlogging due to rain near Velachery — ongoing.* |
+| `இங்கு மிகுந்த போக்குவரத்து நெரிசல் உள்ளது` | `tamil` | *Heavy traffic congestion.* |
+| `Intha road romba mosama irukku` | `tanglish` | *Pothole / road damage.* |
+| `namaste bhai kaise ho` / `यह सड़क बहुत खराब है...` / `في قناتي على اليوتيوب` | `not known language` | *Not known language (only English, Tamil, and Tanglish are supported).* |
+
+### 3. Browser UI Added (No React Rebuild Required)
+- **`http://127.0.0.1:8000/data`** (`pulse/data.html` + `/api/reports` & `/api/rejected`):
+  - Colour-coded **Language** column (`english`, `tamil`, `tanglish`, `mixed`, red **`not known language`**)
+  - **`EN:`** interpretation box directly under non-English posts (red warning for unknown languages)
+  - Included in **Search** and **Download CSV**, plus a quick **NLP tester** header link
+- **`http://127.0.0.1:8000/nlp-test`** (`pulse/nlp_test.html` + `POST /api/nlp-test`, `GET /api/nlp-test/status`):
+  - Read-only sandbox tester (does not add test sentences to `pulse.db` or the live map)
+  - Shows detected language, English interpretation, matched place (gazetteer / Aksharantar / MTC stops), MTC route lookup, key-term gloss, and live score bars for `mobility_gate`, `abuse_filter`, and `foreign_filter`
+
+---
+
 ## How to Bring These Into `barath` Without Conflicts
 
 ### Option A — Copy Only the New Files + Paste 6 Tiny Hooks *(Zero Merge Conflicts!)*
@@ -120,6 +158,7 @@ Trained offline on **30 Dec 2026** via `pulse/train_nlp_models.py` (full details
    - `pulse/test_nlp_upgrade.py`
    - `pulse/train_nlp_models.py`
    - `pulse/NLP_TRAINING_REPORT.md`
+   - `pulse/nlp_test.html` *(optional standalone tester page)*
    - `pulse/data/mtc_stops.csv`
    - `pulse/data/mtc_routes.json`
    - `pulse/data/chennai_translit.json`

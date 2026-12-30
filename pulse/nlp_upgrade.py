@@ -87,21 +87,69 @@ def _clean_for_lang(text: str) -> str:
     return t
 
 
-def detect_language_v2(text: str) -> str:
-    """Deterministic English / Tamil / Tanglish / mixed detection.
+# Other scripts (anything other than English/Latin, Tamil, or Tanglish -> "not known language")
+_OTHER_SCRIPT_RE = re.compile(
+    r"["
+    r"\u0600-\u06ff"   # Arabic / Urdu / Persian
+    r"\u0400-\u04ff"   # Cyrillic (Russian, Ukrainian, etc.)
+    r"\u0590-\u05ff"   # Hebrew
+    r"\u0900-\u097f"   # Devanagari (Hindi, Marathi, Sanskrit)
+    r"\u0980-\u09ff"   # Bengali
+    r"\u0a00-\u0a7f"   # Gurmukhi (Punjabi)
+    r"\u0a80-\u0aff"   # Gujarati
+    r"\u0b00-\u0b7f"   # Odia
+    r"\u0c00-\u0c7f"   # Telugu
+    r"\u0c80-\u0cff"   # Kannada
+    r"\u0d00-\u0d7f"   # Malayalam
+    r"\u0e00-\u0e7f"   # Thai
+    r"\u3040-\u30ff"   # Japanese Hiragana/Katakana
+    r"\u4e00-\u9fff"   # Chinese / Kanji
+    r"\uac00-\ud7af"   # Korean Hangul
+    r"]"
+)
+UNKNOWN_LANG = "not known language"
+SUPPORTED_LANGUAGES = {"english", "tamil", "tanglish", "mixed"}
 
-    Fixes `mixed` = 0.0% accuracy in benchmark results by never letting the LLM
-    override script evidence.
+# Latin-script cues for common English words so normal short English isn't mistaken for foreign
+_EN_MOBILITY_HINT_RE = re.compile(
+    r"\b(?:traffic|accident|crash|waterlog\w*|flood\w*|rain|bus|mtc|metro|cmrl|"
+    r"train|suburban|pothole|road|flyover|bridge|signal|closed|blocked|delay\w*|"
+    r"cancel\w*|crowd\w*|footpath|station|junction|chennai|guindy|adyar|velachery|"
+    r"tambaram|porur|egmore|omr|gst|ecr|moving|slow\w*|stuck|cleared|normal|help|"
+    r"please|heavy|huge|water|near|after|today|morning|evening|night|meme\w*|"
+    r"selling|scooter|throwback|cyclone|underwater|details|message|rate)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_language_v2(text: str) -> str:
+    """Deterministic English / Tamil / Tanglish / mixed / 'not known language' detection.
+
+    Fixes `mixed` = 0.0% accuracy in benchmark results AND flags any language other
+    than English, Tamil, or Tanglish (other Unicode scripts or high-confidence
+    non-Tamil Latin text from DravidianCodeMix's foreign_filter) as "not known language".
     """
     t = _clean_for_lang(text)
     has_tamil = bool(TAMIL_RE.search(t))
+    has_other_script = bool(_OTHER_SCRIPT_RE.search(t))
     latin_words = [w.lower() for w in _LATIN_WORD_RE.findall(t) if w.lower() not in _ACRONYMS]
+
+    # Non-Tamil foreign script without Tamil text -> not known language
+    if has_other_script and not has_tamil:
+        return UNKNOWN_LANG
 
     if has_tamil:
         return "mixed" if latin_words else "tamil"
 
     if _TANGLISH_STRONG_RE.search(t) or _TANGLISH_LA_RE.search(t):
         return "tanglish"
+
+    # Check trained DravidianCodeMix foreign-language model for Latin-script foreign text
+    # (e.g. Hindi in English letters, French, Malay, Spanish), guarding against English mobility text
+    if latin_words and not _EN_MOBILITY_HINT_RE.search(t):
+        is_foreign, prob = is_foreign_language(t, threshold=0.80)
+        if is_foreign and prob >= 0.80:
+            return UNKNOWN_LANG
 
     return "english"
 
@@ -456,26 +504,27 @@ _embedder_state: dict[str, Any] = {"tried": False, "model": None}
 
 # Zero-dependency fallback concept map across English, Tanglish, and Tamil script
 _CONCEPTS: list[tuple[str, re.Pattern[str]]] = [
-    ("waterlogging", re.compile(r"waterlog\w*|flood\w*|stagnat\w*|inundat\w*|thanni|vellam|thengi|theengi|நீர்|தண்ணீர்|வெள்ளம்|தேங்கி", re.I)),
-    ("rain", re.compile(r"\brain\w*|mazhai|மழை", re.I)),
-    ("traffic", re.compile(r"traffic|\bjam\b|congest\w*|nerisal|slow\s*moving|nagara|நெரிசல்|போக்குவரத்து", re.I)),
-    ("accident", re.compile(r"accident\w*|crash\w*|collid\w*|collision|mothi\w*|விபத்து|மோதி|மோதல்", re.I)),
-    ("closure", re.compile(r"road\s*(?:block\w*|clos\w*)|closure|closed|shut|adaich\w*|moodi\w*|மூடல்|மூடப்ப|அடைப்பு", re.I)),
-    ("diversion", re.compile(r"divert\w*|diversion|road\s*work\w*|மாற்று\s*வழி|மாற்று\s*பாதை|சாலைப்?\s*பணி", re.I)),
-    ("pothole", re.compile(r"pot\s*hole\w*|plot\s*hole\w*|kuzhi|pallam|road\s*damag\w*|damaged\s*road|பள்ளம்|குழி|சாலை\s*சேதம்", re.I)),
+    ("waterlogging", re.compile(r"\bwaterlog\w*|\bflood\w*|\bstagnat\w*|\binundat\w*|\bthanni\b|\bvellam\b|\bthengi\b|\btheengi\b|நீர்|தண்ணீர்|வெள்ளம்|தேங்கி", re.I)),
+    ("rain", re.compile(r"\brain\w*|\bmazhai\b|மழை", re.I)),
+    ("traffic", re.compile(r"\btraffic\b|\bjam\b|\bcongest\w*|\bnerisal\b|slow\s*moving|\bnagara\b|நெரிசல்|போக்குவரத்து", re.I)),
+    ("accident", re.compile(r"\baccident\w*|\bcrash\w*|\bcollid\w*|\bcollision\b|\bmothi\w*|விபத்து|மோதி|மோதல்", re.I)),
+    ("closure", re.compile(r"\broad\s*(?:block\w*|clos\w*)|\bclosure\b|\bclosed\b|\bshut\b|\badaich\w*|\bmoodi\w*|(?<![\u0b80-\u0bff])மூடல்|மூடப்ப|அடைப்பு", re.I)),
+    ("diversion", re.compile(r"\bdivert\w*|\bdiversion\b|\broad\s*work\w*|மாற்று\s*வழி|மாற்று\s*பாதை|சாலைப்?\s*பணி", re.I)),
+    ("pothole", re.compile(r"\bpot\s*hole\w*|\bplot\s*hole\w*|\bkuzhi\b|\bpallam\b|\broad\s*damag\w*|\bdamaged\s*road\b|\broad\s+(?:is\s+)?(?:romba\s+|suthama\s+)?(?:mosam\w*|nalla\s*illa|worst|bad)\b|பள்ளம்|குழி|சாலை\s*சேதம்", re.I)),
     ("signal", re.compile(r"\bsignal\w*|சிக்னல்", re.I)),
-    ("tree", re.compile(r"fallen\s*tree|tree\s*fell|maram\s*vizhund|மரம்.*விழு", re.I)),
-    ("breakdown", re.compile(r"break\s*down|broke\s*down|stalled|பழுத|நடுவழியில்", re.I)),
+    ("tree", re.compile(r"\bfallen\s*tree\b|\btree\s*fell\b|\bmaram\s*vizhund\w*|மரம்.*விழு", re.I)),
+    ("breakdown", re.compile(r"\bbreak\s*down\b|\bbroke\s*down\b|\bstalled\b|பழுத|நடுவழியில்", re.I)),
     ("bus", re.compile(r"\bbus(?:es)?\b(?!\s*(?:stand|stop|shelter|bay|terminus))|\bmtc\b|பேருந்து|பஸ்", re.I)),
     ("metro", re.compile(r"\bmetros?\b|\bcmrl\b|மெட்ரோ", re.I)),
-    ("train", re.compile(r"\btrains?\b|suburban|\bmrts\b|\bemus?\b|railway|ரயில்|இரயில்", re.I)),
-    ("delay", re.compile(r"\blate\b|delay\w*|varala|varavae|not\s*arriv\w*|தாமத|வரவில்லை", re.I)),
-    ("cancel", re.compile(r"cancel\w*|rath\w*|ரத்து", re.I)),
-    ("crowd", re.compile(r"overcrowd\w*|crowd\w*|packed|kootam|கூட்டம்|கூட்ட\s*நெரிசல்", re.I)),
-    ("footpath", re.compile(r"footpath|pavement|sidewalk|pedestrian|நடைபாதை|பாதசாரி", re.I)),
-    ("resolved", re.compile(r"cleared|reopened|resolved|back\s*to\s*normal|clear\s*aayiduchu|சரியானது|திறக்கப்ப", re.I)),
-    ("flyover", re.compile(r"flyover|bridge|subway|underpass|paalam|மேம்பாலம்|பாலம்", re.I)),
-    ("injury", re.compile(r"injur\w*|hurt|death\w*|died|killed|ambulance|adi\s*patt|காயம்|உயிரிழ|ஆம்புலன்ஸ்", re.I)),
+    ("train", re.compile(r"\btrains?\b|\bsuburban\b|\bmrts\b|\bemus?\b|\brailway\b|ரயில்|இரயில்", re.I)),
+    ("delay", re.compile(r"\blate\b|\bdelay\w*|\bvarala\b|\bvaravae\b|not\s*arriv\w*|தாமத|வரவில்லை", re.I)),
+    # Word-boundary guarded so "ரத்து" never matches inside "போக்குவரத்து" (traffic)!
+    ("cancel", re.compile(r"\bcancel\w*|\brathu?\b|(?<![\u0b80-\u0bff])ரத்து(?![\u0b80-\u0bff])|(?<![\u0b80-\u0bff])ரத்தான", re.I)),
+    ("crowd", re.compile(r"\bovercrowd\w*|\bcrowd\w*|\bpacked\b|\bkootam\b|\bkoottam\b|கூட்டம்|கூட்ட\s*நெரிசல்", re.I)),
+    ("footpath", re.compile(r"\bfootpath\w*|\bpavement\b|\bsidewalk\b|\bpedestrian\w*|நடைபாதை|பாதசாரி", re.I)),
+    ("resolved", re.compile(r"\bcleared\b|\breopened\b|\bresolved\b|back\s*to\s*normal|clear\s*aayiduchu|சரியானது|திறக்கப்ப", re.I)),
+    ("flyover", re.compile(r"\bflyover\w*|\bbridge\b|\bsubway\b|\bunderpass\b|\bpaalam\b|மேம்பாலம்|பாலம்", re.I)),
+    ("injury", re.compile(r"\binjur\w*|\bhurt\b|\bdeath\w*|\bdied\b|\bkilled\b|\bambulance\b|adi\s*patt\w*|காயம்|உயிரிழ|ஆம்புலன்ஸ்", re.I)),
 ]
 
 
@@ -686,3 +735,193 @@ def translit_mobility_words(text: str) -> list[str]:
         if nat and nat not in found:
             found.append(nat)
     return found
+
+
+# ---------------------------------------------------------------- Tamil / Tanglish -> English Interpreter
+_CONCEPT_EN = {
+    "accident": "accident",
+    "waterlogging": "waterlogging",
+    "closure": "road or flyover closure",
+    "diversion": "traffic diversion / road work",
+    "pothole": "pothole / road damage",
+    "tree": "fallen tree / obstruction",
+    "signal": "signal issue",
+    "breakdown": "vehicle breakdown",
+    "cancel": "service cancellation",
+    "delay": "delay / not arriving",
+    "crowd": "overcrowding",
+    "footpath": "footpath / pedestrian issue",
+    "traffic": "heavy traffic congestion",
+    "injury": "injuries reported",
+    "flyover": "flyover / bridge",
+}
+
+_WORD_GLOSS = {
+    # Tanglish -> English gloss (for showing key words cleanly offline)
+    "thanni": "water", "vellam": "flood", "mazhai": "rain", "kuzhi": "pothole",
+    "pallam": "pit/pothole", "paalam": "bridge/flyover", "vandi": "vehicle",
+    "mothi": "collided", "mothiduchu": "collided", "vizhundhuduchu": "fell",
+    "adaichuttaanga": "closed/blocked", "moodiduchu": "closed", "vazhi illa": "no way through",
+    "varala": "not coming", "varavae illa": "not coming at all", "nikkudhu": "stuck/standing",
+    "nikkuthu": "stuck/standing", "nagara matengudhu": "not moving", "thengi": "stagnant",
+    "kootam": "crowd", "semma": "very heavy", "romba": "very", "mosama": "bad",
+    "clear aayiduchu": "cleared", "ippo thaan": "just now", "ippo": "now",
+    "innum": "still", "adi pattuduchu": "injured", "maram": "tree",
+    "kitta": "near", "pakkam": "near", "aruge": "near", "munnadi": "ago",
+    "mani neram": "hour(s)", "nimisham": "minute(s)", "ara mani": "half an hour",
+    "aachu": "has passed", "aayiduchu": "happened", "aagiduchu": "happened",
+    # Tamil script -> English gloss
+    "தண்ணீர்": "water", "வெள்ளம்": "flood", "மழை": "rain", "பள்ளம்": "pothole",
+    "குழி": "pothole", "மேம்பாலம்": "flyover", "பாலம்": "bridge", "விபத்து": "accident",
+    "போக்குவரத்து": "traffic", "நெரிசல்": "congestion", "பேருந்து": "bus", "பஸ்": "bus",
+    "மெட்ரோ": "metro", "ரயில்": "train", "மூடல்": "closed", "ரத்து": "cancelled",
+    "தாமதம்": "delay", "கூட்டம்": "crowd", "நடைபாதை": "footpath", "சிக்னல்": "signal",
+    "மரம்": "tree", "காயம்": "injury", "ஆம்புலன்ஸ்": "ambulance", "பழுது": "breakdown",
+    "கோளாறு": "fault", "தேங்கி": "stagnant", "அருகே": "near", "பக்கம்": "near",
+    "வரவில்லை": "not coming", "சாலை": "road", "சரியானது": "resolved", "திறக்கப்பட்டது": "reopened",
+}
+
+_ROUTE_RE = re.compile(r"\b(?:route\s*(?:no\.?\s*)?)?([A-Za-z]?\d{1,3}[A-Za-z]{0,2})\s*(?:bus|பஸ்|பேருந்து)\b|\b(?:route|bus)\s*(?:no\.?\s*)?([A-Za-z]?\d{1,3}[A-Za-z]{0,2})\b", re.I)
+_RESOLVED_CUE_RE = re.compile(r"cleared|reopened|resolved|back\s*to\s*normal|clear\s*aayiduchu|ippo\s*clear|சரியானது|திறக்கப்ப", re.I)
+_ONGOING_CUE_RE = re.compile(r"\bstill\b|ongoing|right\s*now|currently|stuck|not\s*moving|nikkudhu|nikkuthu|thengi|varala|innum|ippavum|நிற்க|தேங்கி|வரவில்லை", re.I)
+
+
+def _format_minutes(mins: int) -> str:
+    if mins < 60:
+        return f"about {mins} min ago"
+    if mins % 60 == 0:
+        h = mins // 60
+        return f"about {h} hour{'s' if h != 1 else ''} ago"
+    return f"about {mins // 60}h {mins % 60}m ago"
+
+
+def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
+    """Interpret English, Tamil, Tanglish, or mixed text into clear English offline.
+
+    Any language other than English, Tamil, or Tanglish returns:
+      language = "not known language"
+      english  = "Not known language (only English, Tamil, and Tanglish are supported)."
+    """
+    raw = (text or "").strip()
+    lang = detect_language_v2(raw)
+
+    if lang == UNKNOWN_LANG:
+        return {
+            "original": raw,
+            "language": UNKNOWN_LANG,
+            "english": "Not known language (only English, Tamil, and Tanglish are supported).",
+            "place": None,
+            "issues": [],
+            "route_no": None,
+            "status": "unknown",
+            "minutes_ago": None,
+            "gloss": {},
+            "method": "unknown_language",
+        }
+
+    if lang == "english":
+        place_obj = pick_best_place(raw, gaz) if gaz is not None else None
+        mins = extract_minutes_ago(raw)
+        return {
+            "original": raw,
+            "language": "english",
+            "english": raw,
+            "place": place_obj["name"] if place_obj else None,
+            "issues": sorted(_concept_set(raw) & set(_CONCEPT_EN.keys())),
+            "route_no": None,
+            "status": "resolved" if _RESOLVED_CUE_RE.search(raw) else ("ongoing" if _ONGOING_CUE_RE.search(raw) else "unknown"),
+            "minutes_ago": mins,
+            "gloss": {},
+            "method": "english_original",
+        }
+
+    # Tamil / Tanglish / mixed -> structured English interpretation + key-term gloss
+    concepts = _concept_set(raw)
+    # Include Aksharantar-mined Tamil mobility terms (e.g. "koolaaru" -> "கோளாறு", "koottam" -> "கூட்டம்")
+    ak_words = translit_mobility_words(raw)
+    for w in ak_words:
+        concepts |= _concept_set(w)
+
+    place_obj = pick_best_place(raw, gaz) if gaz is not None else None
+    place_name = place_obj["name"] if place_obj else None
+    mins = extract_minutes_ago(raw)
+    status = "resolved" if _RESOLVED_CUE_RE.search(raw) else ("ongoing" if _ONGOING_CUE_RE.search(raw) else "unknown")
+
+    # Optional MTC route detection validated against real November route table
+    rm = _ROUTE_RE.search(raw)
+    route_no = None
+    if rm:
+        cand = (rm.group(1) or rm.group(2) or "").upper()
+        if cand and lookup_mtc_route(cand) is not None:
+            route_no = cand
+
+    # Build readable English issue phrase
+    services = [s for s in ("bus", "metro", "train") if s in concepts]
+    if route_no and "bus" not in services:
+        services.insert(0, "bus")
+    ordered_keys = [
+        "accident", "waterlogging", "closure", "diversion", "pothole", "tree",
+        "signal", "breakdown", "cancel", "delay", "crowd", "footpath", "traffic", "injury",
+    ]
+    issues = [_CONCEPT_EN[k] for k in ordered_keys if k in concepts]
+
+    # Build word/phrase gloss for transparency
+    low = unicodedata.normalize("NFC", raw).lower()
+    gloss: dict[str, str] = {}
+    for k, v in _WORD_GLOSS.items():
+        if k in low:
+            gloss[k] = v
+
+    if issues:
+        # Format service label cleanly without lowercasing MTC / route codes or prefixing "Bus waterlogging"
+        transit_only = ("delay", "cancel", "crowd", "breakdown", "accident")
+        issue_str = ", ".join(issues[:3])
+        lead_is_transit = any(k in ordered_keys and _CONCEPT_EN[k] == issues[0] for k in transit_only if k in concepts)
+        if route_no and lead_is_transit:
+            main_phrase = f"MTC bus route {route_no} {issue_str}"
+        elif route_no:
+            main_phrase = f"{issue_str[0].upper()}{issue_str[1:]} (MTC route {route_no})"
+        elif len(services) == 1 and lead_is_transit:
+            svc_name = {"bus": "Bus", "metro": "Metro", "train": "Train"}[services[0]]
+            main_phrase = f"{svc_name} {issue_str}"
+        elif len(services) == 1 and any(x in issue_str for x in ("delay", "cancel", "crowd", "breakdown")):
+            svc_name = {"bus": "bus", "metro": "metro", "train": "train"}[services[0]]
+            main_phrase = f"{issue_str[0].upper()}{issue_str[1:]} ({svc_name} affected)"
+        else:
+            main_phrase = f"{issue_str[0].upper()}{issue_str[1:]}"
+
+        parts = [main_phrase]
+        if "rain" in concepts:
+            parts.append("due to rain")
+        if place_name:
+            parts.append(f"near {place_name}")
+        if mins is not None:
+            parts.append(f"({_format_minutes(mins)})")
+        if status == "resolved":
+            parts.append("— now cleared/resolved")
+        elif status == "ongoing":
+            parts.append("— ongoing")
+        english_out = " ".join(parts) + "."
+        method = "rules+aksharantar"
+    elif gloss:
+        # Non-mobility Tamil/Tanglish sentence: provide best-effort keyword gloss
+        meanings = ", ".join(f"{k}='{v}'" for k, v in list(gloss.items())[:8])
+        loc_note = f" (mentions {place_name})" if place_name else ""
+        english_out = f"Partial English gloss{loc_note}: {meanings}."
+        method = "word_gloss"
+    else:
+        english_out = "Detected Tamil/Tanglish text; connect Groq/Gemini for full natural translation."
+        method = "needs_llm"
+
+    return {
+        "original": raw,
+        "language": lang,
+        "english": english_out,
+        "place": place_name,
+        "issues": [k for k in ordered_keys if k in concepts],
+        "route_no": route_no,
+        "status": status,
+        "minutes_ago": mins,
+        "gloss": gloss,
+        "method": method,
+    }
