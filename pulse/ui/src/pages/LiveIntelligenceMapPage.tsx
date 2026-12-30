@@ -113,7 +113,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
       <div className="absolute top-3.5 left-3.5 z-[400] space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {/* Compact Search */}
-        <div className="flex items-center bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm px-3 py-1.5 w-64 md:w-72">
+        <div className="flex items-center bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm px-3 py-1.5 w-56 sm:w-64 md:w-72">
           <Search className="w-4 h-4 text-[#5A6472] mr-2 shrink-0" />
           <input
             type="text"
