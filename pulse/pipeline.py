@@ -858,9 +858,16 @@ For EACH claim above decide, using only R and E items written by someone other t
 Rules: a post never supports its own claim. An item about the same place or a general topic does not support the issue.
 An item about a different occasion (an earlier
 or later day, a plan that was not carried out) does not support a claim: compare the times. A traffic jam nearby does not confirm an accident,
-a flooded road or a closure. A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
+a flooded road or a closure. A request to resume or restore a service means that it is stopped, not that it runs again. A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
 Return JSON: {"claims": {"<claim name>": {"status": "...", "confidence": 0.0-1.0, "supporting": ["R1", "E2"], "contradicting": [], "quote": "the exact words copied from the cited item that prove it (same language, no translation)", "note": "one short sentence"}}}
 Include only the claims listed."""
+
+# "Resume AC train services, commuters tell Southern Railway": a request for a service or road that is NOT available. It never shows that it is running.
+_BACK = r"(?:resum|restor|re-?open|re-?start|bring(?:ing)? back|reinstat)"
+REQUEST_RE = re.compile(rf"^\W*(?:please |pls )?(?:resume|restore|re-?open|restart|bring back|reinstate)\b|\b(?:demand|urg|seek|request|appeal|plea|petition|want|ask|call)\w*\b.{{0,80}}{_BACK}|"
+                        rf"{_BACK}.{{0,80}}\b(?:demand|urge|sought|request|appeal|plea|petition)|மீண்டும்.{{0,60}}(?:கோரிக்கை|வலியுறுத்த|வேண்டும்|எப்போது)", re.I)
+def is_request(text):
+    return bool(REQUEST_RE.search(text or ""))
 
 def incident_claims(con, inc):
     """What the incident's reports assert, claim by claim, and who asserted it (copies add nothing)."""
@@ -870,6 +877,8 @@ def incident_claims(con, inc):
                            "WHERE incident_id=? AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
         a = json.loads(row["analysis"] or "{}")
         cl = a.get("claims") or {}
+        if is_request(row["text"]):                     # in the report's own words: the AI has read "resume the train" as "the train resumes"
+            cl = {**cl, "issue": f"Not available, people ask for it: {row['text'].strip()[:150]}", "service_impact": None}
         who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"], "origin": publishers.origin(dict(row))}
         first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
@@ -937,6 +946,7 @@ def check_claims(con, inc, claims, reports, evidence):
             if len(origins[c]) <= 1 and not typed_first(c):
                 sup = [l for l in sup if publishers.origin(r_lab.get(l) or e_lab.get(l)) not in origins[c] | {None}]
             sup = [l for l in sup if fits(c, e_lab.get(l) or r_lab.get(l))]
+            opp = [l for l in opp if c not in ("issue", "service_impact") or not is_request((r_lab.get(l) or e_lab.get(l))["text"])]
             status = v["status"]
             if status == "supported" and not sup:
                 status = "unverified"
@@ -954,6 +964,8 @@ def check_claims(con, inc, claims, reports, evidence):
             res[c] = _claim(status, conf if status != "unverified" else 0.3, note, sup if status == "supported" else [],
                             opp if status == "contradicted" else [])
             res[c]["quote"] = quote if status != "unverified" else ""
+            voices = [r_lab.get(l) or e_lab.get(l) for l in res[c]["contradicting"]]
+            res[c]["opposed_by"] = len({publishers.origin(x) or (x["source"], x.get("author_hash") or x.get("name")) for x in voices})
 
     # deterministic floors for the two claims every report makes
     for c in ("issue", "location"):
@@ -1007,10 +1019,10 @@ def check_claims(con, inc, claims, reports, evidence):
 
 def overall_status(claims):
     """Deterministic roll-up: -> (status, confidence). Statuses: agency_confirmed, corroborated, unverified,
-    conflicting, rejected."""
+    conflicting, rejected. One source that says otherwise makes it 'conflicting', for a person to decide; only two different ones reject it."""
     st = lambda k: claims.get(k, {}).get("status")
     issue = claims.get("issue")
-    if issue and issue["status"] == "contradicted" and issue["confidence"] >= 0.7:
+    if issue and issue["status"] == "contradicted" and issue["confidence"] >= 0.7 and issue.get("opposed_by", 0) >= 2:
         return "rejected", issue["confidence"]
     opposed = [k for k, v in claims.items() if v["status"] == "contradicted"]
     if opposed:

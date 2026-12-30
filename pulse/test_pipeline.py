@@ -60,8 +60,12 @@ def demo():
 
     p.llm_json = lambda c, pr: {"claims": {"issue": {"status": "contradicted", "confidence": 0.9,
                                 "supporting": [], "contradicting": ["R2"], "quote": "thanni nikkudhu", "note": "cleared"}}}
-    inc = make_inc(two); p.verify(con, inc)                       # a strong contradiction of the issue
-    assert verdict(inc["id"]) == "rejected"
+    inc = make_inc(two); p.verify(con, inc)                       # one source says otherwise: a person decides (rule changed on purpose, 30 Dec 2026)
+    assert verdict(inc["id"]) == "conflicting"
+    p.llm_json = lambda c, pr: {"claims": {"issue": {"status": "contradicted", "confidence": 0.9,
+                                "supporting": [], "contradicting": ["R2", "R3"], "quote": "thanni nikkudhu", "note": "cleared"}}}
+    inc = make_inc(two + [("bluesky", "c", "Velachery all clear now", {"summary": "clear", "claims": {}})]); p.verify(con, inc)
+    assert verdict(inc["id"]) == "rejected"                       # two different sources do
 
     class Official(p.EvidenceSource):
         name = "fake"

@@ -77,4 +77,18 @@ assert p.verify_new(con) == 1 and row(old)["verification"] == "corroborated" and
 days.update_incident(con, old["id"]); assert con.execute("SELECT verification FROM incident_days WHERE date=?", (d,)).fetchone()[0] == "corroborated"
 review.act(con, old["id"], "correct", "Asha", category="bus_accident"); assert p.verify_new(con) == 1                # a correction is checked again
 review.act(con, old["id"], "reject", "Asha", "no"); assert p.verify_new(con) == 0
+
+# ---- a request to bring a service back is not proof that it runs (incidents 333 and 336, real headlines)
+ASK, STOP = "Resume AC suburban train services with lower fares at Arakkonam station, commuters tell Southern Railway - The Hindu.", "சென்னை - அரக்கோணம் குளிா்சாதன ரயில் நிறுத்தம்!"
+assert all(map(p.is_request, [ASK, "Commuters seek reopening of south-side entrance at Velachery MRTS station", "ஏசி மின்சார ரயில் சேவை... மீண்டும் துவங்குவது எப்போது..!"]))
+assert not any(map(p.is_request, [STOP, "AC train services resume on Arakkonam line", "Adyar flyover reopened to traffic", "Southern Railway to resume services from Monday", "Services resumed after repair"]))
+def against(labels, quote):
+    p.llm_json = lambda con, prompt: {"claims": {"issue": {"status": "contradicted", "confidence": .9, "supporting": [], "contradicting": labels, "quote": quote, "note": "n"}}}
+stop = ("news", STOP, "https://www.dinamani.com/a", {"summary": "Arakkonam train halt"})
+Fixed.items = [dict(news(ASK), name="The Hindu")]; against(["E1"], "Resume AC suburban train services"); i = make([stop], "suburban_cancelled", "Arakkonam"); p.verify(con, i)
+assert row(i)["verification"] == "unverified" and claims(i)["issue"] == "unverified"
+Fixed.items = [dict(news("Arakkonam AC train runs again - DT Next"), name="DT Next")]; against(["E1"], "Arakkonam AC train runs again"); i = make([stop], "suburban_cancelled", "Arakkonam"); p.verify(con, i)
+assert row(i)["verification"] == "conflicting"                                           # one paper: a person decides
+i = make([("news", ASK, G + "ask", {"summary": "AC suburban train services resume at Arakkonam station", "claims": {"service_impact": "resume"}})], "suburban_low_frequency", "Arakkonam")
+c = p.incident_claims(con, i); assert c["issue"][0]["text"].startswith("Not available") and "service_impact" not in c
 print("verify rules ok")

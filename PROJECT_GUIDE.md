@@ -401,7 +401,7 @@ See sections 7, 8 and 9.
 4. **Check each claim** (`check_claims`): the AI model judges `supported`, `contradicted` or `unverified`, and must cite items and quote exact words. The quote is checked to really appear in a cited item (fuzzy match at least 85), or the claim falls back to `unverified`. The quote is shown only beside the item it was copied from. A jam or rainfall can never support a different problem or its place. **A post never supports its own claim.**
 5. **Deterministic floors (they hold even when the AI model is unavailable):** if two or more different authors (typed reports count as one voice and cannot support each other) assert the same claim, it is supported (0.5 to 0.75). If the cause claim mentions rain or water and the weather model recorded rain, the cause is `supported` (0.7). The time is `supported` when another source that supports the issue is within 3 hours of the first report (12 for long-lasting problems).
 6. **Roll up** (`overall_status`):
-   - issue contradicted at confidence 0.7 or more gives `rejected`;
+   - issue contradicted at confidence 0.7 or more by two different sources gives `rejected`; by one source it gives `conflicting`, and a person decides;
    - any contradicted claim gives `conflicting`;
    - issue and location both supported gives `corroborated`, or `agency_confirmed` if an official source supports both;
    - otherwise `unverified`.
@@ -1409,6 +1409,8 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - Descriptions in English and Tamil are written for incidents on today's page, 4 per AI request and at most 12 requests a day, and only again when the reports change. Code checks them: same numbers and names in both languages, no number, name or clock time that is not in a report, one sentence when there is only a headline. A description that fails is not shown; the reason is in `incident_details.note`.
 - `repeated.py`, `GET /api/repeated`: the same kind of problem at the same place on different days. A closure or cancellation that goes on is one event. Overview and Briefing show the same list.
 - "Search this area in Maps" or "Open in Maps" in the panel, case file, hover card and table. "Copy for WhatsApp" and "Copy today's list" only copy text.
+
+**Automatic rejection:** a request ("Resume AC train services, commuters tell Southern Railway") is no longer read as proof that the service runs, and one source alone no longer rejects an incident. Two incidents were hidden by this mistake; #333 and #336 are now merged into #351, the stopped Central to Arakkonam AC train.
 
 **Go back to the database of the review:** stop the server, delete `pulse/pulse.db-wal` and `pulse/pulse.db-shm` if they exist, copy `pulse/backups/before_review.db` over `pulse/pulse.db`, start the server.
 
