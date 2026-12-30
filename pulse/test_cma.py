@@ -7,10 +7,11 @@ p.DB = c.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); c.db().clo
 p.verify = lambda con, inc: con.execute("UPDATE incidents SET verified_at='x' WHERE id=?", (inc["id"],))
 
 # ---- the shape
-IN = {"Kancheepuram": (12.8364, 79.7053), "Arakkonam": (13.084, 79.6701), "Uthukottai": (13.3342, 79.8910), "Marina": (13.0500, 80.2824), "Ennore": (13.2175, 80.3216)}
+IN = {"Kancheepuram": (12.8364, 79.7053), "Arakkonam": (13.084, 79.6701), "Uthukottai": (13.3342, 79.8910), "Marina": (13.0500, 80.2824), "Ennore": (13.2175, 80.3216),
+      "Kasimedu fishing harbour": (13.1245, 80.2975), "Chennai Port": (13.0930, 80.2982)}
 OUT = {"Uthiramerur": (12.6158, 79.7570), "Madurantakam": (12.5082, 79.8882), "Cheyyur": (12.35, 80.005), "Vellore": (12.9165, 79.1325), "the sea": (13.05, 80.33)}
 assert all(cma.inside(*x) for x in IN.values()) and not any(cma.inside(*x) for x in OUT.values()) and not cma.inside(None, None)
-assert cma.PROPS["label"] == "Approximate, traced from the CMDA map" and "OpenStreetMap" in cma.PROPS["credit"]
+assert cma.PROPS["label"] == "CMA, 5,904 sq km" and cma.PROPS["credit"] and not cma.PROPS["official"]          # nobody has confirmed the publisher yet
 assert not [g["name"] for g in p.GAZ.places if not cma.inside(g["lat"], g["lon"])]                      # every place we know is inside
 b = a.api_boundary(); assert b["polygons"] == cma.POLYGONS and b["bbox"] == cma.BBOX and b["label"]
 # an official file with several parts and a hole works without code changes

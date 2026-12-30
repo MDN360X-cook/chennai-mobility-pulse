@@ -579,7 +579,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
             City
           </button>
         </div>
-        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.{boundary?.label ? ` Boundary: ${boundary.label.toLowerCase().replace('cmda', 'CMDA')}.` : ''}</p>
+        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.{boundary?.label ? ` Boundary: ${boundary.label}.` : ''}</p>
       </div>
 
       <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-xs">

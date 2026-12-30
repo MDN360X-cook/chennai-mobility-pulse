@@ -50,7 +50,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Database | SQLite in WAL mode (`pulse.db`), no server needed |
 | Text and web | requests, feedparser (RSS), BeautifulSoup 4 (HTML), trafilatura (article text), pypdf (Southern Railway notices), RapidFuzz (fuzzy place and duplicate matching), python-dotenv (`.env`), certifi |
 | Dashboard | React 19, TypeScript 7, Vite 8, Tailwind CSS 4, lucide-react (icons), motion 12. Fonts: Inter for text, Plus Jakarta Sans for titles (Google Fonts) |
-| 2D map | Leaflet 1.9 on OpenStreetMap tiles, with the Chennai Metropolitan Area boundary (approximate, traced from the CMDA map) |
+| 2D map | Leaflet 1.9 on OpenStreetMap tiles, with the Chennai Metropolitan Area boundary (`CMA, 5,904 sq km`; the shape measures 5,938) |
 | 3D map | MapLibre GL 6 on the OpenFreeMap "positron" style (falls back to plain OpenStreetMap tiles) |
 | Live updates | Server-Sent Events (`/events`), one push every 2 seconds when something changed |
 | Build and run | `ui_dist/` is committed, so Node 24 is only needed to change the dashboard |
@@ -286,9 +286,10 @@ chennai-mobility-pulse\
     serve.py             starts the server from those settings
     purge_tomtom.py      removes old TomTom data from the database (dry run unless --delete)
     data\transit_lines.json  lines, stations and shapes from OpenStreetMap
-    tools\trace_cma.py   traces the CMA boundary from the CMDA map 
+    tools\trace_cma.py   traces the CMA boundary from the CMDA map into data\cma_boundary_traced.geojson
     cma.py               the metropolitan area: inside or outside, the TomTom parts, words that tie a text to it
-    data\cma_boundary.geojson  the one boundary used everywhere (replace it with an official file, no code changes)
+    data\cma_boundary.geojson  the one boundary used everywhere, supplied by the project team (can be replaced, no code changes)
+    data\cma_boundary_traced.geojson  the earlier line traced from the CMDA map, not in use
     data\gcc_boundary.geojson  the city corporation's area, only to say who is responsible
     Dockerfile, DEPLOY.md  running it on a server
     seed_demo.py         SYNTHETIC history for Analytics (not real data)
@@ -363,7 +364,7 @@ A post is dropped, with a stored reason, if: it is not mobility or relevance is 
 ### Step 5: Find the place
 1. `Gazetteer.match()` against 142 places (`gazetteer.csv`), first by exact alias, then fuzzy (whole-word spans, `ratio >= 85`, so "velachary" matches but "Nanganallur" does not match "Sholinganallur", and "Thillai Ganga Nagar" is not read as "Anna Nagar"). Tamil names match with their case endings (போரூரில், தாம்பரத்தில்).
 2. Fallback: `search_place()` (OpenStreetMap), at most 1 request a second, answers kept in `geo_cache`. A name counts only when the text or its feed is tied to the area (Chennai, Kancheepuram, a city feed and so on), because street names repeat across Tamil Nadu.
-3. **Inside or outside:** a report with a position is accepted only inside `data/cma_boundary.geojson`; otherwise it is rejected as "Outside the CMA". "Anna Nagar" and a few other names that other towns share need a second clue. Line, route and network problems have no position and are accepted when the line or route serves the area.
+3. **Inside or outside:** a report with a position is accepted only inside `data/cma_boundary.geojson` or the Greater Chennai Corporation; otherwise it is rejected as "Outside the CMA". "Anna Nagar" and a few other names that other towns share need a second clue. Line, route and network problems have no position and are accepted when the line or route serves the area.
 4. **Who is responsible:** outside the Greater Chennai Corporation, road problems say "Local authority" until the names are confirmed. A spot up to 150 m outside the simplified city line still counts as the city, so Marina beach goes to GCC.
 
 ### Step 6: Fuse into incidents (`fuse`)
@@ -1333,7 +1334,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 **Proposed, not validated:** the evidence-based severity weights and thresholds (section 8.2).
 
 **Waiting for a decision:**
-- **An official boundary file.** The boundary in use is approximate, traced from the CMDA map: 5,919 sq km against the official 5,904, test points within 0.14 km, all named towns on the right side. One check fails and the project owner accepted it on 30 Dec 2026: 99.5% of the Greater Chennai Corporation is inside; a strip of coast up to 0.53 km wide near Tiruvottiyur is not. `tools/trace_cma.py` still prints FAIL for it and saves only with `--accept-city-gap`.
+- **Who published the boundary file.** Since 30 Dec 2026 the boundary in use is a file supplied by the project team (`data/cma_boundary.geojson`). It is labelled "CMA, 5,904 sq km", the stated size; the shape itself measures 5,938 sq km, 0.6% more, and is never adjusted to match. It is not called official until its publisher is confirmed. It follows the shore, so places inside the Greater Chennai Corporation (Kasimedu, Chennai Port) are accepted as well. The earlier line, traced from the CMDA map (5,919 sq km), is kept in `data/cma_boundary_traced.geojson`; `tools/trace_cma.py` now writes only to that file.
 - **Old TomTom records** are still in the local database and its backups. They are hidden, never counted and never published; `purge_tomtom.py --delete` removes them.
 - **Authority names outside Chennai city** wait for confirmation from CUMTA.
 
@@ -1391,6 +1392,11 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.0 Before the CUMTA review, 30 Dec 2026
+
+- **Hover card** (`b7bf577`): the card over a map marker stays while the mouse is on the marker or the card, lists every problem on the same spot and opens the details. The same on the 2D, 3D and classic maps.
+- **New boundary:** the file supplied by the project team replaces the traced line (stated 5,904 sq km, measured 5,938). Places inside the city corporation always count as inside. Overview shows the label from `/api/boundary`.
 
 ### 23.1 After the first real 9 AM fetch, 30 Dec 2026 (`c2d586c`)
 

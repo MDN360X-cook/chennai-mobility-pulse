@@ -6,7 +6,7 @@ Trace the Chennai Metropolitan Area (5,904 sq km) from the CMDA's published map 
 The PDF (https://www.cmdachennai.gov.in/pdfs/CMAExpansionMap.pdf, not kept in this repository) is a scanned picture without coordinates.
 The thick black outer line is found by filling from the page edge inwards until the line stops it; its centre is the boundary. The place on
 the ground comes from junctions that can be recognised both on the map and in OpenStreetMap ((c) OpenStreetMap contributors, ODbL).
-data/cma_boundary.geojson is written only if every check passes. The shape is never adjusted to reach an expected size.
+data/cma_boundary_traced.geojson is written only if every check passes. The shape is never adjusted to reach an expected size.
 --accept-city-gap saves it although a strip of the city's coast is outside. It still prints FAIL for that check, still refuses a gap over
 0.6 km or 1% of the city, and writes the gap into the file. The project owner accepted this gap (99.5% inside) on 30 December 2026.
 
@@ -20,7 +20,7 @@ from shapely.ops import unary_union
 
 Image.MAX_IMAGE_PIXELS = None
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(HERE, "data", "cma_boundary.geojson")
+OUT = os.path.join(HERE, "data", "cma_boundary_traced.geojson")          # not the file in use, data/cma_boundary.geojson
 SIZE = (2483, 3510)                    # the map is read at a quarter of its size: one pixel is about 41 m, the line is 9 pixels wide
 OFFICIAL_SQ_KM = 5904
 

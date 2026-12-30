@@ -1,7 +1,8 @@
 """
 The Chennai Metropolitan Area: the one boundary used by the maps, the place search and the collectors.
 
-It is read from data/cma_boundary.geojson, traced from the CMDA map by tools/trace_cma.py. To use an official boundary, replace that file
+It is read from data/cma_boundary.geojson, supplied by the project team; who published it is still to be confirmed, so it is not called
+official. The line traced from the CMDA map before it is kept in data/cma_boundary_traced.geojson. To use another boundary, replace the file
 with any GeoJSON that holds a Polygon or MultiPolygon (longitude, latitude) and restart; no code changes. "label" and "credit" in its
 properties are what the map shows.
 """
@@ -38,8 +39,10 @@ def _in_ring(lat, lon, ring):
 
 def inside(lat, lon):
     """Is this spot in the Chennai Metropolitan Area?"""
-    if lat is None or lon is None or not (BBOX[0] <= lon <= BBOX[2] and BBOX[1] <= lat <= BBOX[3]):
+    if lat is None or lon is None:
         return False
+    if in_city(lat, lon):          # the line follows the shore, so the harbours lie just outside it
+        return True
     return any(_in_ring(lat, lon, rings[0]) and not any(_in_ring(lat, lon, hole) for hole in rings[1:]) for rings in POLYGONS)
 
 CITY, _ = load(os.path.join(os.path.dirname(PATH), "gcc_boundary.geojson"))      # Greater Chennai Corporation, from OpenStreetMap

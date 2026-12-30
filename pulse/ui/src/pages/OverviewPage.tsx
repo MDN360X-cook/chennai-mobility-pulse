@@ -3,6 +3,7 @@ import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { CategoryFilter } from '../api/Categories';
+import { useBoundary } from '../api/boundary';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { ReportProblem } from '../components/incidents/ReportProblem';
@@ -41,6 +42,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigateToCommitments,
 }) => {
   const live = useLive();
+  const boundary = useBoundary();
   const { date, isToday, unknown } = useDay();
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [showReport, setShowReport] = useState(false);
@@ -142,7 +144,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-[#14181F]">Map</h2>
-                <span className="text-xs text-[#5A6472]">Chennai Metropolitan Area, approximate boundary</span>
+                <span className="text-xs text-[#5A6472]">{boundary?.label || 'Chennai Metropolitan Area'}</span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
