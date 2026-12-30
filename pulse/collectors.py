@@ -985,6 +985,7 @@ def _clean_up():
     con = db()
     try:
         logging.info("youtube texts older than %d days removed from %d report(s)", retention.DAYS, retention.clean_youtube(con))
+        retention.clean_benchmark()
     except Exception:
         con.rollback(); logging.exception("youtube clean-up failed")
     finally:

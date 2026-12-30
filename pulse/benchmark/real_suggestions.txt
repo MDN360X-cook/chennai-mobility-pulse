@@ -1,0 +1,185 @@
+736|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+747|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+652|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+1253|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+1252|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+1648|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+1468|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+99|y|road_closed|Adyar|2026-12-29|adyar-flyover|planned
+66|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+37|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1327|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+417|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1326|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1455|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1325|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1083|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1320|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1370|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1369|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1639|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+91|y|road_closed|Adyar|2026-12-29|adyar-flyover|happening
+1324|y|road_closed/congestion|Adyar|2026-12-29|adyar-flyover|happening
+1657|y|road_closed/congestion|Adyar|2026-12-29|adyar-flyover|happening
+1656|y|road_closed/congestion|Adyar|2026-12-29|adyar-flyover|happening
+1653|y|road_closed/congestion|Adyar|2026-12-29|adyar-flyover|happening
+1651|y|road_closed/congestion|Adyar|2026-12-29|adyar-flyover|happening
+1613|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1617|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1650|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1624|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1645|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+22|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1610|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+6|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1626|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1609|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1602|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1604|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+732|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1606|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1319|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+653|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1621|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1625|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1612|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+74|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1607|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1601|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1603|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1608|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+1616|y|accident/bus_accident|Sriperumbudur/Kancheepuram|2026-12-28|sriperumbudur-crash|happened
+11|y|accident/bus_accident|Sriperumbudur/-|2026-12-28|sriperumbudur-crash|happened|?
+1736|y|bus_staff_fare/road_work|Sriperumbudur|-|sriperumbudur-speeding|happening|?
+1734|y|bus_staff_fare/road_work|Sriperumbudur|-|sriperumbudur-speeding|happening|?
+1718|y|road_work/accident|Sriperumbudur|-|sriperumbudur-speeding|happening|?
+1737|y|road_work/accident|Sriperumbudur|-|sriperumbudur-speeding|happening|?
+1732|y|road_work/accident|Sriperumbudur|-|sriperumbudur-speeding|opinion|?
+1731|y|signal_not_working/accident/congestion|Thirumazhisai/Sriperumbudur/Nazarathpettai|-|poonamallee-junctions|happening|?
+1733|y|bus_breakdown/bus_staff_fare/uncategorised|-|-|-|opinion|?
+1723|y|bus_staff_fare|-/Sriperumbudur|-|-|opinion|?
+1701|y|bus_staff_fare/bus_breakdown|-/Sriperumbudur|-|-|opinion|?
+1357|n|-|-|-|-|predicted
+1735|n|-|-|-|-|predicted
+1301|y|waterlogging|Marina|P|marina-water|happening
+1094|n|-|-|-|-|progress_update
+76|y|bus_breakdown|Chengalpattu|2026-12-28|chengalpattu-bus|happened
+1433|y|bus_breakdown|Chengalpattu|2026-12-28|chengalpattu-bus|happened
+16|y|accident/pothole|Thillai Ganga Nagar|-|thillai-subway|happened
+733|y|accident/pothole|Thillai Ganga Nagar|-|thillai-subway|happened
+698|y|pothole|Thillai Ganga Nagar|-/P|thillai-subway|happened
+734|y|pothole/accident|-/Thillai Ganga Nagar|-|thillai-subway|happened|?
+1282|y|pothole/accident|-/Thillai Ganga Nagar|-|thillai-subway|happened|?
+1293|y|pothole/accident|-/Thillai Ganga Nagar|-|thillai-subway|happened|?
+645|y|footpath/obstruction|MKB Nagar|-|mkb-footpath|happening
+1093|y|waterlogging|T Nagar/Nungambakkam|2026-12-29|rain-29dec|happened
+1568|y|waterlogging|-|2026-12-29/2026-12-28|rain-29dec|happened|?
+1328|y|pothole|Alandur|-/P|alandur-road|happening
+1329|y|congestion|GST Road/Meenambakkam|2026-12-28|gst-jam|happening
+1256|y|congestion|GST Road/Meenambakkam|2026-12-28|gst-jam|happening
+1646|y|congestion|-|2026-12-28|-|happening|?
+1513|y|suburban_cancelled|-/Chennai Central – Arakkonam/Arakkonam|-/P|ac-train|happened|?
+749|y|suburban_cancelled|-/Whole network|2026-12-27|emu-27dec|happening
+1512|y|suburban_cancelled|-/Whole network|2026-12-27|emu-27dec|happening
+896|y|suburban_cancelled|-/Whole network|2026-12-27|emu-27dec|happening
+1498|y|suburban_cancelled/suburban_line_block|Kodambakkam|-/2026-12-27|emu-27dec|planned|?
+1500|y|suburban_cancelled|Beach – Chengalpattu/Tambaram|2026-12-27|emu-27dec|happening|?
+748|y|suburban_cancelled|-/Whole network|2026-12-28|emu-3jan|happening
+1514|y|suburban_cancelled|-/Whole network|2026-12-28|emu-3jan|happening
+1394|y|suburban_cancelled|-/Whole network|-/2026-12-28|emu-3jan|happening|?
+1386|y|suburban_cancelled|-/Whole network|2026-12-30|emu-30dec|planned|?
+1309|y|waterlogging|Poonamallee|P|poonamallee-sewage|happening
+1353|n|-|-|-|-|opinion|?
+1428|y|bus_low_frequency|-/Whole network|-|bus-shortage-postcard|happening
+1443|y|metro_ticket|-/Whole network|P|metro-ticket-glitch|happened|?
+1499|y|suburban_station|Velachery|-|velachery-entrance|happening
+1502|y|suburban_delay/suburban_signal_fault|Washermanpet – Royapuram/Washermanpet/Royapuram|P|cable-break|happened
+1508|y|suburban_cancelled|Chennai Central – Arakkonam|-/P/2026-12-26|ac-train|happened|?
+1509|y|suburban_cancelled|Chennai Central – Arakkonam/Arakkonam|-/P|ac-train|happened|?
+1510|y|suburban_derailment|Tambaram|2026-12-24|tambaram-derailment|happened
+514|y|suburban_derailment|Tambaram|2026-12-24|tambaram-derailment|happened
+1511|y|suburban_cancelled|Chennai Central – Arakkonam|-/P|ac-train|happened|?
+1520|y|suburban_delay|Arakkonam|2026-12-23/2026-12-24|arakkonam-goods-train|happened
+750|y|suburban_cancelled|Chennai Central – Arakkonam|-/P/2026-12-26|ac-train|happened
+1517|y|suburban_cancelled|Chennai Central – Arakkonam|-/P/2026-12-26|ac-train|happened
+895|y|suburban_cancelled/suburban_low_frequency|Arakkonam/Chennai Central – Arakkonam|-|ac-train|happening
+1527|y|suburban_cancelled|Chennai Central – Arakkonam|-/P/2026-12-26|ac-train|happened
+1531|y|suburban_cancelled|Chennai Central – Arakkonam|-/P/2026-12-26|ac-train|happened
+1620|y|accident|Chengalpattu|P/-|chengalpattu-car|happened
+1631|y|bus_stop/illegal_parking|Uthukottai|-|uthukottai-stand|happening
+1633|y|suburban_line_block/suburban_cancelled|Avadi|-/P|avadi-yard|happening
+1614|y|waterlogging/bus_stop|Tiruvallur|-/P|tiruvallur-stand|happening
+1605|y|suburban_cancelled|Arakkonam|-/P|kadapa-memu|happening
+1763|y|accident|GST Road/Meenambakkam|2026-12-30|gst-buses|happened
+1766|y|accident|Tambaram|P/-|tambaram-drunk|happened
+1456|y|road_closed|-|-|-|planned|?
+856|y|road_closed|-/Adyar|2026-12-29/-|adyar-flyover|happening|?
+1765|y|road_closed|-|-/P|-|happening|?
+186|y|accident/bus_accident|Parry's Corner/NSC Bose Road|P|109a-crash|happened
+143|y|accident|-|-/P|sj-suryah|happened|?
+147|y|waterlogging|-|P|-|happening
+167|y|waterlogging|Tambaram|-/P|-|happening
+166|y|accident|Tambaram Sanatorium/Tambaram|P|-|happened
+194|y|metro_stopped/metro_delay|Chennai Central/Central Metro|P|metro-tunnel-stop|happened
+203|y|metro_overcrowding|-/Whole network|-|-|happening|?
+198|y|metro_station|Airport/Chennai Airport/Meenambakkam|-|-|opinion|?
+1539|y|pothole/road_work|Basin Elephant Gate Road/Elephant Gate/Basin Bridge|-|elephant-gate-road|happening
+1535|y|bus_overcrowding/bus_low_frequency|Kilambakkam|P|kilambakkam-crowd|happening
+1540|y|uncategorised/bus_low_frequency|-|2027-01-04|private-bus-strike|planned|?
+1478|y|road_work|Saidapet/Nandanam/Anna Salai|-|anna-salai-widening|happening|?
+1528|y|suburban_station|Perambur|-|perambur-station|happening
+1611|y|obstruction|Chengalpattu|-|puthur-road|happening
+1619|y|road_work|Tiruvallur/Thiruppachur|-|tiruvallur-bypass|happening|?
+1618|y|road_work|Tiruvallur|-|tiruvallur-bypass|happening|?
+1630|y|road_closed|Tiruttani|-|tiruttani-hill|planned|?
+886|y|suburban_line_block/suburban_cancelled|-/Whole network|2026-11-28|emu-28nov|planned
+889|y|suburban_line_block/suburban_cancelled|-/Whole network|2026-11-16|emu-16nov|planned
+1665|n|-|-|-|-|-
+1666|n|-|-|-|-|-
+1088|n|-|-|-|-|-
+1667|n|-|-|-|-|-
+28|n|-|-|-|-|-
+126|n|-|-|-|-|-
+174|n|-|-|-|-|-
+206|n|-|-|-|-|-
+47|n|-|-|-|-|-
+1662|n|-|-|-|-|-
+1342|n|-|-|-|-|-
+1730|n|-|-|-|-|opinion
+1729|n|-|-|-|-|opinion
+1728|n|-|-|-|-|opinion
+1726|n|-|-|-|-|opinion
+1716|n|-|-|-|-|opinion
+1712|n|-|-|-|-|opinion
+1710|n|-|-|-|-|opinion
+1709|n|-|-|-|-|opinion
+1704|n|-|-|-|-|opinion
+1703|n|-|-|-|-|opinion
+1706|n|-|-|-|-|opinion
+1714|n|-|-|-|-|opinion
+1715|n|-|-|-|-|opinion
+1727|n|-|-|-|-|opinion
+1348|n|-|-|-|-|opinion
+155|n|-|-|-|-|opinion
+161|n|-|-|-|-|predicted
+1491|n|-|-|-|-|progress_update
+43|n|-|-|-|-|progress_update
+41|n|-|-|-|-|progress_update
+741|n|-|-|-|-|progress_update
+17|n|-|-|-|-|progress_update
+98|n|-|-|-|-|progress_update
+1330|n|-|-|-|-|-
+1649|n|-|-|-|-|-
+1264|n|-|-|-|-|-
+1393|n|-|-|-|-|-
+34|n|-|-|-|-|-
+149|n|-|-|-|-|-
+92|n|-|-|-|-|-
+21|n|-|-|-|-|-
+1271|n|-|-|-|-|-
+805|n|-|-|-|-|-
+1317|n|-|-|-|-|-
+774|n|-|-|-|-|-
+185|n|-|-|-|-|-
+1248|n|-|-|-|-|-
+1480|n|-|-|-|-|-

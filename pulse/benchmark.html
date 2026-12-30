@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Chennai Mobility Pulse - Check the answers</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#F3F5F8;color:#14181F;font:15px/1.5 Inter,system-ui,sans-serif;letter-spacing:-.018em}
+h1,h2{font-family:'Plus Jakarta Sans',Inter,sans-serif;font-weight:800;margin:0}h1{font-size:22px}h2{font-size:17px}
+button,select,input{font:inherit;letter-spacing:inherit;border:1px solid #DDE2E8;border-radius:3px;background:#fff;color:#14181F;padding:7px 11px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:hover{background:#F3F5F8}.main{background:#FFC20E;border-color:#FFC20E}.main:hover{background:#E5AC00}
+.top{position:sticky;top:0;background:#fff;border-bottom:1px solid #DDE2E8;border-top:3px solid #FFC20E;padding:12px 16px;z-index:2}
+.wrap{max-width:900px;margin:auto}.bar{height:8px;background:#E8ECF1;border-radius:4px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:#0F8F47}
+.card{background:#fff;border:1px solid #DDE2E8;border-radius:3px;margin:14px 0}.head{padding:14px 16px;border-bottom:1px solid #DDE2E8}
+.post{padding:12px 16px;border-bottom:1px solid #EEF1F4}.post:last-child{border:0}.done{background:#F2FAF5}.text{overflow-wrap:anywhere}
+.mut{color:#5A6472;font-size:13px}.ans{margin:6px 0;font-size:14px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tag{font-size:12px;font-weight:600;padding:1px 7px;border-radius:3px;background:#FFF4E0;color:#8A5200}.ok{background:#E6F4EC;color:#0F8F47}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:10px 0}.form label{font-size:13px;font-weight:600}.form select,.form input{display:block;width:100%;margin-top:3px;font-weight:400}
+.err{color:#D12B1F;font-weight:600}a{color:#14181F}main{padding:0 16px 60px}
+</style></head><body>
+<div class="top"><div class="wrap"><div class="row" style="justify-content:space-between"><h1>Check the answers</h1>
+<span class="row"><select id="show" aria-label="Which posts to show"><option value="open">Not checked yet</option><option value="look">Look closely first</option><option value="all">All posts</option></select><a href="/">Dashboard</a></span></div>
+<div class="bar"><i id="fill"></i></div><div class="mut" id="count" aria-live="polite">Loading…</div><div class="err" id="err" role="alert"></div></div></div>
+<main class="wrap"><p class="mut">Each box holds posts about one event. The answers were suggested by the assistant. Read each post. When every answer in the box is right, press the yellow button.
+When one is wrong, press <b>Correct this</b> on that post. Answers are saved at once, so you can stop and continue later.</p><div id="list"></div></main>
+<script>
+const $=(t,a={},...k)=>{const e=document.createElement(t);for(const [n,v] of Object.entries(a))n in e&&n!=='list'?e[n]=v:e.setAttribute(n,v);e.append(...k.filter(x=>x!=null&&x!==false));return e};
+const SURE={happened:'It happened',happening:'It is happening now, or goes on',planned:'It is planned for later',predicted:'Someone expects it',opinion:'An opinion or advice',progress_update:'News about a project or a new service'};
+let D,editing=null;const day=s=>s?s.split('-').reverse().join('/'):null,label=i=>(D.categories.find(c=>c.id===i)||{}).label||i;
+const name=id=>id.replace(/-/g,' ').replace(/^./,c=>c.toUpperCase());
+async function save(body){document.getElementById('err').textContent='';
+  const send=()=>fetch('/api/benchmark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,key:sessionStorage.reviewKey||''})});
+  let r;try{r=await send();if(r.status===403){const k=prompt('Review key');if(k){sessionStorage.reviewKey=k;r=await send()}}}catch{r=null}
+  if(!r||!r.ok){document.getElementById('err').textContent='Not saved. '+(r?(await r.json().catch(()=>({}))).detail||'':'The server does not answer.');return false}
+  D=await (await fetch('/api/benchmark')).json();return true}
+function words(x){const a=x.answer;if(!a.is_problem)return ['Not a transport problem',a.certainty&&SURE[a.certainty]].filter(Boolean).join(' · ');
+  const or=(k,f=v=>v)=>[a[k],...a.also_ok[k]].map(v=>v?f(v):'not stated').join(' or ');
+  return [label(a.sub_category)+(a.also_ok.sub_category.length?' (or '+a.also_ok.sub_category.map(label).join(', ')+')':''),'Place: '+or('place'),'Day: '+or('event_date',day),SURE[a.certainty]].filter(Boolean).join(' · ')}
+function form(x){const a=x.answer,opt=(v,t,s)=>$('option',{value:v,textContent:t,selected:v===(s??'')});
+  const f={p:$('select',{},opt('yes','Yes',a.is_problem?'yes':'no'),opt('no','No',a.is_problem?'yes':'no')),
+    s:$('select',{},opt('','Choose',a.sub_category),...D.categories.map(c=>opt(c.id,c.label,a.sub_category))),l:$('input',{value:a.place||'',placeholder:'Leave empty if not stated'}),
+    d:$('input',{type:'date',value:a.event_date||''}),e:$('select',{},opt('','No other post about it',a.event_id),...Object.keys(D.events).sort().map(e=>opt(e,name(e),a.event_id))),
+    c:$('select',{},opt('','Not sure',a.certainty),...Object.entries(SURE).map(([k,v])=>opt(k,v,a.certainty)))};
+  const L=(t,e)=>$('label',{},t,e);
+  return $('div',{},$('div',{className:'form'},L('Does the post itself tell of a transport problem in the Chennai area?',f.p),L('Category',f.s),L('Place',f.l),L('Day it happened (empty = not stated)',f.d),L('Same event as',f.e),L('What kind of statement',f.c)),
+    $('div',{className:'row'},$('button',{className:'main',textContent:'Save',onclick:async()=>{if(await save({keys:[x.key],answer:{is_problem:f.p.value==='yes',sub_category:f.s.value,place:f.l.value.trim(),event_date:f.d.value,event_id:f.e.value,certainty:f.c.value}})){editing=null;draw()}}}),$('button',{textContent:'Cancel',onclick:()=>{editing=null;draw()}})))}
+function post(x){const m=x.text.match(/^\[Comment on video "([\s\S]*?)"\] ([\s\S]*)$/);
+  return $('div',{className:'post'+(x.checked?' done':'')},$('div',{className:'text'},m?m[2]:x.text),m&&$('div',{className:'mut'},'Comment under the video: '+m[1]),
+    $('div',{className:'mut row'},(x.publisher||{youtube:'YouTube comment',mastodon:'Mastodon',official:'Official notice'}[x.source]||x.source)+' · posted '+new Date(x.posted_at).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}),/^https?:/.test(x.url||'')&&$('a',{href:x.url,target:'_blank',rel:'noreferrer',textContent:'Open'}),x.look&&$('span',{className:'tag',textContent:'Look closely'}),x.checked&&$('span',{className:'tag ok',textContent:'Checked'})),
+    editing===x.key?form(x):$('div',{},$('div',{className:'ans'},$('b',{},'Answer: '),words(x)),$('button',{textContent:'Correct this',onclick:()=>{editing=x.key;draw()}})))}
+function draw(){const y=scrollY,ps=D.posts,n=ps.filter(x=>x.checked).length,show=document.getElementById('show').value;
+  document.getElementById('fill').style.width=100*n/ps.length+'%';document.getElementById('count').textContent=n===ps.length?`All ${n} posts are checked. Thank you. Tell the assistant "labels checked".`:`${n} of ${ps.length} posts checked`;
+  const G=new Map();for(const x of ps){const g=x.answer.event_id||(x.answer.is_problem?'~single':'~none');G.set(g,[...(G.get(g)||[]),x])}
+  const list=document.getElementById('list'),out=[];
+  for(const [g,all] of [...G].sort((a,b)=>(a[0][0]==='~')-(b[0][0]==='~')||b[1].length-a[1].length)){
+    const xs=all.filter(x=>show==='all'||!x.checked&&(show!=='look'||x.look)||editing===x.key);if(!xs.length)continue;
+    const left=xs.filter(x=>!x.checked),ev=D.events[g];
+    out.push($('section',{className:'card'},$('div',{className:'head'},$('h2',{textContent:g==='~none'?'Not transport problems':g==='~single'?'Problems told by one post only':name(g)}),$('div',{className:'mut'},`${xs.length} post${xs.length===1?'':'s'} shown`),
+      ev&&$('label',{className:'row',style:'margin-top:8px'},'Did this really happen, or was it really planned?',$('select',{onchange:async e=>{await save({event:g,happened:e.target.value});draw()}},...[['yes','Yes'],['no','No'],['unsure','I am not sure']].map(([v,t])=>$('option',{value:v,textContent:t,selected:v===ev.happened}))))),
+      ...xs.map(post),left.length>0&&$('div',{className:'post'},$('button',{className:'main',textContent:left.length===1?'This answer is right':`All ${left.length} answers in this box are right`,onclick:async()=>{if(await save({keys:left.map(x=>x.key)}))draw()}}))))}
+  list.replaceChildren(...out);if(!out.length)list.append($('p',{textContent:'Nothing left in this list.'}));scrollTo(0,y)}
+document.getElementById('show').onchange=draw;
+fetch('/api/benchmark').then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.detail);D=j;draw()}).catch(e=>{document.getElementById('count').textContent='';document.getElementById('err').textContent=e.message||'The server does not answer.'});
+</script></body></html>

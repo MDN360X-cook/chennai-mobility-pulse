@@ -346,6 +346,75 @@ def api_news_channels(limit: int = 500):
         return {"key_set": bool(os.getenv("YT_API_KEY")), "channels": channels, "items": items}
     return _with_db(run)
 
+# ---- the page where a person checks the answers used to measure accuracy (benchmark/real_eval.py)
+BENCH = os.path.join(HERE, "benchmark", "real_posts.json")
+_bench_lock = threading.Lock()
+
+def _bench():
+    if not os.path.exists(BENCH):
+        raise HTTPException(404, "There are no posts to check on this computer.")
+    with open(BENCH, encoding="utf8") as f:
+        return json.load(f)
+
+def _bench_save(d):
+    with open(BENCH + ".tmp", "w", encoding="utf8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(BENCH + ".tmp", BENCH)
+
+@app.get("/benchmark")
+def benchmark_page():
+    return FileResponse(os.path.join(HERE, "benchmark.html"))
+
+@app.get("/api/benchmark")
+def api_benchmark():
+    """The posts and their answers. Which posts belong to the hidden test part is not told."""
+    d = _bench()
+    for x in d["posts"]:
+        x.pop("part", None)
+    return {**d, "categories": [{"id": i, "label": taxonomy.label(i)} for i in taxonomy.SUBS]}
+
+class BenchReq(BaseModel):
+    keys: list[str] = []
+    answer: dict | None = None                          # for one post: the corrected answer. None = the answers shown are right
+    checked: bool = True
+    event: str = ""                                     # or: did this event really happen?
+    happened: str = ""
+    key: str = ""
+
+@app.post("/api/benchmark")
+def api_benchmark_save(b: BenchReq):
+    _check_key(b.key)
+    with _bench_lock:
+        d = _bench()
+        if b.event:
+            if b.event not in d["events"] or b.happened not in ("yes", "no", "unsure"):
+                raise HTTPException(400, "Unknown event or answer")
+            d["events"][b.event].update(happened=b.happened, checked=True)
+        rows = [x for x in d["posts"] if x["key"] in b.keys]
+        if len(rows) != len(set(b.keys)) or b.answer is not None and len(rows) != 1:
+            raise HTTPException(400, "Unknown post")
+        if b.answer is not None:
+            a = {k: (b.answer.get(k) or None) for k in ("sub_category", "place", "event_date", "event_id", "certainty")}
+            problem = b.answer.get("is_problem") is True
+            if problem and a["sub_category"] not in taxonomy.SUBS:
+                raise HTTPException(400, "Choose a category")
+            if a["event_date"] and not re.fullmatch(r"\d{4}-\d\d-\d\d", str(a["event_date"])):
+                raise HTTPException(400, "The date is not complete")
+            if a["certainty"] not in (None, "happened", "happening", "planned", "predicted", "opinion", "progress_update"):
+                raise HTTPException(400, "Unknown answer for 'when'")
+            if not problem:
+                a.update(sub_category=None, place=None, event_date=None, event_id=None)
+            old, x = rows[0]["answer"], rows[0]
+            also = {k: v if a[k] == old[k] else [] for k, v in old["also_ok"].items()}          # other accepted answers belong to the old one
+            a = {k: v[:120] if isinstance(v, str) else v for k, v in a.items()}
+            x["answer"] = {"is_problem": problem, **a, "also_ok": also}
+            if a["event_id"]:
+                d["events"].setdefault(a["event_id"], {"happened": "unsure"})
+        for x in rows:
+            x["checked"] = b.checked
+        _bench_save(d)
+        return {"ok": True, "checked": sum(x["checked"] for x in d["posts"]), "posts": len(d["posts"])}
+
 @app.get("/review")
 def review_page():
     return FileResponse(os.path.join(HERE, "review.html"))

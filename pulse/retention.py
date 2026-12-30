@@ -2,7 +2,7 @@
 YouTube's API policy: data read without the user's own sign-in must be refreshed or deleted within 30 days. After 30 days this removes the
 titles, comments and author references we got from YouTube. Our own incident record and the link to the video stay.
 """
-import json, sqlite3
+import json, os, sqlite3
 from datetime import datetime, timedelta, timezone
 
 DAYS = 30
@@ -21,6 +21,23 @@ def clean_youtube(con, now=None):
         return _clean_youtube(con, now)
     finally:
         con.row_factory = was
+
+
+def clean_benchmark(now=None, path=None):
+    """The same 30 days for the posts kept to measure accuracy (benchmark/real_posts.json). The checked answers stay. -> texts removed"""
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmark", "real_posts.json")
+    if not os.path.exists(path):
+        return 0
+    cut, n = ((now or datetime.now(timezone.utc)) - timedelta(days=DAYS)).isoformat(), 0
+    d = json.load(open(path, encoding="utf8"))
+    for x in d["posts"]:
+        if (x["source"] == "youtube" or x["key"].startswith("news:yt:")) and x["fetched_at"] < cut and x["text"] != GONE:
+            x["text"], n = GONE, n + 1
+    if n:
+        with open(path + ".tmp", "w", encoding="utf8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.replace(path + ".tmp", path)
+    return n
 
 
 def _clean_youtube(con, now):

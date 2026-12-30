@@ -8,6 +8,10 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.db-journal
+# real posts with their text (YouTube texts may not be published or kept for more than 30 days)
+pulse/benchmark/real_posts.json
+# what the system said about each of them: the keys point to single comments
+pulse/benchmark/real_before.json
 # database backups
 backups/
 

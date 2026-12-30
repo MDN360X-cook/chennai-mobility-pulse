@@ -1400,6 +1400,16 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
+### 23.00000 Part B8: measuring accuracy on real posts, 30 Dec 2026
+
+- **185 real posts** with suggested answers in `benchmark/real_posts.json`: all 114 accepted ones, the known misses, and difficult rejected ones, in English, Tamil, mixed and Tanglish. They were chosen on purpose, so the scores compare two versions of the system; they are not the share of all complaints that is found.
+- The file has no authors. It holds the texts of posts, some from YouTube, so it stays on the computer (`.gitignore`), and `retention.clean_benchmark` empties YouTube texts after 30 days.
+- **Page `/benchmark`** (not in the menu): a person checks each answer, a whole event at a time. Every answer is saved at once. The suggestion is kept beside the checked answer.
+- **30% is a hidden test part,** chosen by event, so that one event is never in both parts. `real_eval.py` shows only its totals; its mistakes are listed only with `--final`.
+- **`benchmark/real_eval.py`:** keeping posts (recall and precision), category, place, date of the event, pairs of duplicates, and verdicts. `--snapshot` writes down what the database says (`real_before.json`, also kept off GitHub because its keys point to single comments). `--run` reads the posts again with the present code in an empty database, for a fair comparison later; it uses about 1 AI request for 10 posts.
+- **State:** the "before" answers of the system are saved. The score is provisional until a person has checked the labels; only then is `real_scores.json` written.
+- New test `test_benchmark.py`.
+
 ### 23.0000 Part B5, part 4: bus road speeds, 30 Dec 2026
 
 - New module `busspeed.py`: every 15 minutes from 6 AM to 11 PM, one request reads how fast MTC buses move between stops (reclaim.city, CC BY 4.0). Saved: stretches with 3 or more buses in the hour and congestion of 0.5 or more, and stretches beside an open road incident whose exact place is confirmed.
