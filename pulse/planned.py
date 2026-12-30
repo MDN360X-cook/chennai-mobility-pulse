@@ -85,7 +85,7 @@ def _same_problem(ev, sub, spot):
     main = tx.main_of(sub)
     if ev["main_category"] != main:
         return False
-    if main == "general":
+    if not tx.is_transit(main):
         if None in (ev["lat"], spot["lat"]):
             return ev["place"] == spot["place"]
         return p.haversine_m(spot["lat"], spot["lon"], ev["lat"], ev["lon"]) <= max(p.MIN_RADIUS_M, spot["radius_m"] or 0, ev["radius_m"] or 0)

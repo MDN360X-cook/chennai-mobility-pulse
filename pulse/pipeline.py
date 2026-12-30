@@ -149,6 +149,7 @@ def db():
                      ("incidents", "line_id TEXT"), ("incidents", "route_no TEXT"), ("incidents", "from_stop TEXT"), ("incidents", "to_stop TEXT"),
                      ("incidents", "start_date TEXT"), ("incidents", "end_date TEXT"),      # Chennai dates a notice gives; NULL when it gives none
                      ("incidents", "train_no TEXT"),
+                     ("incidents", "tags TEXT"),                          # "auto-cab": a label for what has no category of its own yet
                      ("raw_posts", "is_test INTEGER DEFAULT 0"), ("incident_reports", "is_test INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
         try: con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
@@ -156,6 +157,8 @@ def db():
     import days
     days.init(con)
     planned.init(con)
+    import categories
+    categories.init(con)
     import details
     details.init(con)
     return con
@@ -458,7 +461,6 @@ NOT mobility (a price opinion). "Naalaiku mazhai varum nu sonnanga" -> NOT mobil
 
 Posts:
 %s"""
-SUB_GUIDE = "\n".join(f"{s['id']} = {tx.MAIN_LABEL[s['main']]}: {s['label']}" for s in tx.SUBS.values())
 
 TAMIL_RE = re.compile(r"[஀-௿]")
 TANGLISH_RE = re.compile(r"\b(romba|semma|varala|nikkudhu|nikkuthu|aayiduchu|aachu|irukku|illa|mosama|"
@@ -512,13 +514,23 @@ def rule_extract(text):
 
 def set_type(ext, text):
     """Settle the subcategory: the AI's ID if it is on the list, else the keyword rules; then the fixed rules. The main category and the
-    old category name are looked up from it. "overcrowding" with no vehicle named stays undecided, for a person."""
-    sub = ext.get("sub_category")
+    old category name are looked up from it. "overcrowding" with no vehicle named stays undecided, for a person. A problem that fits nowhere is
+    kept as Uncategorised. Where the AI and the keywords disagree, the AI's choice stays and a person is asked to check."""
+    sub = said = ext.get("sub_category")
     if sub not in tx.SUBS and sub != "overcrowding":
-        sub = rule_extract(text)["sub_category"]
+        sub = rule_extract(text)["sub_category"] or tx.NOWHERE
     ext["category_note"] = None
     if sub:
         sub, ext["category_note"] = tx.settle(sub, text)
+    if sub and not ext["category_note"]:
+        by_words = tx.classify(text)[0]
+        if tx.is_hidden(sub):
+            ext["category_note"], sub = f"It fits {tx.label(sub)}, which is hidden", tx.NOWHERE
+        elif tx.excluded(sub, text):
+            ext["category_note"] = f"An exclude keyword says it is not {tx.label(sub)}"
+        elif said in tx.SUBS and not ext.get("_fallback") and by_words and by_words != sub and not tx.is_hidden(by_words):
+            ext["category_note"] = f"The AI reads it as {tx.label(sub)}, the keywords as {tx.label(by_words)}"
+    ext["tags"] = tx.tags(text) if sub == tx.NOWHERE else None
     ext["sub_category"], ext["main_category"] = sub, tx.main_of(sub)
     ext["category"] = tx.SUBS[sub]["old"] if sub else "overcrowding" if ext["category_note"] else None
     ext["long_distance"] = int(ext["main_category"] == "suburban" and tx.long_distance(text))
@@ -589,7 +601,7 @@ def misplaced(e, text):
 def _ask(con, posts):
     """-> {index: answer} for the posts the AI answered, without the answers that belong to another post."""
     numbered = "\n".join(f"[{i}] {posted_note(p)}{p['text'][:600]}" for i, p in enumerate(posts))
-    out = llm_json(con, EXTRACT_PROMPT % (SUB_GUIDE, numbered))
+    out = llm_json(con, EXTRACT_PROMPT % (tx.guide(), numbered))
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:
@@ -1513,7 +1525,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     cat, sub, main, far = ext["category"], ext["sub_category"], tx.main_of(ext["sub_category"]), ext.get("long_distance") or 0
     kind = ext.get("kind") or tr.kind_of(sub, post["text"] or "")
     ext = {**ext, "kind": kind}
-    transit = main not in (None, "general")
+    transit = tx.is_transit(main)
     mine = tr.key({**spot, "sub_category": sub, "place": place})
     window = timedelta(days=SERVICE_DAYS + 1) if transit else timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
@@ -1534,7 +1546,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
         inc_sub = inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"]))
         if tx.main_of(inc_sub) != main:
             continue                                    # never merged: a related one is linked instead
-        if inc["category"] not in COMPATIBLE.get(cat, {cat}) if main == "general" else (inc_sub, inc["long_distance"] or 0) != (sub, far):
+        if (inc["category"] not in COMPATIBLE.get(cat, {cat}) or cat == tx.NOWHERE and inc_sub != sub) if not transit else (inc_sub, inc["long_distance"] or 0) != (sub, far):
             continue
         if not inc["recent"] and cat != "road_blocked":
             continue                                    # an old closure takes in news of the closure, not today's jam beside it
@@ -1588,11 +1600,11 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
         cur = con.execute(
             "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
             "flags, summary, updated_at, main_category, sub_category, category_note, long_distance, kind, scope, line_id, route_no, from_stop, to_stop, "
-            "train_no, start_date, end_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "train_no, start_date, end_date, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (cat, place, lat, lon, radius or 0, t.isoformat(), t.isoformat(), authority_of(sub, lat, lon),
              json.dumps({k: bool(v) for k, v in ev.items()}), ext.get("summary") or post["text"][:80], now_iso(),
              main, sub, ext.get("category_note"), far, kind, *(spot[k] for k in ("scope", "line_id", "route_no", "from_stop", "to_stop", "train_no")),
-             ext.get("start_date"), ext.get("end_date")))
+             ext.get("start_date"), ext.get("end_date"), ext.get("tags")))
         inc_id, created = cur.lastrowid, True
         if recirculated(con, post, lat, lon, place):
             con.execute("UPDATE incidents SET recirculated=1 WHERE id=?", (inc_id,))
@@ -1857,7 +1869,7 @@ def process_batch(con, limit=10):
             reject(p, "About another city's transport")       # the wider transport searches bring these in; no AI needed
         elif datetime.now(timezone.utc) - parse_time(p["posted_at"]) > timedelta(hours=HISTORY_HOURS):
             reject(p, f"Older than {HISTORY_HOURS // 24} days when it was read")      # decided before the AI, to save its daily quota
-        elif MOBILITY_RE.search(p["text"] or "") or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
+        elif MOBILITY_RE.search(p["text"] or "") or tx.wanted(p["text"]) or (PLACE_CUE_RE.search(p["text"] or "") and GAZ.match(p["text"] or "", fuzzy=False)):
             llm_posts.append(p)
         else:
             reject(p, "No mobility keywords (prefilter)")

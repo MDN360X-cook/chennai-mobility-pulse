@@ -1,5 +1,5 @@
 /**
- * The four main categories and their subcategories, read once from GET /api/taxonomy, and the filter every page shares.
+ * The main categories (Road, Bus, Metro, Suburban train; Uncategorised last) and their subcategories, read once from GET /api/taxonomy, and the filter every page shares.
  * The choice lives in the address (#/incidents?cat=general,waterlogging), so it survives a refresh and can be shared.
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -16,12 +16,14 @@ export interface SubCategory {
   group: string;
   icon: string;
   old: string;
+  hidden?: boolean;
 }
 export interface MainCategory {
   id: string;
   label: string;
   label_ta: string;
   icon: string;
+  hidden?: boolean;
   subs: SubCategory[];
 }
 interface Taxonomy {
@@ -36,6 +38,10 @@ export interface Categorised {
   kind?: string;
 }
 
+const NOWHERE = 'uncategorised';
+/** bus, metro and train problems sit on a line or route; all others at a place */
+export const isTransit = (main?: string | null) => main === 'mtc_bus' || main === 'metro' || main === 'suburban';
+
 let TAX: Taxonomy = { mains: [], icons: {}, from_old: {} };
 let SUBS: Record<string, SubCategory> = {};
 let MAINS: Record<string, MainCategory> = {};
@@ -45,15 +51,15 @@ const find = (id?: string | null): SubCategory | undefined => (id ? SUBS[id] ?? 
 const plain = (id?: string | null) => (id ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export const mainOf = (id?: string | null): string | null => find(id)?.main ?? null;
-/** "General Issues › Waterlogging" */
+/** "Road › Waterlogging" */
 export const pairLabel = (id?: string | null) => {
   const s = find(id);
-  return s ? `${MAINS[s.main].label} › ${s.label}` : plain(id);
+  return s ? (s.main === NOWHERE ? s.label : `${MAINS[s.main].label} › ${s.label}`) : plain(id);
 };
-/** "Waterlogging", or "MTC Bus: Breakdown": general problems need no prefix */
+/** "Waterlogging", or "Bus: Breakdown": road problems need no prefix */
 export const shortLabel = (id?: string | null) => {
   const s = find(id);
-  return s ? (s.main === 'general' ? s.label : `${MAINS[s.main].label}: ${s.label}`) : plain(id);
+  return s ? (s.main === 'general' || s.main === NOWHERE ? s.label : `${MAINS[s.main].label}: ${s.label}`) : plain(id);
 };
 export const iconOf = (id?: string | null) => {
   const key = find(id)?.icon ?? 'accident';
@@ -79,6 +85,8 @@ export const setParam = (key: string, value: string) => {
 interface Filter {
   ready: boolean;
   mains: MainCategory[];
+  /** read the list again after staff changed it */
+  reload: () => void;
   picked: string[];
   toggle: (id: string) => void;
   clear: () => void;
@@ -97,6 +105,9 @@ export const useCategories = () => {
 
 export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState(0);
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
   const [raw, setRaw] = useState<string>(() => readPicked().join(','));
   const [long, setLong] = useState(() => params().get('long') === '1');
 
@@ -112,6 +123,7 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           MAINS = Object.fromEntries(t.mains.map((m) => [m.id, m]));
           SUBS = Object.fromEntries(t.mains.flatMap((m) => m.subs).map((s) => [s.id, s]));
           setReady(true);
+          setLoaded((n) => n + 1);
         })
         .catch(() => {
           if (!off) timer = window.setTimeout(load, 5000);
@@ -127,10 +139,10 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       clearTimeout(timer);
       window.removeEventListener('hashchange', on);
     };
-  }, []);
+  }, [version]);
 
   // IDs that are not on the list (a mistyped address) are ignored
-  const picked = useMemo(() => raw.split(',').filter((id) => MAINS[id] || SUBS[id]), [raw, ready]);
+  const picked = useMemo(() => raw.split(',').filter((id) => MAINS[id] || SUBS[id]), [raw, loaded]);
   const write = useCallback((ids: string[]) => setParam('cat', ids.join(',')), []);
   const clear = useCallback(() => write([]), [write]);
   const toggle = useCallback(
@@ -155,8 +167,8 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const match = useCallback((x: Categorised) => !subs || (!!x.sub && subs.has(x.sub)), [subs]);
 
   const value = useMemo<Filter>(
-    () => ({ ready, mains: TAX.mains, picked, toggle, clear, long, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
-    [ready, picked, toggle, clear, long, match, subs],
+    () => ({ ready, mains: TAX.mains, reload, picked, toggle, clear, long, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
+    [ready, loaded, reload, picked, toggle, clear, long, match, subs],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };
@@ -176,13 +188,15 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
   const pill = (on: boolean) =>
     `px-2 py-0.5 text-xs rounded-sm font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
   const open = mains.filter((m) => picked.includes(m.id) || m.subs.some((s) => picked.includes(s.id)));
+  // Uncategorised and hidden categories take room only when something is in them
+  const shown = mains.filter((m) => (m.id !== NOWHERE && !m.hidden) || open.includes(m) || items.some((x) => x.main === m.id));
   return (
     <div className={`space-y-1.5 ${className}`} role="group" aria-label="Filter by category">
       <div className="flex flex-wrap items-center gap-1">
         <button onClick={clear} aria-pressed={!picked.length} title={split(items)} className={pill(!picked.length)}>
           All {count(items.length)}
         </button>
-        {mains.map((m) => (
+        {shown.map((m) => (
           <button key={m.id} onClick={() => toggle(m.id)} aria-pressed={open.includes(m)} title={split(items.filter((x) => x.main === m.id))} className={pill(open.includes(m))}>
             {m.label} {count(items.filter((x) => x.main === m.id).length, m.id)}
           </button>
@@ -192,10 +206,10 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
           Long-distance trains
         </label>
       </div>
-      {open.map((m) => (
+      {open.filter((m) => m.id !== NOWHERE).map((m) => (
         <div key={m.id} className={`flex items-center gap-1 ${compact ? 'overflow-x-auto whitespace-nowrap pb-1' : 'flex-wrap'}`} role="group" aria-label={m.label}>
           <span className="text-[11px] text-[#5A6472] mr-0.5 shrink-0">{m.label} ›</span>
-          {m.subs.map((s) => (
+          {m.subs.filter((s) => !s.hidden || items.some((x) => x.sub === s.id)).map((s) => (
             <button key={s.id} onClick={() => toggle(s.id)} aria-pressed={picked.includes(s.id)} className={`${pill(picked.includes(s.id))} shrink-0`}>
               {s.label} {count(items.filter((x) => x.sub === s.id).length, m.id, true)}
             </button>

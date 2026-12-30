@@ -8,6 +8,7 @@ import { MobilityAnalyticsPage } from './pages/MobilityAnalyticsPage';
 import { AIIntelligencePage } from './pages/AIIntelligencePage';
 import { OfficialCommitmentsPage } from './pages/OfficialCommitmentsPage';
 import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
+import { CategoriesPage } from './pages/CategoriesPage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
@@ -22,7 +23,7 @@ const Map3DPage = lazy(() => import('./pages/Map3DPage'));
 
 // ---------------------------------------------------------------- addresses: #/overview, #/incidents, #/incident/458 ...
 // Hash addresses need no server support, survive a refresh, work with the back button, and can be shared.
-const PAGES: NavigationPage[] = ['overview', 'map', 'heat3d', 'incidents', 'analytics', 'ai', 'commitments', 'sources'];
+const PAGES: NavigationPage[] = ['overview', 'map', 'heat3d', 'incidents', 'analytics', 'ai', 'commitments', 'sources', 'categories'];
 const TITLES: Record<NavigationPage, string> = {
   overview: 'Overview',
   map: 'Live map',
@@ -32,6 +33,7 @@ const TITLES: Record<NavigationPage, string> = {
   ai: 'Briefing',
   commitments: 'Commitments',
   sources: 'Sources & evidence',
+  categories: 'Categories & keywords',
 };
 
 interface Route {
@@ -70,6 +72,11 @@ function Dashboard() {
   }, [route]);
 
   const currentPage: NavigationPage = route.incident ? (under.current ?? 'incidents') : route.page;
+
+  // each page starts at its top, not where the last one was scrolled to
+  useEffect(() => {
+    document.getElementById('main')?.scrollTo(0, 0);
+  }, [currentPage]);
 
   useEffect(() => {
     document.title = `${TITLES[currentPage]} · Chennai Mobility Pulse`;
@@ -249,6 +256,7 @@ function Dashboard() {
           {currentPage === 'ai' && <AIIntelligencePage incidents={all} onNavigateToIncident={openIncident} />}
           {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
+          {currentPage === 'categories' && <CategoriesPage />}
         </main>
       </div>
 

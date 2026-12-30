@@ -130,7 +130,7 @@ assert len(p.locality_stats(con)) == len(p.clusters(con)) == len(p.heat_points(c
 import commitments, assess
 commitments.init(con); commitments.add(con, "Drain work at Porur", "Porur", None, None, "t"); commitments.listing(con)
 inc = dict(con.execute("SELECT * FROM incidents WHERE id=1").fetchone()); inc["flags"] = {}
-assess.assess(inc, assess.context_for(con, inc)); assert p.WeatherRain().search(con, inc) == [] and p.where(inc) == "the whole Chennai Suburban Train network"
+assess.assess(inc, assess.context_for(con, inc)); assert p.WeatherRain().search(con, inc) == [] and p.where(inc) == "the whole Chennai Suburban train network"
 # another source about the same service can stand as evidence, another city or a long-distance train cannot
 assert p.about_same_service(inc, "Chennai EMU services cancelled") and not p.about_same_service(inc, "Mumbai suburban trains cancelled") and not p.about_same_service(inc, "Chennai Egmore express train cancelled")
 

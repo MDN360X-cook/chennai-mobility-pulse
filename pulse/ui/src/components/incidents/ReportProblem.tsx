@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Send, X } from 'lucide-react';
-import { useCategories } from '../../api/Categories';
+import { isTransit, useCategories } from '../../api/Categories';
 import { useTransit } from '../../api/transit';
 import { useLive } from '../../api/LiveData';
 import { useToast } from '../ui/Toast';
@@ -55,7 +55,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     const r = await fetch('/api/problem', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sub_category: sub, route_no: main === 'mtc_bus' ? route : '', line_id: rail ? line : '', stop, minutes: main !== 'general' && minutes ? Number(minutes) : null, note }),
+      body: JSON.stringify({ sub_category: sub, route_no: main === 'mtc_bus' ? route : '', line_id: rail ? line : '', stop, minutes: isTransit(main) && minutes ? Number(minutes) : null, note }),
     }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
@@ -88,7 +88,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       <div role="group" aria-label={t.about}>
         <span className="text-xs font-semibold text-[#14181F] block mb-1">{t.about}</span>
         <div className="flex flex-wrap gap-1">
-          {mains.map((m) => (
+          {mains.filter((m) => !m.hidden && m.subs.some((s) => !s.hidden)).map((m) => (
             <button
               key={m.id}
               type="button"
@@ -113,7 +113,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           <span className="block">{t.what}</span>
           <select value={sub} onChange={(e) => setSub(e.target.value)} className={field}>
             <option value="">{t.choose}</option>
-            {mains.find((m) => m.id === main)?.subs.map((s) => (
+            {mains.find((m) => m.id === main)?.subs.filter((s) => !s.hidden).map((s) => (
               <option key={s.id} value={s.id}>
                 {name(s)}
               </option>
@@ -167,7 +167,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           )}
         </label>
 
-        {main !== 'general' && (
+        {isTransit(main) && (
           <label className="text-xs font-semibold text-[#14181F] block space-y-1 min-w-0">
             <span className="block">{t.minutes}</span>
             <input type="number" inputMode="numeric" min={0} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={field} />

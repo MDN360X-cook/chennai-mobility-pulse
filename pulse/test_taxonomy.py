@@ -1,12 +1,12 @@
 """The one list of categories, the classification rules, merging, "Related" links and reclassifying. No network, no real AI."""
 import collections, os, sys, tempfile
 import pipeline as p, taxonomy as tx
-assert len(tx.SUBS) == 33 and [m[0] for m in tx.MAINS] == ["mtc_bus", "metro", "suburban", "general"]
-assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 10}
+assert len(tx.SUBS) == 34 and [m["id"] for m in tx.mains()] == ["general", "mtc_bus", "metro", "suburban", "uncategorised"]
+assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 10, "uncategorised": 1}
 import assess
 for s in tx.SUBS.values():
     assert s["label"] and s["label_ta"] and p.TAMIL_RE.search(s["label_ta"]) and s["group"] in assess.WEIGHTS and s["icon"] in tx.ICONS and s["old"] in tx.OLD and s["severity"] > 0, s
-assert set(tx.FROM_OLD) == set(tx.OLD) - {"overcrowding"} and tx.label("waterlogging") == "General Issues › Waterlogging"
+assert set(tx.FROM_OLD) == set(tx.OLD) - {"overcrowding"} and tx.label("waterlogging") == "Road › Waterlogging"
 
 CASES = [
     # a road closed for metro construction is General; Metro means the passenger service
@@ -90,7 +90,7 @@ f = run("MTC bus breakdown at Tambaram", "bus_breakdown")
 assert f["id"] != b["id"], "another bus problem is another incident"
 x = run("Tree fell on the road at Guindy", "made_up_id", "Guindy")
 assert x["sub_category"] == "obstruction", "an ID that is not on the list falls back to the rules"
-assert run("Something odd at Adyar bus", "made_up_id", "Adyar") is None
+assert run("Something odd at Adyar bus", "made_up_id", "Adyar")["sub_category"] == "uncategorised", "what fits nowhere is kept, not thrown away"
 c = run("Romba crowd at Velachery", "bus_overcrowding", "Velachery")
 assert c["sub_category"] is None and c["main_category"] is None and c["category"] == "overcrowding" and c["category_note"] == tx.UNDECIDED
 import review
@@ -126,5 +126,5 @@ rows = app.incident_rows(con)
 assert tt not in [r["id"] for r in rows] and one in [r["id"] for r in rows]
 assert any(l["role"] == "cause" for r in rows if r["id"] == b["id"] for l in r["related"])
 body = app.api_taxonomy()
-assert sum(len(m["subs"]) for m in body["mains"]) == 33
-print("taxonomy: 33 subcategories, rules, merging, related links, reclassifying OK")
+assert sum(len(m["subs"]) for m in body["mains"]) == 34
+print("taxonomy: 33 subcategories and Uncategorised, rules, merging, related links, reclassifying OK")

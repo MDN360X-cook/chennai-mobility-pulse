@@ -84,7 +84,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 - **One event, one incident:** later news of the same crash and comments under a video join the incident they are about.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
-- **Categories:** 4 main categories (General Issues, MTC Bus, Metro, Suburban Train) with 33 subcategories, one shared filter with counts on every page.
+- **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 33 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
 - **Lines and routes:** a bus, metro or suburban problem can belong to a stop, a line, a route or the whole network. A problem without one place gets no pin.
 - **Daily records:** a date bar on every page; each date is closed after the next morning's fetch and changes later only with a trace.
 - **Upcoming:** announced closures and cancellations, kept apart from incidents until a report of the day confirms them.
@@ -120,21 +120,21 @@ The short version for a jury: *a post is not a fact.* The system **reads** posts
 
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
-- **Four main categories with 33 subcategories** (`taxonomy.py`): General Issues (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
+- **Four main categories with 33 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
 - **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and stays for 7 days after its latest report.
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
 ### All 33 subcategories
 | Main category | ID | Name | Base severity | Goes to |
 |---|---|---|---|---|
-| MTC Bus | `bus_delay` | Delay / not arriving | 15 | MTC |
-| MTC Bus | `bus_low_frequency` | Low frequency / not enough services | 15 | MTC |
-| MTC Bus | `bus_breakdown` | Breakdown | 20 | MTC |
-| MTC Bus | `bus_overcrowding` | Overcrowding | 15 | MTC |
-| MTC Bus | `bus_route_change` | Route change or cancelled | 15 | MTC |
-| MTC Bus | `bus_accident` | Bus accident | 40 | MTC |
-| MTC Bus | `bus_stop` | Bus stop / terminus problem | 10 | MTC |
-| MTC Bus | `bus_staff_fare` | Staff, fare or ticket problem | 10 | MTC |
+| Bus | `bus_delay` | Delay / not arriving | 15 | MTC |
+| Bus | `bus_low_frequency` | Low frequency / not enough services | 15 | MTC |
+| Bus | `bus_breakdown` | Breakdown | 20 | MTC |
+| Bus | `bus_overcrowding` | Overcrowding | 15 | MTC |
+| Bus | `bus_route_change` | Route change or cancelled | 15 | MTC |
+| Bus | `bus_accident` | Bus accident | 40 | MTC |
+| Bus | `bus_stop` | Bus stop / terminus problem | 10 | MTC |
+| Bus | `bus_staff_fare` | Staff, fare or ticket problem | 10 | MTC |
 | Metro | `metro_delay` | Delay | 30 | CMRL |
 | Metro | `metro_low_frequency` | Low frequency / not enough services | 15 | CMRL |
 | Metro | `metro_stopped` | Service stopped / technical fault | 30 | CMRL |
@@ -142,24 +142,24 @@ What it handles:
 | Metro | `metro_station` | Station, lift or escalator problem | 10 | CMRL |
 | Metro | `metro_ticket` | Ticket / QR / card problem | 10 | CMRL |
 | Metro | `metro_parking` | Parking or last-mile problem | 10 | CMRL |
-| Suburban Train | `suburban_delay` | Delay | 30 | Southern Railway |
-| Suburban Train | `suburban_low_frequency` | Low frequency / not enough services | 15 | Southern Railway |
-| Suburban Train | `suburban_cancelled` | Cancelled or diverted | 30 | Southern Railway |
-| Suburban Train | `suburban_line_block` | Line block / maintenance | 30 | Southern Railway |
-| Suburban Train | `suburban_signal_fault` | Signal or technical fault | 30 | Southern Railway |
-| Suburban Train | `suburban_overcrowding` | Overcrowding | 15 | Southern Railway |
-| Suburban Train | `suburban_derailment` | Derailment or accident | 40 | Southern Railway |
-| Suburban Train | `suburban_station` | Station problem | 10 | Southern Railway |
-| General Issues | `congestion` | Congestion | 25 | GCTP |
-| General Issues | `accident` | Accident | 40 | GCTP |
-| General Issues | `pothole` | Pothole / road damage | 15 | GCC |
-| General Issues | `waterlogging` | Waterlogging | 30 | GCC |
-| General Issues | `road_closed` | Road or flyover closed | 40 | GCTP |
-| General Issues | `road_work` | Road work / metro work diversion | 40 | GCTP |
-| General Issues | `signal_not_working` | Signal not working | 25 | GCTP |
-| General Issues | `obstruction` | Fallen tree or obstruction | 40 | GCTP |
-| General Issues | `footpath` | Footpath / pedestrian problem | 10 | GCC |
-| General Issues | `illegal_parking` | Illegal parking | 10 | GCTP |
+| Suburban train | `suburban_delay` | Delay | 30 | Southern Railway |
+| Suburban train | `suburban_low_frequency` | Low frequency / not enough services | 15 | Southern Railway |
+| Suburban train | `suburban_cancelled` | Cancelled or diverted | 30 | Southern Railway |
+| Suburban train | `suburban_line_block` | Line block / maintenance | 30 | Southern Railway |
+| Suburban train | `suburban_signal_fault` | Signal or technical fault | 30 | Southern Railway |
+| Suburban train | `suburban_overcrowding` | Overcrowding | 15 | Southern Railway |
+| Suburban train | `suburban_derailment` | Derailment or accident | 40 | Southern Railway |
+| Suburban train | `suburban_station` | Station problem | 10 | Southern Railway |
+| Road | `congestion` | Congestion | 25 | GCTP |
+| Road | `accident` | Accident | 40 | GCTP |
+| Road | `pothole` | Pothole / road damage | 15 | GCC |
+| Road | `waterlogging` | Waterlogging | 30 | GCC |
+| Road | `road_closed` | Road or flyover closed | 40 | GCTP |
+| Road | `road_work` | Road work / metro work diversion | 40 | GCTP |
+| Road | `signal_not_working` | Signal not working | 25 | GCTP |
+| Road | `obstruction` | Fallen tree or obstruction | 40 | GCTP |
+| Road | `footpath` | Footpath / pedestrian problem | 10 | GCC |
+| Road | `illegal_parking` | Illegal parking | 10 | GCTP |
 
 Outside Greater Chennai Corporation, GCC and GCTP become "Local authority".
 
@@ -274,7 +274,8 @@ chennai-mobility-pulse\
     commitments.py       official commitments register
     weather.py           rain lookup (Open-Meteo)
     roads.py             ward/zone/road lookup (GCC road GIS)
-    taxonomy.py          the 4 main categories and 33 subcategories, with labels, severity, authority and icons
+    categories.py        categories and keywords in the database: staff changes, undo, test, apply, keyword searches
+    taxonomy.py          the default 4 main categories and 33 subcategories, with labels, severity, authority and icons
     story.py             are two reports about the same crash? which video does a comment belong to?
     transit.py           bus routes, metro and suburban lines and stations; what two reports must share
     dates.py             dates in English and Tamil text, counted from the posting day
@@ -1247,7 +1248,7 @@ _The one list of problem types: 4 main categories and 33 subcategories. Everythi
 | Line | Function | What it does |
 |---|---|---|
 | 83 | `main_of(x)` | Main category of a subcategory ID, or of an old category name. None when it cannot be told. |
-| 88 | `label(x)` | 'General Issues › Waterlogging' |
+| 88 | `label(x)` | 'Road › Waterlogging' |
 | 93 | `public()` | What GET /api/taxonomy returns. |
 | 133 | `prep(text)` | The words a reporter wrote: a YouTube comment without the video's title, no newspaper names ("Indian Express" is not a train). |
 | 139 | `vehicles(text)` | Which services a text names. Metro construction, the water board and a railway station used as a landmark do not count. |
@@ -1392,6 +1393,18 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.00 Part B1: categories and keywords, 30 Dec 2026
+
+- New page **Categories & Keywords** (last in the menu). Staff can add, rename, hide and reorder categories and subcategories, and add, edit, switch off and delete keywords. A default can be hidden or switched off, never lost; **Restore defaults** brings them back. Every change is in the history and can be undone.
+- Main categories are now called **Road, Bus, Metro, Suburban train**. The IDs did not change (`general` is still the ID of Road). All ten former "General" subcategories are road problems, so none had to move.
+- **Uncategorised** holds problems that fit nowhere. Trouble with autos and cabs goes there with the tag `auto-cab`. A problem without a known place is still not shown; that is Part B3.
+- A new keyword is **tested on the stored posts of the last 7 days** before it is saved: the number of matches, 10 examples, and a warning when it is very common.
+- Keywords are used in two places: extra news searches (at most `KEYWORD_SEARCHES`, 4 per fetch, 6 words each; words that do not fit are named on the page), and suggesting the category. The standard searches are fixed. A keyword added by staff wins over the built-in rules; a default one that is off is hidden from those rules. YouTube, Mastodon and the other sources use the words to choose posts, not to search.
+- When the AI and the keywords disagree, the AI's choice stays and the incident goes to the review queue with both readings. On 31 stored news incidents this would have marked 3.
+- **Apply to stored posts** counts first, then marks incidents for a person and sends unused posts back to the AI (at most 50 posts, 5 requests). It never changes a reviewer's decision.
+- Tables: `tax_mains`, `tax_subs`, `tax_keywords`, `tax_history`; new column `incidents.tags`. Code: `categories.py`; tests: `test_categories.py`.
+- Test changed on purpose: `test_taxonomy.py` expected a problem that fits no category to be thrown away; it is now kept as Uncategorised.
 
 ### 23.0 Before the CUMTA review, 30 Dec 2026
 

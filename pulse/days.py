@@ -15,8 +15,9 @@ import taxonomy as tx
 log = logging.getLogger("days")
 CATCH_UP_DAYS = 7
 # collector -> the main categories whose zero cannot be trusted when that source could not be read
-FEEDS_FOR = {"poll_railways": {"suburban"}, "poll_southern_railway": {"suburban"}, "poll_official": {"mtc_bus", "metro"},
-             "poll_rss": set(tx.MAIN_LABEL), "find_yt_news_videos": set(tx.MAIN_LABEL)}
+FEEDS_FOR = {"poll_railways": {"suburban"}, "poll_southern_railway": {"suburban"}, "poll_official": {"mtc_bus", "metro"}}
+EVERYTHING = {"poll_rss", "find_yt_news_videos"}             # news brings every category, also one that staff added
+feeds = lambda job, main: job in EVERYTHING or main in FEEDS_FOR.get(job, ())
 SOURCE_JOB = {"news": "poll_rss", "railway": "poll_railways", "official": "poll_official", "youtube": "poll_yt_comments", "mastodon": "poll_mastodon",
               "reddit": "poll_arctic", "telegram": "poll_tg_web", "bluesky": "poll_bluesky"}
 
@@ -159,7 +160,7 @@ def retotal(con, d):
     t["undecided"] = {"incidents": 0, "complaints": 0}
     for r in con.execute("SELECT x.main_category m, i.kind k, count(*) n FROM incident_days x JOIN incidents i ON i.id=x.incident_id WHERE x.date=? AND "
                          + COUNTED + " GROUP BY 1, 2", (d,)):
-        t[r["m"] or "undecided"]["complaints" if r["k"] == "service_issue" else "incidents"] += r["n"]
+        t.setdefault(r["m"] or "undecided", {"incidents": 0, "complaints": 0})["complaints" if r["k"] == "service_issue" else "incidents"] += r["n"]
     con.execute("UPDATE day_records SET totals=? WHERE date=?", (json.dumps(t), d))
 
 def update(con, everything=False):
@@ -259,7 +260,7 @@ def _public(r, names, today):
         t = totals.get(m, {"incidents": 0, "complaints": 0})
         n = t["incidents"] + t["complaints"]
         # a zero is only a zero when what feeds this category was read
-        known = n or any(m in FEEDS_FOR.get(k, ()) and v["state"] in ("ok", "partly") for k, v in src.items()) and not any(m in FEEDS_FOR.get(k, ()) for k in failed)
+        known = n or any(feeds(k, m) and v["state"] in ("ok", "partly") for k, v in src.items()) and not any(feeds(k, m) for k in failed)
         out[m] = {**t, "total": n if known else None}
     u = totals.get("undecided", {"incidents": 0, "complaints": 0})
     return {"date": r["date"], "state": "final" if r["state"] == "final" else "open", "is_today": r["date"] == today, "recorded": bool(src) or any(t["total"] for t in out.values()),

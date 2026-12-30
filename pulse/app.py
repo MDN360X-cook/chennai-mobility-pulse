@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
+import categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -371,7 +371,7 @@ def api_review_queue(hours: int = 24):
             "SELECT id FROM incidents WHERE last_seen > ? AND status='resolved' AND verification != 'rejected' "
             "AND COALESCE(review_status, 'pending') != 'merged' " + pipeline.PEOPLE, (since,))]
         resolved = incident_rows(c, ids=res_ids) if res_ids else []
-        return {"queue": rows, "resolved": resolved, "planned": planned.queue(c), "categories": [{"id": s, "label": taxonomy.label(s)} for s in taxonomy.SUBS],
+        return {"queue": rows, "resolved": resolved, "planned": planned.queue(c), "categories": [{"id": s, "label": taxonomy.label(s["id"])} for m in taxonomy.mains() for s in taxonomy.subs_of(m["id"]) if not taxonomy.is_hidden(s["id"])],
                 "places": sorted(x["name"] for x in pipeline.GAZ.places), "key_required": bool(os.getenv("REVIEW_KEY"))}
     return _with_db(run)
 
@@ -523,8 +523,59 @@ def api_boundary():
 
 @app.get("/api/taxonomy")
 def api_taxonomy():
-    """The 4 main categories and 33 subcategories with labels, severity, authority and icons."""
-    return taxonomy.public()
+    """The categories as staff arranged them, with labels, severity, authority and icons."""
+    return _with_db(lambda c: taxonomy.public())
+
+class CategoryChange(BaseModel):
+    actor: str = ""
+    kind: str = ""                                     # main or sub
+    id: str | int = ""
+    main: str = ""
+    sub: str = ""
+    label: str = ""
+    label_ta: str = ""
+    authority: str = ""
+    by: int = 0
+    hidden: bool = True
+    enabled: bool = True
+    word: str = ""
+    lang: str = ""
+    type: str = ""
+    confirm: bool = False
+    key: str = ""
+
+@app.get("/api/categories")
+def api_categories():
+    """Everything the "Categories & keywords" page shows."""
+    return _with_db(categories.public)
+
+def _category_call(fn, b):
+    args = b.model_dump(exclude_unset=True, exclude={"key"})
+    if fn in categories.OPS.values():
+        args.setdefault("actor", "")
+    try:
+        return _with_db(lambda c: fn(c, **args))
+    except categories.CategoryError as e:
+        raise HTTPException(400, str(e))
+
+@app.post("/api/categories/test")
+def api_category_test(b: CategoryChange):
+    """How many stored posts of the last 7 days a keyword matches. Changes nothing."""
+    _check_key(b.key)
+    return _category_call(categories.test, b)
+
+@app.post("/api/categories/apply")
+def api_category_apply(b: CategoryChange):
+    """Use a saved keyword on stored posts: only counted unless `confirm` is true."""
+    _check_key(b.key)
+    return _category_call(categories.apply, b)
+
+@app.post("/api/categories/{op}")
+def api_category_change(op: str, b: CategoryChange):
+    _check_key(b.key)
+    if op not in categories.OPS:
+        raise HTTPException(404, "Unknown change.")
+    return _category_call(categories.OPS[op], b)
 
 def _subs(text):
     """'waterlogging,metro_delay' -> the list to keep, or None for no filter."""

@@ -1,14 +1,20 @@
 """
-The one list of problem types: 4 main categories and 33 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI
-filters, icons) reads it from here; the UI gets it from GET /api/taxonomy.
+The one list of problem types: 4 main categories with 33 subcategories, and Uncategorised for what fits nowhere. Everything else (AI
+prompt, keyword rules, severity, routing, UI filters, icons) reads it from here; the UI gets it from GET /api/taxonomy.
+
+The rows below are the defaults. Staff change names, order and keywords on the "Categories & keywords" page: categories.py keeps that in the
+database and calls apply(), so MAIN_LABEL and SUBS always hold the current list. IDs never change.
 
 The main category is always looked up from the subcategory, never guessed separately. `old` is the closest of the 11 category names used
 before; incidents.category keeps it so older code still works.
 """
 import re, unicodedata
 
-MAINS = [("mtc_bus", "MTC Bus", "MTC பேருந்து", "bus"), ("metro", "Metro", "மெட்ரோ", "metro"),
-         ("suburban", "Suburban Train", "புறநகர் ரயில்", "train"), ("general", "General Issues", "பொதுப் பிரச்சினைகள்", "traffic")]
+NOWHERE = "uncategorised"
+NO_AGENCY = "Not decided"
+DEFAULT_MAINS = [("general", "Road", "சாலை", "traffic"), ("mtc_bus", "Bus", "பேருந்து", "bus"), ("metro", "Metro", "மெட்ரோ", "metro"),
+                 ("suburban", "Suburban train", "புறநகர் ரயில்", "train"), (NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", "accident")]
+AGENCY_OF = {"mtc_bus": "MTC", "metro": "CMRL", "suburban": "Southern Railway"}
 
 CONGESTION, WATER, DAMAGE, CLOSURE, HAZARD, TRANSIT = ("Traffic congestion", "Waterlogging & drainage", "Road damage", "Road closures",
                                                        "Accidents & hazards", "Public transport")          # the assessment groups in assess.py
@@ -52,16 +58,58 @@ _ROWS = [
     ("obstruction", "general", "Fallen tree or obstruction", "விழுந்த மரம் அல்லது தடை", 40, "GCTP", CLOSURE, "tree", "road_blocked"),
     ("footpath", "general", "Footpath / pedestrian problem", "நடைபாதை / பாதசாரி பிரச்சினை", 10, "GCC", HAZARD, "walk", "pedestrian"),
     ("illegal_parking", "general", "Illegal parking", "சட்டவிரோத வாகன நிறுத்தம்", 10, "GCTP", CONGESTION, "parking", "congestion"),
+
+    (NOWHERE, NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", 15, NO_AGENCY, TRANSIT, "accident", NOWHERE),
 ]
-SUBS = {r[0]: dict(zip(("id", "main", "label", "label_ta", "severity", "authority", "group", "icon", "old"), r)) for r in _ROWS}
-MAIN_LABEL = {m[0]: m[1] for m in MAINS}
+DEFAULT_SUBS = {r[0]: dict(zip(("id", "main", "label", "label_ta", "severity", "authority", "group", "icon", "old"), r)) for r in _ROWS}
+SUBS = {i: {**s, "hidden": False, "is_default": True} for i, s in DEFAULT_SUBS.items()}
+MAIN_LABEL = {m[0]: m[1] for m in DEFAULT_MAINS}
 OLD = ["congestion", "accident", "road_blocked", "bus_delay", "bus_breakdown", "metro_disruption", "overcrowding", "waterlogging",
-       "road_damage", "pedestrian", "train_disruption"]
+       "road_damage", "pedestrian", "train_disruption", NOWHERE]
 # an old category name -> its subcategory. "overcrowding" never said bus, metro or train, so it has none
 FROM_OLD = {"congestion": "congestion", "accident": "accident", "road_blocked": "road_closed", "bus_delay": "bus_delay",
             "bus_breakdown": "bus_breakdown", "metro_disruption": "metro_stopped", "waterlogging": "waterlogging", "road_damage": "pothole",
-            "pedestrian": "footpath", "train_disruption": "suburban_cancelled"}
+            "pedestrian": "footpath", "train_disruption": "suburban_cancelled", NOWHERE: NOWHERE}
 UNDECIDED = "Overcrowding: the report does not say bus, metro or train"
+
+# The words the rules below look for, as staff see them on the "Categories & keywords" page. Switching one off hides it from the rules.
+COMMON = {"bus", "buses", "train", "trains", "metro", "road", "roads", "traffic", "chennai", "today", "problem", "issue", "station", "service", "பேருந்து", "பஸ்", "ரயில்", "மெட்ரோ", "சாலை", "சென்னை"}
+KEYWORDS = {
+    "bus_delay": {"english": "delay|late|not coming|waiting|no bus", "tamil": "தாமதம்|வரவில்லை|காத்திருப்பு", "tanglish": "varala|varavae"},
+    "bus_low_frequency": {"english": "shortage|frequency|not enough|insufficient|more buses", "tamil": "பற்றாக்குறை|போதிய|குறைவான"},
+    "bus_breakdown": {"english": "breakdown|broke down|stalled|puncture", "tamil": "பழுது|நடுவழியில்"},
+    "bus_overcrowding": {"english": "overcrowded|crowd|packed", "tamil": "கூட்டம்|கூட்ட நெரிசல்|நிரம்பி", "tanglish": "kootam|nikka idam illa"},
+    "bus_route_change": {"english": "cancelled|route change|route diverted|curtailed", "tamil": "ரத்து"},
+    "bus_accident": {"english": "accident|crash|collision|hit by", "tamil": "விபத்து|மோதி|மோதல்"},
+    "bus_stop": {"english": "bus stop damaged|bus shelter damaged|bus stop no shelter|bus stand dirty"},
+    "bus_staff_fare": {"english": "conductor|rude|overcharged|fare|ticket", "tamil": "நடத்துனர்|ஓட்டுநர்|டிக்கெட்|கட்டணம்"},
+    "metro_delay": {"english": "delay|late|waiting", "tamil": "தாமதம்|வரவில்லை", "tanglish": "varala"},
+    "metro_low_frequency": {"english": "frequency|not enough|shortage", "tamil": "பற்றாக்குறை|போதிய"},
+    "metro_stopped": {"english": "stopped|suspended|disrupted|technical|glitch|snag|cancelled", "tamil": "பாதிப்பு|கோளாறு|நிறுத்தம்|ரத்து"},
+    "metro_overcrowding": {"english": "overcrowded|crowd|packed", "tamil": "கூட்டம்|கூட்ட நெரிசல்", "tanglish": "kootam"},
+    "metro_station": {"english": "lift|elevator|escalator", "tamil": "எஸ்கலேட்டர்|லிஃப்ட்"},
+    "metro_ticket": {"english": "ticket|qr|smart card|travel card|token|fare", "tamil": "டிக்கெட்|பயணச்சீட்டு|கட்டணம்"},
+    "metro_parking": {"english": "parking|last mile|feeder", "tamil": "பார்க்கிங்"},
+    "suburban_delay": {"english": "delay|late|waiting", "tamil": "தாமதம்|வரவில்லை", "tanglish": "varala"},
+    "suburban_low_frequency": {"english": "shortage|frequency|not enough|resume|restore", "tamil": "பற்றாக்குறை|போதிய"},
+    "suburban_cancelled": {"english": "cancelled|diverted|short terminated|not running", "tamil": "ரத்து|மாற்று பாதை"},
+    "suburban_line_block": {"english": "line block|mega block|maintenance|engineering work|yard remodelling", "tamil": "பராமரிப்பு"},
+    "suburban_signal_fault": {"english": "signal failure|overhead wire|overhead cable|technical|snag|fault", "tamil": "கோளாறு|பழுது"},
+    "suburban_overcrowding": {"english": "overcrowded|crowd|packed", "tamil": "கூட்டம்|கூட்ட நெரிசல்", "tanglish": "kootam"},
+    "suburban_derailment": {"english": "derailed|derailment|accident|collision", "tamil": "தடம் புரண்டது|விபத்து"},
+    "suburban_station": {"english": "platform|foot overbridge|entrance|ticket counter", "tamil": "நடைமேடை"},
+    "congestion": {"english": "traffic|jam|congestion|slow moving|bumper to bumper", "tamil": "நெரிசல்|போக்குவரத்து"},
+    "accident": {"english": "accident|crash|collision|collided|hit by", "tamil": "விபத்து|மோதி|மோதல்"},
+    "pothole": {"english": "pothole|plot hole|damaged road|road damage|crater|worst road", "tamil": "குண்டும் குழியும்|சாலை பள்ளம்", "tanglish": "kuzhi|pallam|road mosam"},
+    "waterlogging": {"english": "waterlogging|waterlogged|flood|flooding|water stagnation|knee deep|inundated", "tamil": "வெள்ளம்|தண்ணீர்|நீர் தேங்கி", "tanglish": "thanni"},
+    "road_closed": {"english": "road closed|road blocked|flyover closed|bridge closed|closure|blocked", "tamil": "சாலை மூடல்|பாலம் மூடல்"},
+    "road_work": {"english": "diversion|diverted|road work", "tamil": "மாற்று பாதை|போக்குவரத்து மாற்றம்"},
+    "signal_not_working": {"english": "signal not working|signal failure|signal fault|signal off", "tamil": "சிக்னல் பழுது|சிக்னல் வேலை செய்யவில்லை", "tanglish": "signal work aagala"},
+    "obstruction": {"english": "tree fell|fallen tree|uprooted tree|lorry overturned|truck stalled|vehicle breakdown", "tamil": "மரம் விழுந்தது|மரம் சாய்ந்து", "tanglish": "maram vizhund"},
+    "footpath": {"english": "footpath|pavement|sidewalk|pedestrian|crossing|streetlight|wheelchair", "tamil": "நடைபாதை|பாதசாரி"},
+    "illegal_parking": {"english": "illegal parking|wrong parking|double parking|no parking", "tamil": "சட்டவிரோத பார்க்கிங்"},
+    NOWHERE: {"english": "auto refused|auto fare|cab cancelled|cab overcharged|share auto fare", "tamil": "ஆட்டோ கட்டணம்"},
+}
 
 # Lucide icon shapes. Colour shows severity; the icon shows what the problem is
 ICONS = {
@@ -80,24 +128,80 @@ ICONS = {
     "train": ("Train", '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>'),
 }
 
+# ---------------------------------------------------------------- the current list, as staff changed it
+_now = {"mains": [{"id": i, "label": en, "label_ta": ta, "icon": icon, "hidden": False, "is_default": True} for i, en, ta, icon in DEFAULT_MAINS],
+        "include": [], "exclude": {}, "off": {}, "added": []}
+
+def apply(mains, subs, keywords):
+    """Take over the list from the database (categories.load). Other threads may be reading: entries are replaced whole, and none is removed
+    while incidents use it."""
+    global _now
+    new = {}
+    for s in subs:
+        base = DEFAULT_SUBS.get(s["id"]) or {"severity": 15, "group": TRANSIT, "icon": next((m["icon"] for m in mains if m["id"] == s["main"]), "road"), "old": NOWHERE}
+        new[s["id"]] = {**base, **{k: s[k] for k in ("id", "main", "label", "label_ta", "authority")}, "hidden": bool(s["hidden"]), "is_default": bool(s["is_default"])}
+    SUBS.update(new)
+    for gone in set(SUBS) - set(new):
+        SUBS.pop(gone, None)
+    MAIN_LABEL.update({m["id"]: m["label"] for m in mains})
+    for gone in set(MAIN_LABEL) - {m["id"] for m in mains}:
+        MAIN_LABEL.pop(gone, None)
+    by = lambda rows: {s: [word_rx(k["word"]) for k in rows if k["sub"] == s] for s in {k["sub"] for k in rows}}
+    on = [k for k in keywords if k["enabled"]]
+    mine = [k for k in on if k["type"] == "include" and not k["is_default"]]
+    _now = {"mains": [{**m, "hidden": bool(m["hidden"]), "is_default": bool(m["is_default"])} for m in mains], "order": [s["id"] for s in subs],
+            "include": [(word_rx(k["word"]), k["word"], k["sub"]) for k in mine], "exclude": by([k for k in on if k["type"] == "exclude"]),
+            "off": by([k for k in keywords if k["is_default"] and not k["enabled"]]), "added": [(k["word"], k["lang"]) for k in reversed(mine)]}
+
+def mains():
+    """The main categories in their order, Uncategorised last."""
+    return sorted(_now["mains"], key=lambda m: m["id"] == NOWHERE)
+
+def subs_of(main):
+    order = {i: n for n, i in enumerate(_now.get("order") or DEFAULT_SUBS)}
+    return sorted((s for s in list(SUBS.values()) if s["main"] == main), key=lambda s: order.get(s["id"], 999))
+
+def is_hidden(sub):
+    s = SUBS.get(sub)
+    return bool(s) and (s["hidden"] or any(m["hidden"] for m in _now["mains"] if m["id"] == s["main"]))
+
+def is_transit(main):
+    """Bus, metro and train problems sit on a line or route; every other category, also one staff added, sits at a place."""
+    return main in AGENCY_OF
+
+def guide():
+    """The list the AI chooses from: 'ID = main: subcategory', without what staff have hidden."""
+    said = {"mtc_bus": "MTC Bus"}                         # the prompt means the city's own buses by it
+    return "\n".join([f"{s['id']} = {said.get(m['id'], m['label'])}: {s['label']}" for m in mains() if m["id"] != NOWHERE for s in subs_of(m["id"]) if not is_hidden(s["id"])]
+                     + [f"{NOWHERE} = a real transport problem in Chennai that fits none of the others, such as an auto, cab or share auto that refuses, overcharges or is missing"])
+
 def main_of(x):
     """Main category of a subcategory ID, or of an old category name. None when it cannot be told."""
     s = SUBS.get(x) or SUBS.get(FROM_OLD.get(x))
     return s["main"] if s else None
 
 def label(x):
-    """'General Issues › Waterlogging'"""
+    """'Road › Waterlogging'"""
     s = SUBS.get(x) or SUBS.get(FROM_OLD.get(x))
-    return f"{MAIN_LABEL[s['main']]} › {s['label']}" if s else (x or "").replace("_", " ").capitalize()
+    if not s:
+        return (x or "").replace("_", " ").capitalize()
+    return s["label"] if s["id"] == NOWHERE else f"{MAIN_LABEL.get(s['main'], s['main'])} › {s['label']}"
 
 def public():
     """What GET /api/taxonomy returns."""
-    return {"mains": [{"id": i, "label": en, "label_ta": ta, "icon": icon, "subs": [s for s in SUBS.values() if s["main"] == i]}
-                      for i, en, ta, icon in MAINS],
+    return {"mains": [{**{k: m[k] for k in ("id", "label", "label_ta", "icon", "hidden")}, "subs": subs_of(m["id"])} for m in mains()],
             "icons": {k: {"label": n, "svg": svg} for k, (n, svg) in ICONS.items()}, "from_old": FROM_OLD, "undecided": UNDECIDED}
 
 # ---------------------------------------------------------------- reading a text by rules
 _rx = lambda p: re.compile(p, re.I)
+TAMIL = re.compile(r"[஀-௿]")
+
+def word_rx(word):
+    """A keyword as a whole word or phrase. Tamil adds endings to a word (விபத்து, விபத்தில்), so there the end may change."""
+    word = unicodedata.normalize("NFC", word).lower()
+    if TAMIL.search(word):
+        return re.compile(r"(?<![\w஀-௿])" + re.escape(word.removesuffix("ம்").rstrip("ு்")).replace(r"\ ", r"\s+"))
+    return re.compile(r"(?<!\w)" + re.escape(word).replace(r"\ ", r"[\s-]+") + r"(?:e?s)?(?!\w)", re.I)
 METRO_WORKS = _rx(r"metro[\s-]*(rail|train)?[\s-]*(phase[\s-]*(2|ii|two)[\s-]*)?(construction|works?|project|tunnel\w*|pillars?)\b|மெட்ரோ ?(ரயில்)? ?(கட்டுமான|பணி|திட்ட|சுரங்க)")
 METRO_WATER = _rx(r"metro ?water|குடிநீர் வாரிய")                                 # the water board digs up roads; it runs no trains
 METRO = _rx(r"\bmetros?\b|\bcmrl\b|மெட்ரோ")
@@ -148,6 +252,27 @@ def long_distance(text):
     t = prep(text)
     return bool(LONG_DISTANCE.search(t)) and not LOCAL_TRAIN.search(t)
 
+AUTO_CAB = _rx(r"\b(share[\s-]?)?autos?\b|auto ?rickshaws?|\b(cabs?|taxis?|call taxi|ola|uber|rapido)\b|ஆட்டோ|டாக்சி|வாடகை ?கார்")
+RIDE_TROUBLE = _rx(r"refus|over ?charg|extra (money|charge|fare)|\bmeters?\b|\bfares?\b|\brude|harass|cancel|not (come|coming|available)|vara ?(la|maat)|adhigam|kaasu|கட்டண|மீட்டர்|மறு(க்|த்)|வசூல")
+
+def tags(text):
+    """Labels for what has no category of its own yet."""
+    return "auto-cab" if AUTO_CAB.search(prep(text)) else None
+
+def wanted(text):
+    """Worth reading although the fixed word filter does not know it: a keyword staff added, or trouble with an auto or cab."""
+    t = prep(text)
+    return any(rx.search(t.lower()) for rx, _, _ in _now["include"]) or bool(AUTO_CAB.search(t) and RIDE_TROUBLE.search(t))
+
+def added_words():
+    """(word, language) of the include keywords staff added, newest first."""
+    return list(_now["added"])
+
+def excluded(sub, text):
+    """Does an exclude keyword say that a text is not about this subcategory?"""
+    t = prep(text).lower()
+    return any(rx.search(t) for rx in _now["exclude"].get(sub, ()))
+
 def _crowd(text):
     """Overcrowding belongs to the one vehicle or station the text names."""
     v = vehicles(text)
@@ -174,6 +299,23 @@ def _transit(t, v):
     return next((s for rx, s in order if rx.search(t)), None)
 
 def classify(text):
+    """What the keywords say a text is about -> (subcategory ID or None, True when a problem is there but its type cannot be told).
+    A keyword staff added comes first, the longest one that matches; then the built-in rules, without the default words that are switched off."""
+    t = prep(text).lower()
+    mine = [(len(w), s) for rx, w, s in _now["include"] if s in SUBS and rx.search(t) and not excluded(s, text)]
+    if mine:
+        return max(mine)[1], False
+    for _ in range(4):
+        sub, unclear = _rules(text)
+        off = [rx for rx in _now["off"].get(sub, ()) if rx.search(prep(text).lower())]
+        if not off:
+            return (None, False) if sub and excluded(sub, text) else (sub, unclear)
+        text = prep(text).lower()
+        for rx in off:
+            text = rx.sub(" ", text)
+    return None, False
+
+def _rules(text):
     """-> (subcategory ID or None, True when a problem is there but its type cannot be told). Used when no AI answer is available, to
     reclassify stored reports without the AI, and to replace an ID that is not on the list."""
     t, named = prep(text), vehicles(text)
@@ -208,6 +350,8 @@ def classify(text):
     for rx, s in ((POTHOLE, "pothole"), (PARKED, "illegal_parking"), (WALK, "footpath"), (JAM, "congestion")):
         if rx.search(t):
             return s, False
+    if AUTO_CAB.search(t) and RIDE_TROUBLE.search(t):
+        return NOWHERE, False
     return None, False
 
 def settle(sub, text):

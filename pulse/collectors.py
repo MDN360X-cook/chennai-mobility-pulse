@@ -23,7 +23,7 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-import planned, settings
+import planned, settings, taxonomy
 
 load_dotenv()
 DAILY = (os.getenv("FETCH_MODE") or "daily").lower() != "live"      # daily = every source once a day; live = every few minutes
@@ -36,6 +36,10 @@ MOBILITY = re.compile(r"traffic|accident|jam|waterlog|flood|bus|metro|train|poth
                       r"\bm?emus?\b|mrts|suburban|paalam|mothi|idichi|vizhund|maram|adaich|moodi|vazhi|veedhi|nikkura|nagara|thengi|thekk|kootam|gundu|udanj|kedakku|ambulance|breakdown|plot ?hole|pot ?hole|pothol|trafic|traffik|acident|accidant|accidnt", re.I)
 
 # ---------- storage ----------
+def mobility(text):
+    """Does a text look like a transport post? Also when only a keyword that staff added says so."""
+    return bool(MOBILITY.search(text or "") or taxonomy.wanted(text))
+
 def db():
     con = sqlite3.connect(DB, timeout=60)           # wait for the pipeline's write instead of failing after 5 s
     try:
@@ -192,7 +196,7 @@ def poll_tg_web():
                 continue
             last = max(last, mid)                        # advance past everything seen, kept or not
             recent = when is None or datetime.fromisoformat(when.replace("Z", "+00:00")) >= cutoff
-            if text and recent and MOBILITY.search(text):
+            if text and recent and mobility(text):
                 new += save(con, "telegram", f"{ch}:{mid}", text, ch, when, f"https://t.me/{ch}/{mid}")
         set_cursor(con, f"tgw:{ch}", last)
         time.sleep(1.5)                                  # be polite
@@ -238,7 +242,7 @@ def town_feeds(last, now=None):
 def wanted_town(title):
     """Is a headline of the town searches worth the AI's time?"""
     import pipeline
-    return bool(MOBILITY.search(title) and pipeline.GAZ.match(re.sub(r"\s-\s[^-]*$", "", title), fuzzy=False))
+    return bool(mobility(title) and pipeline.GAZ.match(re.sub(r"\s-\s[^-]*$", "", title), fuzzy=False))
 
 def transit_feeds(last, now=None, searches=TRANSIT_SEARCHES):
     """The search addresses. `last` is the ISO time of the last good read of them, or None. A few hours of overlap, because Google lists
@@ -270,12 +274,14 @@ def poll_rss():
     con, new = db(), 0
     transit, days = transit_feeds(get_cursor(con, "news:transit")), look_back(con, "poll_rss")
     towns = town_feeds(get_cursor(con, "news:towns"))
+    import categories
+    mine = transit_feeds(get_cursor(con, "news:keywords"), searches=categories.searches()[0])      # keywords that staff added
     title_key = lambda t: re.sub(r"\W+", " ", (t or "").split("\n")[0].lower()).strip()[:120]
     week = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
     # the searches overlap: the same headline of the same paper is stored, and read by the AI, once
     had = {(a, title_key(t)) for a, t in con.execute("SELECT author_hash, text FROM raw_posts WHERE source='news' AND fetched_at > ?", (week,))}
     good = good_towns = 0
-    for f in [x.replace("{days}", str(days)) for x in FEEDS] + list(DIRECT_FEEDS) + transit + towns:
+    for f in [x.replace("{days}", str(days)) for x in FEEDS] + list(DIRECT_FEEDS) + transit + towns + mine:
         try:
             r = requests.get(f, headers=UA, timeout=20)
             r.raise_for_status()
@@ -289,7 +295,7 @@ def poll_rss():
             if con.execute("SELECT 1 FROM raw_posts WHERE source='news' AND source_id=?", (sid,)).fetchone():
                 continue
             text = pipeline.clean_text(f"{e.title}. {e.get('summary', '')}")
-            if f in DIRECT_FEEDS and not MOBILITY.search(text) or f in towns and not wanted_town(e.title):
+            if f in DIRECT_FEEDS and not mobility(text) or f in towns and not wanted_town(e.title) or f in mine and not mobility(text):
                 continue
             author = DIRECT_FEEDS.get(f) or e.get("source", {}).get("title", "news")
             k = (hashlib.sha256(author.encode()).hexdigest()[:16], title_key(text))
@@ -297,7 +303,7 @@ def poll_rss():
                 continue
             had.add(k)
             posted = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat() if e.get("published_parsed") else None
-            if MOBILITY.search(e.title):
+            if mobility(e.title):
                 text += "\n" + article_text(e.link)    # only fetch bodies for relevant headlines
             new += save(con, "news", sid, text, author, posted, e.link)
         con.commit()                                 # do not hold the write lock during the next request
@@ -305,6 +311,8 @@ def poll_rss():
         set_cursor(con, "news:transit", datetime.now(timezone.utc).isoformat())
     if good_towns == len(towns):
         set_cursor(con, "news:towns", datetime.now(timezone.utc).isoformat())
+    if mine:
+        set_cursor(con, "news:keywords", datetime.now(timezone.utc).isoformat())
     con.commit(); logging.info("news: +%d", new)
 
 # ---------- 3b. Reddit via RSS (works only until Reddit ends RSS on 13 Nov 2026) ----------
@@ -364,7 +372,7 @@ def _poll_reddit(feeds):
                 body = body[len(e.title):].lstrip(" .")                                   # selftext repeating the title
             text = f"{e.title}. {body}" if body else e.title
             own = any(f"/r/{s}/" in e.link.lower() for s in OWN_SUBS)
-            if not own and not MOBILITY.search(text):                                     # other subreddits: mobility posts only
+            if not own and not mobility(text):                                     # other subreddits: mobility posts only
                 continue
             new += save(con, "reddit", e.get("id", e.link), text[:4000],
                         e.get("author", "reddit"), e.get("published") or e.get("updated"), e.link,
@@ -429,7 +437,7 @@ def poll_arctic():
                 body = ""
             title = (p.get("title") or "").strip()
             text = f"{title}. {body}" if body else title
-            if not text or (sub.lower() not in OWN_SUBS and not MOBILITY.search(text)):
+            if not text or (sub.lower() not in OWN_SUBS and not mobility(text)):
                 continue                                                  # other subreddits: mobility posts only
             img = p.get("url") or ""
             img = img if re.search(r"i\.redd\.it/|\.(jpe?g|png|webp)$", img, re.I) else None
@@ -810,8 +818,8 @@ def _yt_rank(title, desc=""):
     import pipeline
     if TRANSIT.search(clean) and METRO_CITY.search(clean) and YT_TROUBLE.search(clean) and not pipeline.tr.OTHER_CITY.search(clean):
         return 0                                                      # "suburban trains cancelled": no place needed
-    if _yt_local(title) or (MOBILITY.search(clean) and _yt_local(desc)):
-        return 0 if MOBILITY.search(clean) else None if ROAD_SHOW.search(title) else 1
+    if _yt_local(title) or (mobility(clean) and _yt_local(desc)):
+        return 0 if mobility(clean) else None if ROAD_SHOW.search(title) else 1
     return None
 
 # a keyword search also returns food and shopping videos on "Mount Road", so its titles must name an actual problem
@@ -922,7 +930,7 @@ def poll_yt_comments():
                 s = c["snippet"]
                 text = s.get("textOriginal", "")
                 seen += 1
-                if MOBILITY.search(text):
+                if mobility(text):
                     new += save(con, "youtube", c["id"], f"[Comment on video \"{title}\"] {text}",
                                 s.get("authorChannelId", {}).get("value"), s.get("publishedAt"),
                                 f"https://www.youtube.com/watch?v={v}&lc={c['id']}")

@@ -175,6 +175,6 @@ def kind_of(sub, text, said=None):
     """'service_issue' for a continuing complaint, else 'incident'. The AI's word is used when it gives a valid one."""
     if sub and sub.endswith("_low_frequency"):
         return "service_issue"
-    if tx.main_of(sub) in (None, "general") or not re.search(r"_(delay|overcrowding|staff_fare|stop|station|ticket|parking)$", sub):
+    if not tx.is_transit(tx.main_of(sub)) or not re.search(r"_(delay|overcrowding|staff_fare|stop|station|ticket|parking)$", sub):
         return "incident"                               # a cancellation, breakdown or accident happens on a day: never a continuing complaint
     return said if said in ("incident", "service_issue") else "service_issue" if _COMPLAINT.search(tidy(text)) else "incident"

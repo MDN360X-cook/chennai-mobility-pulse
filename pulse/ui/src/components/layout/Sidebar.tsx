@@ -8,6 +8,7 @@ import {
   Box,
   ClipboardCheck,
   Database,
+  Tags,
   ChevronLeft,
   ChevronRight,
   Table2,
@@ -23,7 +24,8 @@ export type NavigationPage =
   | 'analytics'
   | 'ai'
   | 'commitments'
-  | 'sources';
+  | 'sources'
+  | 'categories';
 
 interface SidebarProps {
   currentPage: NavigationPage;
@@ -49,6 +51,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'ai', label: 'Briefing', icon: FileText },
   { id: 'commitments', label: 'Commitments', icon: ClipboardCheck },
   { id: 'sources', label: 'Sources & Evidence', icon: Database },
+  { id: 'categories', label: 'Categories & Keywords', icon: Tags },
 ];
 
 // Pages of the original dashboard that are still served by the backend (they open in a new tab).

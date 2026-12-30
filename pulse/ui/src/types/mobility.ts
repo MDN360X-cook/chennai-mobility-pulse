@@ -101,7 +101,7 @@ export interface IncidentTimelineEvent {
 export interface RelatedIncidentSummary {
   id: string;
   title: string;
-  category: string;                 // "General Issues › Waterlogging"
+  category: string;                 // "Road › Waterlogging"
   locality: string;
   distanceMeters: number | null;   // null when one of the two has no position
   severity: SeverityLevel;
@@ -112,7 +112,7 @@ export interface RelatedIncidentSummary {
 export interface Incident {
   id: string;
   title: string;
-  category: string;                 // "General Issues › Waterlogging"
+  category: string;                 // "Road › Waterlogging"
   location: string;
   locality: string;
   zone: string;
