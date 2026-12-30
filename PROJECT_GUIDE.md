@@ -1410,6 +1410,8 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 - `repeated.py`, `GET /api/repeated`: the same kind of problem at the same place on different days. A closure or cancellation that goes on is one event. Overview and Briefing show the same list.
 - "Search this area in Maps" or "Open in Maps" in the panel, case file, hover card and table. "Copy for WhatsApp" and "Copy today's list" only copy text.
 
+**Descriptions for the last three days:** Google News links are still not opened. `articles.py` finds the same article in the sitemap the paper itself publishes for that day (DT Next, Daily Thanthi, Dinamalar, Dinakaran, News18 Tamil, Times Now Tamil, News Today) and accepts a page only when its headline is the headline of the report; robots.txt is respected. A refused description gets one second try that says why it was refused. Railway records are turned into sentences by code, without AI (`details.railway_text`). After reading the articles, 18 descriptions of 28 to 30 December were corrected by hand; `incident_details.note` says so.
+
 **Automatic rejection:** a request ("Resume AC train services, commuters tell Southern Railway") is no longer read as proof that the service runs, and one source alone no longer rejects an incident. Two incidents were hidden by this mistake; #333 and #336 are now merged into #351, the stopped Central to Arakkonam AC train.
 
 **Go back to the database of the review:** stop the server, delete `pulse/pulse.db-wal` and `pulse/pulse.db-shm` if they exist, copy `pulse/backups/before_review.db` over `pulse/pulse.db`, start the server.

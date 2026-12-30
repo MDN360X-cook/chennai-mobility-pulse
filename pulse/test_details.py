@@ -49,6 +49,10 @@ v = view(make(["Jam in Adyar - DT Next."], authority="Local authority")); assert
 assert v["missing"] == ["Exact spot not stated", "Date of the event not stated", "Cause not stated", "Responsible agency not known"]
 v = view(make(["Adyar jam today after metro work - DT Next."], cause="metro work")); assert v["when"]["label"] == "stated" and v["why"]["by"] == "DT Next" and "metro work" in v["why"]["quote"]
 
+i = make(["Two buses collide near Sriperumbudur - DT Next."], "accident", "Sriperumbudur")
+con.execute("INSERT INTO incident_details(incident_id, sig, data) VALUES(?, 'x', ?)", (i, json.dumps({"exactness": d.AREA, "road": None, "junction": "Bakthavatchalam Nagar Junction", "landmark": None, "lat": None, "lon": None, "day": "2026-12-28"})))
+v = view(i); assert v["when"]["label"] == "stated" and v["when"]["iso"] == "2026-12-28" and v["missing"][0] == "Exact position on the map not confirmed" and "Date of the event not stated" not in v["missing"]
+
 # ---- the description: same facts in both languages, nothing added
 T = "Three killed, 34 injured as two buses collide near Sriperumbudur. " + "The injured were taken to hospital and traffic was slow for hours after the crash. " * 3      # an article: from a headline alone only one sentence is allowed
 T = T.strip(); I = inc(make([T], "accident", "Sriperumbudur"))
@@ -72,8 +76,11 @@ assert "headline" in tr("A drunk driver crashed in Tambaram. The vehicle lost co
 assert "clock time" in tr("At 09:22 a drunk driver crashed in Tambaram.", "09:22 மணிக்கு தாம்பரத்தில் விபத்து.", H)
 assert "Meenambakkam" in (d.problem_with("3 buses collided on GST Road in Meenambakkam.", "GST ரோட்டில் 3 பஸ்கள் மோதின.", {**I, "place": "Meenambakkam"}, "GST Road | 3 பஸ் மோதல்", [], True) or "")
 assert tr("A drunk driver crashed in Tambaram.", "தாம்பரத்தில் குடிபோதையில் விபத்து.", H) == "" and tr("Two buses collided.", "இரண்டு பஸ்கள் மோதின.", "2 பஸ்கள் மோதல்") == ""        # right, only bent or spelled out
+assert tr("Sewage stood in Poonamallee.", "பூவிருந்தவல்லியில் கழிவுநீர் தேங்கியது.", "பூவிருந்தவல்லி சாலையில் கழிவுநீர்") == "" and d.numbers("a two-wheeler hit two cars") == {"2"} and d.numbers("a two-wheeler fell") == set()
 assert not d.is_cause("Suburban train cancellations", "suburban_cancelled") and not d.is_cause("collision", "accident") and d.is_cause("collision", "congestion") and d.is_cause("drunk driving", "accident") and d.is_cause("metro work", "road_closed")
 
+assert d.true_cause("reckless driving", "தலைக்கேறிய போதையால் விபத்து") == "drunk driving" and d.true_cause("metro rail work", "Metro Rail construction") == "metro rail work" and d.true_cause("protest", "protest by staff") == "protest"
+assert not d.is_cause("sewage water accumulation", "waterlogging") and d.is_cause("heavy rain", "waterlogging") and not d.is_cause("potholes", "pothole")
 c = d.cause_in("4 trains were cancelled because of railway work at Renigunta station.", [{"text": "x", "url": "u", "source": "news"}], [TR])
 assert c["text"].startswith("railway work") and "பணிகள்" in c["quote"] and d.cause_in("4 trains were cancelled because of a strike.", [{"text": "x", "url": "u", "source": "news"}], [TR]) is None
 
@@ -89,6 +96,12 @@ con.commit(); d._wait["until"] = 0; assert d.run(con) == 1 and len(asked) == 2
 con.execute("UPDATE incident_details SET sig='old'"); d._wait["until"] = 0; p.llm_json = lambda c, q: None; assert d.run(con) == 0 and view(i)["en"] == en and d._wait["until"] > 0     # no AI: the old text stays
 con.execute("INSERT OR REPLACE INTO cursors VALUES('details_calls', ?)", (f"{p.today().isoformat()}|{d.PER_DAY}",)); d._wait["until"] = 0; p.llm_json = ai; assert d.run(con) == 0        # the day's share is used up
 
+# a refused description gets one more try, with the reason
+con.execute("DELETE FROM incident_details"); con.execute("DELETE FROM cursors WHERE source='details_calls'"); tries = []
+p.llm_json = lambda c, q: tries.append(q) or {"items": [{"id": 1, "en": "99 people were hurt near Sriperumbudur.", "ta": "ஸ்ரீபெரும்புதூர் அருகே 99 பேர் காயம்."}]}
+for _ in range(4): d._wait["until"] = 0; d.run(con)
+assert len(tries) == 2 and "refused" not in tries[0] and "refused: a number that is in no report" in tries[1] and view(i)["en"] is None
+
 # ---- articles: never through Google, robots.txt respected, a short extract kept, asked once
 import importlib; importlib.reload(articles); d.articles = articles; got = []
 class R: status_code, text = 200, "<html><body><article><p>" + "The flyover is closed for metro work until March. " * 60 + "</p></article></body></html>"
@@ -99,6 +112,27 @@ assert articles.own_link(r) == "https://www.dtnext.in/a" and articles.own_link({
 t = articles.start_of(con, r, "now"); assert "closed for metro work" in t and len(t) == articles.READ and got == ["https://www.dtnext.in/a"]
 assert con.execute("SELECT length(extract), link FROM article_extracts WHERE status='ok'").fetchone()[:2] == (articles.KEEP, "https://www.dtnext.in/a")
 b = {"source": "news", "text": "x", "url": "https://blocked.in/a"}; assert articles.start_of(con, b, "now") == "" == articles.start_of(con, b, "now") and len(got) == 1
+
+# ---- the paper's own sitemap: found by place and kind of problem, accepted only when the headline is the same
+day = p.today(); at = p.now_iso(); L = "https://www.dinakaran.com/news/"
+articles.sitemap = lambda url: [(L + "chennai-city-bus-breaks-down-chengalpattu/", day.isoformat()), (L + "chengalpattu-bus-stand-opened/", day.isoformat()), (L + "cricket-final/", day.isoformat()), (L + "chengalpattu-bus-breakdown-old/", "2026-01-01")] if "dinakaran" in url else []
+T1 = "செங்கல்பட்டில் பழுதாகி நின்ற சென்னை மாநகர பேருந்து"; pages = {L + "chennai-city-bus-breaks-down-chengalpattu/": f'<title>{T1}: முடங்கியது சாலை</title>', L + "chengalpattu-bus-stand-opened/": "<title>செங்கல்பட்டு பேருந்து நிலையம் திறப்பு</title>"}
+opened = []; articles._page = lambda link: opened.append(link) or pages.get(link, "")
+r = {"source": "news", "text": T1 + " - Dinakaran.", "url": G + "dk", "posted_at": at}; I2 = {"place": "Chengalpattu", "sub_category": "bus_breakdown", "category": "bus_delay"}
+c = articles.candidates(r, I2); assert set(c) == set(pages), c
+assert articles.find_page(r, I2) == L + "chennai-city-bus-breaks-down-chengalpattu/" and L + "cricket-final/" not in opened
+assert articles.find_page({**r, "text": "செங்கல்பட்டில் பேருந்து கவிழ்ந்து மூவர் காயம் - Dinakaran."}, I2) is None                 # another story of the same town
+assert articles._locs("<url><loc><![CDATA[https://x.in/a?b=1&amp;c=2]]></loc><lastmod>2026-12-28T10:00</lastmod></url>") == [("https://x.in/a?b=1&c=2", "2026-12-28")]
+assert articles.tidy("உள்ளடக்கத்திற்கு செல்ல UPDATED : டிச 29, 2026 06:11 PM · 1 நிமிட வாசிப்பு அ நிறம் | அளவு திருவள்ளூர்: பஸ் நிலையம்") == "திருவள்ளூர்: பஸ் நிலையம்"
+
+# ---- railway records need no AI
+RR = "[Indian Railways exception, via RailRadar] Train "
+rail = lambda t: d.railway_text([{"text": RR + t}])
+assert rail("66070 Tiruchanur - Chennai Central Suburban MEMU (Tiruchanur to Chennai Central Suburban): cancelled. [Train is Cancelled]")[0] == "Train 66070 from Tiruchanur to Chennai Central Suburban is cancelled."
+e, x = rail("12842 Coromandel Express (MGR Chennai Central to Howrah Jn): rescheduled. [Train is Rescheduled, Now it will start from Train Source: PURATCHI THALAIVAR DR. MGR CTL CHENNAI(MAS) at 09:00 30-Dec (02:00 hrs. late) (Tentative)]")
+assert e == "Train 12842 from MGR Chennai Central to Howrah Jn starts from MGR Chennai Central at 09:00 on 30 December, 2 h late." and d.numbers(e) == d.numbers(x)
+assert "does not run between Arakkonam Jn and Tiruchanur" in rail("66069 X (A to B): partially cancelled. [Train is Partially Cancelled from: ARAKKONAM JN(AJJ) to TIRUCHANUR(TCNR). Now it will terminate at Y]")[0]
+assert rail("something else") == (None, None)
 
 # ---- repeated problems: days with a new event, not articles
 con.execute("DELETE FROM incidents"); con.execute("DELETE FROM incident_reports"); con.execute("DELETE FROM incident_days"); con.execute("DELETE FROM incident_details")

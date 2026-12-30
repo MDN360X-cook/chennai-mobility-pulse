@@ -7,13 +7,14 @@ in the reports and be the same in both languages. What fails is left out, and sh
 """
 import hashlib, json, logging, re, time
 from collections import Counter
+from datetime import datetime, timedelta
 from urllib.parse import quote
 import requests
 from rapidfuzz import fuzz
 import articles, cma, dates, publishers, story
 
 log = logging.getLogger("details")
-BATCH, PER_DAY = 4, 12                                    # incidents per AI request, requests per day (the free limit is shared with reading posts)
+BATCH, PER_DAY, ROOM = 4, 24, 5000                                    # incidents per AI request, requests per day (the free limit is shared with reading posts), characters of reports per request
 EXACT, ROAD, NEAR, AREA = "Exact point", "On this road", "Near this landmark", "Area only"
 LONG_ROADS = {"gst road": "GST Road", "omr": "Old Mahabalipuram Road (OMR)", "old mahabalipuram road": "Old Mahabalipuram Road (OMR)", "rajiv gandhi salai": "Rajiv Gandhi Salai (OMR)",
               "ecr": "East Coast Road (ECR)", "east coast road": "East Coast Road (ECR)", "poonamallee high road": "Poonamallee High Road", "mount road": "Anna Salai (Mount Road)",
@@ -21,7 +22,7 @@ LONG_ROADS = {"gst road": "GST Road", "omr": "Old Mahabalipuram Road (OMR)", "ol
 
 PROMPT = """You write facts about transport problems in Chennai for city planners. Use ONLY the reports given for each incident. Never add, guess or infer a detail.
 For each incident return:
-- "road", "junction", "landmark": the most exact place where it happened, as {"name": "English name", "as_written": "the exact words in the report"}; null when the reports do not name one.
+- "road", "junction", "landmark": the most exact place where it happened, as {"name": "the name in English letters", "as_written": "the exact words in the report"}; null when the reports do not name one.
   A road is a street, a junction is a crossing or signal, a landmark is a flyover, subway, station, bus stand or building. An area such as Adyar or Tambaram is none of these.
 - "direction": the exact words that state a direction of travel, or null.
 - "cause": {"text": "the cause in English, 2 to 6 words", "quote": "the exact words in the report that state it"} or null. The cause is the reason behind the problem, never the
@@ -51,7 +52,7 @@ def reports_of(con, inc_id):
                                          "AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc_id,))]
 
 
-RULES = "3"                                               # raise it when the prompt or the checks change: everything on today's page is then described again
+RULES = "4"                                               # raise it when the prompt or the checks change: everything on today's page is then described again
 def signature(reports):
     return hashlib.sha256((RULES + "|" + "|".join(sorted(r["source_id"] for r in reports))).encode()).hexdigest()[:16]
 
@@ -79,7 +80,7 @@ def material(con, inc, reports, now):
                 v = None
             extra = (v and v["intro"] or "")[:300]
         elif r["source"] == "news" and long < 2:
-            extra = articles.start_of(con, r, now)
+            extra = articles.start_of(con, r, now, inc)
             long += bool(extra)
         lines.append((r["text"] or "")[:350].replace("\n", " ") + (f"\n  Article or description: {extra}" if extra else ""))
     return lines
@@ -185,7 +186,7 @@ def locate(con, inc, reports, ans, text, now):
 # ---------------------------------------------------------------- the description
 _WORDS = {**{w: str(n) for w, n in story._NUM.items()}, "இரு": "2", "இரண்டு": "2", "மூன்று": "3", "நான்கு": "4", "ஐந்து": "5", "ஏழு": "7", "எட்டு": "8", "பத்து": "10"}      # not ஆறு: also a river
 def numbers(text):
-    t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", (text or "").lower())
+    t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", (text or "").lower().replace("two-wheeler", "bike"))
     return set(str(int(x)) for x in re.findall(r"\d+", t)) | {_WORDS[w] for w in re.findall(r"[a-z]+|[\u0b80-\u0bff]+", t) if w in _WORDS and w != "one"}
 
 
@@ -209,7 +210,7 @@ def sound(word):
 
 
 # words with a capital letter that are translated, not spelled out, so they are not compared as names
-_COMMON = set("""january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday
+_COMMON = set("""collector superintendent residents jan feb mar apr jun jul aug sep sept oct nov dec court nagar avenue colony minister union state people passengers commuters january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday
  road street salai junction flyover bridge subway station railway rail metro bus buses train trains suburban express highway high main office university college hospital temple airport beach
  north south east west northern southern eastern western central division city greater corporation police traffic line phase stand stop terminus depot service the a an i taluk government
  chennai mtc cmrl gctp gcc mrts memu emu ac omr ecr gst nh lb""".split())
@@ -229,6 +230,8 @@ def in_text(name, text):
     """Is this name in the text, in English or in Tamil letters? Tamil endings (-இல், -க்கு) are allowed for."""
     if re.search(rf"\b{re.escape(name.lower())}", text.lower()):
         return True
+    if places_in(name) & places_in(text):                 # another name of the same place: Poonamallee = பூவிருந்தவல்லி
+        return True
     n = sound(name)
     bent = n[:-1] + "t" if name.lower().endswith("m") and len(n) >= 4 else None      # தாம்பரம் -> தாம்பரத்தில்
     return any(k == n or bent and k.startswith(bent) and len(k) - len(bent) <= 2 or len(n) >= 3 and k.startswith(n) and len(k) - len(n) <= 2 and k[len(n):] in ("l", "k", "t", "n", "tl", "lr", "r", "kn", "tk") for k in map(sound, re.findall(r"[\u0b80-\u0bff]+", text)))
@@ -236,10 +239,17 @@ def in_text(name, text):
 
 # words that only name the problem: not a cause
 _PROBLEM = {"accident": "accident crash collision collided hit road bus buses car lorry vehicle vehicles two traffic", "cancelled": "suburban train trains service services cancellation cancellations cancelled full",
-            "closed": "road flyover bridge closure closed", "congestion": "traffic heavy congestion jam jams slow", "delay": "delay delays delayed late train trains bus metro", "_station": "station entrance exit closed closure lift escalator not working", "frequency": "bus train shortage few low frequency services lack of"}
+            "closed": "road flyover bridge closure closed", "congestion": "traffic heavy congestion jam jams slow", "delay": "delay delays delayed late train trains bus metro", "waterlogging": "water rainwater sewage stagnation stagnant accumulation accumulated waterlogging flooding on road", "pothole": "pothole potholes road damage damaged bad", "breakdown": "bus breakdown broke down broken",
+            "_station": "station entrance exit closed closure lift escalator not working", "frequency": "bus train shortage few low insufficient frequency services lack of"}
 def is_cause(words, sub):
     w = set(_norm(words).split())
     return bool(w) and not any(k in (sub or "") and w <= set(v.split()) for k, v in _PROBLEM.items())
+
+
+def true_cause(text, quote):
+    """The cause in the report's sense: when the quoted words say "drunk" and the AI writes "reckless driving", the words win."""
+    said = [name for name, rx in publishers.CAUSES.items() if rx.search(quote)]
+    return text if not said or any(publishers.CAUSES[n].search(text) for n in said) else said[0]
 
 
 def cause_in(en, reports, lines):
@@ -270,7 +280,7 @@ def problem_with(en, ta, inc, text, days, unplaced=False):
     for x in names(en):
         if not in_text(x, text):
             return f"a name that is in no report: {x}"
-        if not in_text(x, ta):
+        if not in_text(x, ta) and not (x.isupper() and len(x) <= 4):     # MKB is written எம்.கே.பி. in Tamil
             return f"a name that is missing or spelled differently in Tamil: {x}"
     if "அதிர்வெண்" in ta:
         return "the Tamil uses the physics word for frequency"
@@ -304,11 +314,14 @@ def _budget(con, take=False):
 
 
 def wanted(con):
-    """Incidents on today's page and those behind the top repeated problems, whose reports changed since they were last described."""
+    """Incidents on the pages of today and the two days before, and those behind the top repeated problems, whose reports changed since they were last described."""
     import days, repeated
     ids = [r[0] for r in con.execute("SELECT id FROM incidents WHERE " + days.ON(dates.today().isoformat()) + " ORDER BY severity DESC")]
+    ids += [r[0] for r in con.execute("SELECT i.id FROM incidents i JOIN incident_days d ON d.incident_id=i.id WHERE d.date >= ? AND i.verification != 'rejected' AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') "
+                                      "GROUP BY i.id ORDER BY max(d.date) DESC, i.severity DESC", ((dates.today() - timedelta(days=2)).isoformat(),))]
     ids += [i for g in repeated.groups(con)["groups"][:5] for i in g["ids"]]
-    have = {r["incident_id"]: r["sig"] for r in con.execute("SELECT incident_id, sig FROM incident_details")}
+    # described already, and not waiting for its one second try
+    have = {r["incident_id"]: r["sig"] for r in con.execute("SELECT incident_id, sig, en, data FROM incident_details") if r["en"] or json.loads(r["data"] or "{}").get("tries", 1) >= 2}
     out = []
     for i in dict.fromkeys(ids):
         reports = reports_of(con, i)
@@ -330,12 +343,18 @@ def run(con):
     for no, (i, reports) in enumerate(todo, 1):           # numbered 1, 2, 3: the AI does not repeat our own numbers reliably
         inc = dict(con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone())
         lines = material(con, inc, reports, now)
+        if blocks and sum(map(len, blocks)) + sum(map(len, lines)) > ROOM:
+            break                                         # too long for one request on the free tier: the next one takes it
         days_ = sorted({p.parse_time(r["posted_at"]).astimezone(p.IST).date().isoformat() for r in reports if r["posted_at"]} | {d for d in (inc["start_date"], inc["end_date"]) if d})
         mats[no] = inc, reports, lines, days_
         when = event_day(inc, reports)
+        day = datetime.fromisoformat(when["iso"]); day = f"{day.day} {MONTHS[day.month - 1][0]}"
+        old = con.execute("SELECT note, en FROM incident_details WHERE incident_id=? AND sig=?", (i, signature(reports))).fetchone()
+        again = f"\n(Your last answer for this incident was refused: {old['note']}. Correct that.)" if old and old["note"] and not old["en"] else ""
+        short = "\n(Only a headline: write exactly ONE sentence of at most 25 words.)" if len(_norm("\n".join(lines))) < 200 else ""
         area = "only the road is known, name no area" if only_long_road(inc, reports) else " / ".join(filter(None, [p.where(inc), tamil_name(inc["place"])]))
-        blocks.append(f"Incident {no}: {p.tx.label(inc['sub_category'] or inc['category'])}, area: {area}, date: {when['iso'][:10]} ({'stated' if when['label'] == 'stated' else 'day of the first report; the reports do not state the day of the event, so write reported on'})\n"
-                      + "\n".join(f"- {x}" for x in lines))
+        blocks.append(f"Incident {no}: {p.tx.label(inc['sub_category'] or inc['category'])}, area: {area}, date: {day} ({'stated' if when['label'] == 'stated' else 'day of the first report; the reports do not state the day of the event, so write reported on'})\n"
+                      + "\n".join(f"- {x}" for x in lines) + short + again)
     con.commit()                                          # do not hold the database during the request
     _budget(con, take=True)
     out = p.llm_json(con, PROMPT + "\n\n".join(blocks))
@@ -351,10 +370,14 @@ def run(con):
         data["direction"] = ans["direction"] if isinstance(ans.get("direction"), str) and written(ans["direction"], text) else None
         data["time"] = ans["time"] if isinstance(ans.get("time"), str) and re.search(r"\d|morning|evening|night|noon|midnight|காலை|மாலை|இரவு|மதிய|அதிகாலை", ans["time"]) and written(ans["time"], text) else None
         c = ans.get("cause")
+        if isinstance(c, dict) and c.get("text"):
+            c["text"] = true_cause(str(c["text"]), str(c.get("quote") or ""))
         if isinstance(c, dict) and c.get("text") and written(c.get("quote"), text) and is_cause(c["text"], inc["sub_category"]):
             r = next((r for r, t in zip(chosen(reports), lines) if written(c["quote"], t)), None)      # its headline or its article
             data["cause"] = {"text": str(c["text"])[:80], "quote": str(c["quote"])[:200], "by": r and publishers.publisher(r), "url": r and r["url"]}
         en, ta = (str(ans.get(k) or "").strip() for k in ("en", "ta"))
+        before = con.execute("SELECT data FROM incident_details WHERE incident_id=? AND sig=?", (i, signature(reports))).fetchone()
+        data["tries"] = (json.loads(before["data"]).get("tries", 1) if before else 0) + 1
         bad = problem_with(en, ta, inc, text, days_, bool(data.get("unplaced")))
         if not bad and not data.get("cause"):
             data["cause"] = cause_in(en, reports, lines)
@@ -417,20 +440,26 @@ def view(con, inc, reports=None):
             elif inc.get("main_category") in ("metro", "suburban"):
                 data.update(exactness=NEAR, landmark=f"{inc['place']} station")
     when = {**event_day(inc, reports), "time": data.get("time")}
+    if data.get("day") and when["label"] != "stated":     # the day the article states, entered after reading it
+        when = {**when, "label": "stated", "iso": data["day"]}
     if when["label"] == "stated" and not data.get("time"):
         when["first_report"] = inc["first_seen"]
     why = data.get("cause") or None
+    if why and not is_cause(why["text"], inc.get("sub_category")):
+        why = None
     if not why and inc.get("cause") and is_cause(inc["cause"], inc.get("sub_category")):                      # the reading of the first report, shown with the words it was taken from
         for r in reports:
             a = json.loads(r["analysis"] or "{}")
             if a.get("cause") and (publishers.publisher(r) or r["source"] != "news"):
                 why = {"text": inc["cause"], "quote": publishers.name_of(r["text"]) and articles_title(r["text"]) or (r["text"] or "")[:160], "by": publishers.publisher(r), "url": r["url"]}
                 break
+    en, ta = (row["en"], row["ta"]) if row else railway_text(reports) if reports and all(r["source"] == "railway" for r in reports) else (None, None)
     agency = inc.get("authority")
     known = agency and agency != "Local authority"
     missing = []
     if data["exactness"] == AREA or data.get("unplaced"):
-        missing.append("Exact spot not stated")
+        named = not data.get("unplaced") and (data["junction"] or data["landmark"])
+        missing.append("Exact position on the map not confirmed" if named else "Exact spot not stated")
     if when["label"] != "stated":
         missing.append("Date of the event not stated" if not data.get("time") else "Day of the event not stated")
     if not why:
@@ -439,7 +468,42 @@ def view(con, inc, reports=None):
         missing.append("Responsible agency not known")
     return {"when": when, "exactness": data["exactness"], "road": data["road"], "junction": data["junction"], "landmark": data["landmark"], "direction": data.get("direction") or inc.get("direction"),
             "area": None if data.get("unplaced") else inc["place"], "unplaced": bool(data.get("unplaced")), "lat": data["lat"], "lon": data["lon"], "why": why, "agency": agency if known else None,
-            "missing": missing, "maps": maps_link(data, inc, inc["place"]), "en": row and row["en"], "ta": row and row["ta"]}
+            "missing": missing, "maps": maps_link(data, inc, inc["place"]), "en": en, "ta": ta}
+
+
+# ---------------------------------------------------------------- railway records: a fixed form, so no AI is needed
+_TRAIN = re.compile(r"Train (\d+) .*?\(([^()]*(?:\([^()]*\))?[^()]*) to ([^()]*(?:\([^()]*\))?[^()]*)\): ([a-z, ]+)\.")
+_name = lambda s: re.sub(r"\s*\([A-Z]{1,5}\)", "", s).strip().title().replace(" Jn", " Jn").replace("Puratchi Thalaivar Dr. Mgr Ctl Chennai", "MGR Chennai Central")
+def railway_text(reports):
+    """-> (English, Tamil) made from the railway record itself, or (None, None). Station names stay as in the record."""
+    en, ta = [], []
+    for r in reports[-2:]:
+        t = r["text"] or ""
+        m = _TRAIN.search(t)
+        if not m:
+            continue
+        no, a, b, state = m[1], m[2], m[3], m[4]
+        e, x = [], []
+        if re.search(r"(?<!partially )cancelled", state):
+            e.append("is cancelled"); x.append("ரத்து செய்யப்பட்டுள்ளது")
+        if (c := re.search(r"Partially Cancelled from: (.+?\([A-Z]+\)) +to +(.+?\([A-Z]+\))", t)):
+            e.append(f"does not run between {_name(c[1])} and {_name(c[2])}"); x.append(f"{_name(c[1])} – {_name(c[2])} இடையே இயங்காது")
+        if (c := re.search(r"Diverted between: (.+?\([A-Z]+\)) +to +(.+?\([A-Z]+\))", t)):
+            same = c[1] == c[2]
+            e.append(f"is diverted {'at ' + _name(c[1]) if same else 'between ' + _name(c[1]) + ' and ' + _name(c[2])}")
+            x.append(f"{_name(c[1])}{' பகுதியில்' if same else ' – ' + _name(c[2]) + ' இடையே'} மாற்றுப் பாதையில் இயக்கப்படுகிறது")
+        if (c := re.search(r"start from Train Source: (.+?\([A-Z]+\)) at (\d\d:\d\d) (\d\d)-(\w{3}) \((\d\d):(\d\d) hrs", t)):
+            month = datetime.strptime(c[4], "%b").month
+            late = " ".join(filter(None, [int(c[5]) and f"{int(c[5])} h", int(c[6]) and f"{int(c[6])} min"]))
+            late_ta = " ".join(filter(None, [int(c[5]) and f"{int(c[5])} மணி", int(c[6]) and f"{int(c[6])} நிமிடம்"]))
+            e.append(f"starts from {_name(c[1])} at {c[2]} on {int(c[3])} {MONTHS[month - 1][0]}, {late} late"); x.append(f"{_name(c[1])} நிலையத்திலிருந்து {MONTHS[month - 1][1]} {int(c[3])} அன்று {c[2]} மணிக்கு, {late_ta} தாமதமாகப் புறப்படும்")
+        if e:
+            en.append(f"Train {no} from {a} to {b} {' and '.join(e)}."); ta.append(f"ரயில் {no} ({a} – {b}) {'; '.join(x)}.")
+    return (" ".join(en), " ".join(ta)) if en else (None, None)
+
+
+MONTHS = [("January", "ஜனவரி"), ("February", "பிப்ரவரி"), ("March", "மார்ச்"), ("April", "ஏப்ரல்"), ("May", "மே"), ("June", "ஜூன்"), ("July", "ஜூலை"), ("August", "ஆகஸ்ட்"), ("September", "செப்டம்பர்"),
+          ("October", "அக்டோபர்"), ("November", "நவம்பர்"), ("December", "டிசம்பர்")]
 
 
 def articles_title(text):
