@@ -1412,7 +1412,7 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 
 ### 23.000000 Part B3: keep more, and label it, 30 Dec 2026
 
-- **Labels:** complaints that are not on the main list are kept as No location, Low information, Uncategorised or Set aside, each with its reason. On Incidents, one filter switches between "Main list" and "More reports", with counts. Export CSV saves the list that is shown, and `/api/days/<date>` carries them as `more_reports`.
+- **Labels:** complaints that are not on the main list are kept as No location, Low information, Uncategorised or Set aside, each with its reason. On Incidents, one filter switches between "Main list" and "More reports", with counts. Since 31 Dec, at the owner's wish, No location and Uncategorised are also in plain view under the main list ("Also reported"), so that CUMTA sees them. Export CSV saves the list that is shown, and `/api/days/<date>` carries them as `more_reports`.
 - **Dropped posts** (not transport, another city, spam) keep their link, reason and dates. The text goes after 8 days, not at once: the news reader compares headlines over 8 days, and a new keyword is tried on the last 7. Posts dropped before this change are not touched.
 - **Details of a post:** hashtags, tagged agencies (never people), photo or video link, place tag, shares and replies, when the platform gives them. In practice shares, replies and photos come from Mastodon, and from Bluesky once it has an account. No source we read gives a place tag today. Telegram's public page gives no shares.
 - **People, shares and publishers are counted apart** (`people.reach`). People and shares are the frequency; they never change the verification. The severity does not use them yet: that is step B4.

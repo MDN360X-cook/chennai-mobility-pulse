@@ -34,6 +34,9 @@ interface Answer {
 /** what the list filter shows: '' = the main list, 'ALL' = every other report, or one of the labels */
 export type ListView = string;
 
+/** Real problems whose only fault is a missing place or category. They stay in plain view under the main list; the owner asked that CUMTA sees them. */
+export const IN_VIEW = ['No location', 'Uncategorised'];
+
 export const useMoreReports = () => {
   const { date, query } = useDay();
   const { match, picked } = useCategories();
@@ -88,14 +91,19 @@ const details = (x: MoreReport) => {
 };
 const headline = (x: MoreReport) => x.text.replace(/^\[Comment on video ".*?"\]\s*/s, '').split('\n')[0];
 
-export const MoreReports: React.FC<{ view: ListView; items: MoreReport[]; loading: boolean; failed: boolean; filter: React.ReactNode; onOpen: (incidentId: number) => void }> = ({
+export const MoreReports: React.FC<{ view: ListView; items: MoreReport[]; loading: boolean; failed: boolean; filter?: React.ReactNode; onOpen: (incidentId: number) => void }> = ({
   view, items, loading, failed, filter, onOpen,
 }) => {
-  const rows = view === 'ALL' ? items : items.filter((x) => x.state === view);
+  const under = view === '';                       // shown below the main list
+  const rows = under ? items.filter((x) => IN_VIEW.includes(x.state)) : view === 'ALL' ? items : items.filter((x) => x.state === view);
+  if (under && !rows.length) return null;
   return (
     <div className="bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm overflow-hidden w-full">
       <div className="p-3 lg:p-3.5 border-b border-[#DDE2E8] flex flex-wrap items-center justify-between gap-2.5">
-        <p className="text-xs text-[#5A6472] flex-1 min-w-[220px]">Complaints we keep but do not count as incidents, and why.</p>
+        <div className="flex-1 min-w-[220px]">
+          {under && <h2 className="text-sm font-bold text-[#14181F]">Also reported: place or category not confirmed ({rows.length})</h2>}
+          <p className="text-xs text-[#5A6472]">{under ? 'Problems people or papers reported that could not be put on the map. They are not in the counts above.' : 'Complaints we keep but do not count as incidents, and why.'}</p>
+        </div>
         {filter}
       </div>
       <div className="overflow-x-auto">

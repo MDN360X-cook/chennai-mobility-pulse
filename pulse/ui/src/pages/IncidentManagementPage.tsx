@@ -139,7 +139,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         </div>
       </div>
 
-      {view && <MoreReports view={view} items={more.items} loading={more.loading} failed={more.failed} filter={filter} onOpen={(id) => { window.location.hash = `#/incident/${id}`; }} />}
+      
       {!view && <IncidentTable
         listFilter={filter}
         incidents={incidents}
@@ -149,6 +149,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         nothingToday={!incidents.length}
         emptyHint={<SourcesRead />}
       />}
+      <MoreReports view={view} items={more.items} loading={more.loading} failed={more.failed} filter={view ? filter : undefined} onOpen={(id) => { window.location.hash = `#/incident/${id}`; }} />
 
     </div>
   );
