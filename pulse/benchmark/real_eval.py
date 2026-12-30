@@ -11,7 +11,7 @@ These posts were chosen on purpose (every accepted post, the known misses, and d
 system. They do not say what share of all complaints in Chennai is found.
 A missed real complaint is worse than an extra post, so recall is the first number.
 """
-import json, os, sys, tempfile
+import json, os, sqlite3, sys, tempfile, time
 from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 
@@ -97,7 +97,9 @@ def answers_of(con, keys):
             out[key] = {"kept": False, "incident": None, "sub_category": None, "place": None, "event_date": None, "stated": False, "verification": None, "why": raw["reject_reason"]}
     return out
 
-def run(posts, llm=None):
+CACHE = os.path.join(HERE, "run_cache.db")             # AI answers of earlier runs: an interrupted run goes on without asking twice (*.db is not in git)
+
+def run(posts, llm=None, cache=CACHE, pause=45):
     """All posts through the present code in an empty database, each batch at its own time. Outside checks (news search, rain) are off, so verdicts are not measured."""
     import pipeline as p
     real_db, keep = p.DB, (p.verify, p.datetime, p.llm_json, p.nominatim)
@@ -109,6 +111,11 @@ def run(posts, llm=None):
         if cols:
             con.execute(f"DELETE FROM {t}"); con.executemany(f"INSERT INTO {t} VALUES({','.join('?' * len(cols))})", [tuple(r) for r in src.execute(f"SELECT * FROM {t}")])
     con.commit(); src.close()
+    saved = sqlite3.connect(cache); saved.execute("CREATE TABLE IF NOT EXISTS llm_cache(key TEXT PRIMARY KEY, value TEXT, at TEXT)")
+    con.executemany("INSERT OR IGNORE INTO llm_cache VALUES(?,?,?)", saved.execute("SELECT * FROM llm_cache").fetchall()); con.commit()
+    def keep_answers():
+        con.commit()
+        saved.executemany("INSERT OR IGNORE INTO llm_cache VALUES(?,?,?)", [tuple(r) for r in con.execute("SELECT key, value, at FROM llm_cache")]); saved.commit()
     class Clock(datetime):
         at = None
         @classmethod
@@ -119,8 +126,17 @@ def run(posts, llm=None):
     calls = [0]
     ask = llm or keep[2]
     def counted(con, prompt):
-        calls[0] += 1
-        return ask(con, prompt)
+        before = con.execute("SELECT count(*) FROM llm_cache").fetchone()[0]
+        for n in range(6):                              # the limit per minute passes: wait, rather than let the keyword rules answer
+            out = ask(con, prompt)
+            if out is not None:
+                calls[0] += llm is not None or con.execute("SELECT count(*) FROM llm_cache").fetchone()[0] > before
+                keep_answers()
+                return out
+            if p._ai["until"] > time.time():
+                break
+            time.sleep(pause)
+        raise SystemExit("The free AI limit was reached. The answers so far are kept: run the same command again later.")
     p.llm_json = counted
     try:
         todo = sorted((x for x in posts if not x["text"].startswith("[Text from YouTube removed")), key=lambda x: x["posted_at"])
@@ -132,11 +148,10 @@ def run(posts, llm=None):
             con.commit()
             Clock.at = max(p.parse_time(x["posted_at"]) for x in part) + timedelta(minutes=5)
             p.process_batch(con)
-            if p._ai["until"] > __import__("time").time():
-                raise SystemExit(f"The free AI limit was reached after {i} posts. Nothing was saved. Run it again later.")
+            print(f"{i + len(part)} of {len(todo)} posts read, {calls[0]} AI calls", flush=True)
         return answers_of(con, [x["key"] for x in todo]), calls[0]
     finally:
-        con.close()
+        con.close(); saved.close()
         p.DB, (p.verify, p.datetime, p.llm_json, p.nominatim) = real_db, keep
 
 ROWS = [("keep_recall", "Real problems kept (recall)"), ("missed", "  real problems missed"), ("keep_precision", "Kept posts that are real (precision)"), ("kept_wrongly", "  posts kept wrongly"),
@@ -152,7 +167,7 @@ def main(args):
     d = load(POSTS)
     posts, ready = d["posts"], [x for x in d["posts"] if x["checked"]]
     if "--snapshot" in args:
-        import sqlite3, settings
+        import settings
         con = sqlite3.connect(f"file:{settings.DB}?mode=ro", uri=True); con.row_factory = sqlite3.Row
         got = answers_of(con, [x["key"] for x in posts])
         json.dump({"made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "what": "stored in the database", "answers": got}, open(BEFORE, "w", encoding="utf8"), ensure_ascii=False, indent=1)
@@ -165,7 +180,9 @@ def main(args):
         print(f"{calls} AI calls")
     if len(ready) < len(posts):
         print(f"PROVISIONAL: a person has checked {len(ready)} of {len(posts)} answers. These numbers use the suggested answers and must not be quoted.\n")
-    runs = [("Before", load(BEFORE)["answers"])] + [(n.removesuffix(".json"), load(os.path.join(HERE, n))["answers"]) for n in names]
+    if d.get("limits"):
+        print("Note: " + d["limits"] + "\n")
+    runs = [("Stored", load(BEFORE)["answers"])] + [(n.removesuffix(".json"), load(os.path.join(HERE, n))["answers"]) for n in names]
     out = {}
     for part in ("open", "hidden"):
         xs = [x for x in posts if x["part"] == part]

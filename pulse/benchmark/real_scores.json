@@ -1,6 +1,6 @@
 {
  "open": {
-  "Before": {
+  "Stored": {
    "posts": 129,
    "real_problems": 96,
    "kept": 90,
@@ -15,10 +15,26 @@
    "pair_recall": 0.961,
    "verdicts_right": 0.4,
    "verdicts": 10
+  },
+  "today_before_B3": {
+   "posts": 129,
+   "real_problems": 96,
+   "kept": 76,
+   "missed": 25,
+   "kept_wrongly": 5,
+   "keep_recall": 0.74,
+   "keep_precision": 0.934,
+   "sub_category": 0.69,
+   "place": 0.93,
+   "event_date": 0.972,
+   "pair_precision": 0.904,
+   "pair_recall": 0.626,
+   "verdicts_right": 0.062,
+   "verdicts": 16
   }
  },
  "hidden": {
-  "Before": {
+  "Stored": {
    "posts": 56,
    "real_problems": 33,
    "kept": 20,
@@ -33,6 +49,22 @@
    "pair_recall": 0.462,
    "verdicts_right": 0.333,
    "verdicts": 3
+  },
+  "today_before_B3": {
+   "posts": 56,
+   "real_problems": 33,
+   "kept": 22,
+   "missed": 13,
+   "kept_wrongly": 2,
+   "keep_recall": 0.606,
+   "keep_precision": 0.909,
+   "sub_category": 0.95,
+   "place": 1.0,
+   "event_date": 1.0,
+   "pair_precision": 0.857,
+   "pair_recall": 0.667,
+   "verdicts_right": 0.5,
+   "verdicts": 4
   }
  }
 }

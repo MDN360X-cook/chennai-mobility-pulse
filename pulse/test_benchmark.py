@@ -73,9 +73,15 @@ before = con.execute("SELECT count(*) FROM incidents").fetchone()[0], p.DB
 def ai(con, prompt):
     n = prompt.split("Posts:\n")[-1].count("Accident at Adyar")
     return {"results": [{"i": i, "is_mobility": True, "relevance": .9, "sub_category": "accident", "category": "accident", "location_mentions": ["Adyar"]} for i in range(n)]}
-out, calls = e.run(d["posts"][:12], llm=ai)
+busy = [None]                                                         # the first answer is "too many requests": it waits and asks again, no keyword rules
+out, calls = e.run(d["posts"][:12], llm=lambda c, q: busy.pop() if busy else ai(c, q), cache=os.path.join(tmp, "cache.db"), pause=0)
 assert len(out) == 12 and all(v["kept"] and v["sub_category"] == "accident" and v["place"] == "Adyar" for v in out.values()) and calls >= 2, (calls, list(out.values())[:2])
 assert (con.execute("SELECT count(*) FROM incidents").fetchone()[0], p.DB) == before and p.datetime is datetime
+
+try:
+    e.run(d["posts"][:3], llm=lambda c, q: None, cache=os.path.join(tmp, "cache.db"), pause=0); assert False
+except SystemExit as stop:
+    assert "limit" in str(stop) and p.datetime is datetime and p.DB == before[1]      # everything is put back
 
 # ---- YouTube texts leave this file after 30 days, answers stay; other posts are kept
 f = os.path.join(tmp, "yt.json"); old = (now - timedelta(days=31)).isoformat()
