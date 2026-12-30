@@ -65,7 +65,7 @@ Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds 
 - **Problem fixed:** `classify_report()` used lexical `token_sort_ratio`, which missed Tamil ↔ Tanglish ↔ English paraphrases of the same incident.
 - **How it works:**
   - **If `sentence-transformers` is installed:** uses `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` cosine similarity with an in-memory LRU cache (`threshold=0.82`).
-  - **Zero-dependency fallback (default):** cross-script concept matcher mapping English, Tanglish, and Tamil mobility terms (`waterlogging` = `thanni` = `தண்ணீர்`, etc.) + place matching (`threshold=0.72`). Refuses to merge opposing states (`ongoing` vs `resolved`).
+  - **Zero-dependency fallback (default):** cross-script concept matcher mapping English, Tanglish, and Tamil mobility terms (`waterlogging` = `thanni` = `தண்ணீர்`, etc.) + place matching (`threshold=0.85`, requires ≥2 concepts in common). Refuses to merge opposing states (`ongoing` vs `resolved`).
   - To enable full neural embeddings (optional):
     ```bash
     pip install sentence-transformers

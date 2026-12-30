@@ -458,7 +458,7 @@ _CONCEPTS: list[tuple[str, re.Pattern[str]]] = [
     ("signal", re.compile(r"\bsignal\w*|சிக்னல்", re.I)),
     ("tree", re.compile(r"fallen\s*tree|tree\s*fell|maram\s*vizhund|மரம்.*விழு", re.I)),
     ("breakdown", re.compile(r"break\s*down|broke\s*down|stalled|பழுத|நடுவழியில்", re.I)),
-    ("bus", re.compile(r"\bbus(?:es)?\b|\bmtc\b|பேருந்து|பஸ்", re.I)),
+    ("bus", re.compile(r"\bbus(?:es)?\b(?!\s*(?:stand|stop|shelter|bay|terminus))|\bmtc\b|பேருந்து|பஸ்", re.I)),
     ("metro", re.compile(r"\bmetros?\b|\bcmrl\b|மெட்ரோ", re.I)),
     ("train", re.compile(r"\btrains?\b|suburban|\bmrts\b|\bemus?\b|railway|ரயில்|இரயில்", re.I)),
     ("delay", re.compile(r"\blate\b|delay\w*|varala|varavae|not\s*arriv\w*|தாமத|வரவில்லை", re.I)),
@@ -517,6 +517,9 @@ def concept_similarity(a: str, b: str, gaz: Any = None) -> float:
     ca, cb = _concept_set(a), _concept_set(b)
     if not ca or not cb:
         return 0.0
+    # Require at least 2 mobility concepts in common before calling two posts duplicates
+    if len(ca & cb) < 2 and ca != cb:
+        return 0.0
     # Opposing resolution states should not be merged as duplicates
     if ("resolved" in ca) != ("resolved" in cb):
         return 0.0
@@ -542,7 +545,7 @@ def semantic_similarity(a: str, b: str, gaz: Any = None) -> float:
 def is_semantic_copy(a: str, b: str, gaz: Any = None, threshold: float | None = None) -> tuple[bool, float]:
     """Return (is_duplicate, score_0_to_100) across English, Tanglish, and Tamil."""
     using_emb = semantic_available()
-    thr = threshold if threshold is not None else (0.82 if using_emb else 0.72)
+    thr = threshold if threshold is not None else (0.82 if using_emb else 0.85)
     sim = semantic_similarity(a, b, gaz=gaz)
     return sim >= thr, round(sim * 100.0, 1)
 
