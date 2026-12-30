@@ -12,7 +12,8 @@ import { CategoriesPage } from './pages/CategoriesPage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { ToastProvider, useToast } from './components/ui/Toast';
 import { LiveDataProvider, useLive } from './api/LiveData';
-import { CategoryProvider, filterQuery, useCategories } from './api/Categories';
+import { CategoryBar } from './components/layout/CategoryBar';
+import { CategoryProvider, filterQuery, newLook, useCategories } from './api/Categories';
 import { LiveTrafficProvider } from './api/LiveTraffic';
 import { DayProvider, dmy, useDay } from './api/Day';
 import { DateBar } from './components/layout/DateBar';
@@ -191,6 +192,7 @@ function Dashboard() {
         />
 
         <DateBar />
+        {newLook() && ['overview', 'map', 'heat3d', 'incidents', 'analytics'].includes(currentPage) && <CategoryBar items={all} />}
 
         {live.failed && (
           <div role="alert" className="no-print px-6 py-2 bg-[#D12B1F]/10 border-b border-[#D12B1F]/30 text-xs text-[#9b1c13] flex items-center justify-between gap-4">

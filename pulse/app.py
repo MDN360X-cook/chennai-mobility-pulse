@@ -524,7 +524,7 @@ def api_boundary():
 @app.get("/api/taxonomy")
 def api_taxonomy():
     """The categories as staff arranged them, with labels, severity, authority and icons."""
-    return _with_db(lambda c: taxonomy.public())
+    return taxonomy.public()                         # held in memory: every page waits for it, and a change is taken over at once (categories.init)
 
 class CategoryChange(BaseModel):
     actor: str = ""

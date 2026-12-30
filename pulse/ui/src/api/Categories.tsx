@@ -38,9 +38,16 @@ export interface Categorised {
   kind?: string;
 }
 
-const NOWHERE = 'uncategorised';
+export const NOWHERE = 'uncategorised';
 /** bus, metro and train problems sit on a line or route; all others at a place */
 export const isTransit = (main?: string | null) => main === 'mtc_bus' || main === 'metro' || main === 'suburban';
+
+/** One fixed colour for each main category, on the tabs, the pins, the table and the charts. None of them is a severity colour (green, amber, orange, red) */
+const COLOURS: Record<string, string> = { general: '#3D4A5C', mtc_bus: '#0B7285', metro: '#1D6FE0', suburban: '#7B3FB3', [NOWHERE]: '#7A8594' };
+const SPARE = ['#A3326E', '#6B5B1E', '#2B5D8A'];          // categories that staff added, in their order
+export const mainColour = (main?: string | null) => COLOURS[main ?? ''] ?? SPARE[Math.max(0, TAX.mains.filter((m) => !COLOURS[m.id]).findIndex((m) => m.id === main)) % SPARE.length];
+/** the new category bar is shown only with look=new in the address, until it is approved */
+export const newLook = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('look') === 'new';
 
 let TAX: Taxonomy = { mains: [], icons: {}, from_old: {} };
 let SUBS: Record<string, SubCategory> = {};
@@ -89,6 +96,13 @@ interface Filter {
   reload: () => void;
   picked: string[];
   toggle: (id: string) => void;
+  /** one main category, or one of its kinds, and nothing else */
+  choose: (main: string, sub?: string) => void;
+  setLong: (on: boolean) => void;
+  icons: Taxonomy['icons'];
+  /** a page whose counts differ from the list's brings its own items for the category bar */
+  barItems: Categorised[] | null;
+  setBarItems: (items: Categorised[] | null) => void;
   clear: () => void;
   /** railway records of long-distance trains are shown too */
   long: boolean;
@@ -145,6 +159,8 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const picked = useMemo(() => raw.split(',').filter((id) => MAINS[id] || SUBS[id]), [raw, loaded]);
   const write = useCallback((ids: string[]) => setParam('cat', ids.join(',')), []);
   const clear = useCallback(() => write([]), [write]);
+  const choose = useCallback((main: string, sub?: string) => write(sub ? [main, sub] : [main]), [write]);
+  const [barItems, setBarItems] = useState<Categorised[] | null>(null);
   const toggle = useCallback(
     (id: string) => {
       const on = picked.includes(id);
@@ -167,8 +183,8 @@ export const CategoryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const match = useCallback((x: Categorised) => !subs || (!!x.sub && subs.has(x.sub)), [subs]);
 
   const value = useMemo<Filter>(
-    () => ({ ready, mains: TAX.mains, reload, picked, toggle, clear, long, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
-    [ready, loaded, reload, picked, toggle, clear, long, match, subs],
+    () => ({ ready, mains: TAX.mains, reload, picked, toggle, choose, clear, long, setLong: (on) => setParam('long', on ? '1' : ''), icons: TAX.icons, barItems, setBarItems, match, query: subs ? `&subs=${[...subs].join(',')}` : '' }),
+    [ready, loaded, reload, choose, barItems, picked, toggle, clear, long, match, subs],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };
@@ -187,6 +203,7 @@ export const CategoryFilter: React.FC<{ items: Categorised[]; className?: string
   };
   const pill = (on: boolean) =>
     `px-2 py-0.5 text-xs rounded-sm font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
+  if (newLook()) return null;                                // the bar above the page takes its place
   const open = mains.filter((m) => picked.includes(m.id) || m.subs.some((s) => picked.includes(s.id)));
   // Uncategorised and hidden categories take room only when something is in them
   const shown = mains.filter((m) => (m.id !== NOWHERE && !m.hidden) || open.includes(m) || items.some((x) => x.main === m.id));

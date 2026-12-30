@@ -9,7 +9,7 @@ import { outside, useBoundary } from '../api/boundary';
 import { getJSON } from '../api/LiveData';
 import { useDay } from '../api/Day';
 import { HoverCard, useHoverCard } from '../components/maps/HoverCard';
-import { CategoryFilter, mainOf, pairLabel, shortLabel, useCategories } from '../api/Categories';
+import { CategoryFilter, mainOf, newLook, pairLabel, shortLabel, useCategories } from '../api/Categories';
 
 /**
  * 3D density map. Incidents are binned into hexagons; each hexagon is raised into a column whose height and colour show how much
@@ -213,6 +213,11 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
   const [, moved] = useState(0);
 
   const typed = useMemo(() => points.map((p) => ({ ...p, sub: p.sub_category, main: mainOf(p.sub_category) })), [points]);
+  const { setBarItems } = useCategories();
+  useEffect(() => {
+    setBarItems(typed);
+    return () => setBarItems(null);
+  }, [typed, setBarItems]);
   const ofKind = useMemo(() => typed.filter(match), [typed, match]);
   const full = useMemo(() => bin(ofKind, size, metric), [ofKind, size, metric]);
   const fullMax = useMemo(() => Math.max(1e-9, ...full.map((c) => c.value)), [full]);
@@ -528,10 +533,12 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
           </div>
         </div>
 
-        <div>
-          <span className="font-semibold text-[#5A6472] block mb-1">Kind of problem</span>
-          <CategoryFilter compact items={typed} />
-        </div>
+        {!newLook() && (
+          <div>
+            <span className="font-semibold text-[#5A6472] block mb-1">Kind of problem</span>
+            <CategoryFilter compact items={typed} />
+          </div>
+        )}
 
         <div>
           <span className="font-semibold text-[#5A6472] block mb-1">Height shows</span>

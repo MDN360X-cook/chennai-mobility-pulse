@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';                 // bundled, so the map does not depend on another site
 import { Incident, Hotspot } from '../../types/mobility';
 import { AREA, CITY, outside, useBoundary } from '../../api/boundary';
-import { iconOf } from '../../api/Categories';
+import { NOWHERE, iconOf, mainColour, newLook, useCategories } from '../../api/Categories';
 import { VERIFICATION_LABEL } from '../../api/adapter';
 import { HoverCard, useHoverCard } from './HoverCard';
 import { LiveTrafficLabel, useLiveTraffic } from '../../api/LiveTraffic';
@@ -52,6 +52,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   className = '',
   compactLegend = false,
 }) => {
+  const { mains } = useCategories();
   // the legend explains only the icons that are on the map
   const legendTypes = [...new Map(incidents.map((i) => iconOf(i.sub ?? i.categoryRaw)).map((x) => [x.key, x])).values()];
   const [legendOpen, setLegendOpen] = useState(!compactLegend);
@@ -203,15 +204,18 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
         const sev = SEVERITY_COLORS[inc.severity] ?? '#14181F';
-        const size = isSelected ? 40 : 32;
+        // with the new category bar the pin has the category's colour and the ring around it the severity's
+        const cat = newLook();
+        const size = isSelected ? 40 : cat ? 34 : 32;
         const pinHtml = `
           <div style="position: relative; width: ${size}px; height: ${size}px;">
             ${isCritical ? `<div class="critical-pulse" style="position:absolute; inset:-8px; border-radius:50%; background:${sev}; opacity:.25;"></div>` : ''}
             <div style="
               position: relative; width: 100%; height: 100%; border-radius: 50%;
-              background: ${sev};
-              border: ${isSelected ? '3px solid #14181F' : '2px solid #FFFFFF'};
-              box-shadow: 0 1px 6px rgba(24, 50, 71, .5);
+              background: ${cat ? mainColour(inc.main) : sev};
+              border: ${cat ? `4px solid ${sev}` : isSelected ? '3px solid #14181F' : '2px solid #FFFFFF'};
+              box-shadow: ${cat ? `0 0 0 ${isSelected ? '3px #14181F' : '1.5px #FFFFFF'}, ` : ''}0 1px 6px rgba(24, 50, 71, .5);
+              box-sizing: border-box;
               display: flex; align-items: center; justify-content: center;
               cursor: pointer;
             ">${svgIcon(iconOf(inc.sub ?? inc.categoryRaw).svg, '#FFFFFF', isSelected ? 22 : 18)}</div>
@@ -229,7 +233,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         const zIndexOffset = isSelected ? 500 : { CRITICAL: 300, HIGH: 200, MEDIUM: 100 }[inc.severity as string] ?? 0;
         if (!inc.coordinates) return;                       // on a line, a route or the whole network: never a made-up pin
         // only the area is known: a dashed circle over it, not a pin that looks like an exact place. The small ring keeps it findable when zoomed out
-        const ring = { color: sev, weight: isSelected ? 3 : 2, dashArray: '5 4', fillColor: sev };
+        const ring = { color: sev, weight: isSelected ? 3 : 2, dashArray: '5 4', fillColor: newLook() ? mainColour(inc.main) : sev };
         const shapes: L.Layer[] =
           inc.facts?.exactness === 'Area only'
             ? [L.circle(inc.coordinates, { ...ring, radius: inc.radiusM, fillOpacity: 0.12 }), L.circleMarker(inc.coordinates, { ...ring, radius: isSelected ? 16 : 13, fillOpacity: 0.35 })]
@@ -457,8 +461,16 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             </div>
           ))}
         </div>
+        {newLook() && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="font-semibold text-[#14181F]">Colour</span>
+            {mains.filter((m) => m.id !== NOWHERE && !m.hidden).map((m) => (
+              <div key={m.id} className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full" style={{ background: mainColour(m.id) }} />{m.label}</div>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="font-semibold text-[#14181F]">Severity</span>
+          <span className="font-semibold text-[#14181F]">{newLook() ? 'Ring: severity' : 'Severity'}</span>
           {[['Low', '#0F8F47'], ['Medium', '#C77700'], ['High', '#E0540F'], ['Critical', '#D12B1F']].map(([name, col]) => (
             <div key={name} className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full border border-white" style={{ background: col, boxShadow: '0 0 0 1px rgba(24,50,71,.25)' }} />
