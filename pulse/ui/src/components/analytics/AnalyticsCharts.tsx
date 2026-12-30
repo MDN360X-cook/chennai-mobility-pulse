@@ -19,6 +19,7 @@ const STATUS_COLORS: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: '#1D6FE0',
   CORROBORATED: '#0F8F47',
   UNVERIFIED: '#9AA4B2',
+  PENDING: '#C9D0D9',
   CONFLICTING: '#C77700',
   REJECTED: '#D12B1F',
 };

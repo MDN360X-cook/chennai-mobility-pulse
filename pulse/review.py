@@ -84,7 +84,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             if sub:
                 con.execute("UPDATE incidents SET authority=? WHERE id=?", (p.authority_of(sub, g["lat"], g["lon"]), inc_id))
         # the claims were checked against the old category/place: check again
-        con.execute("UPDATE incidents SET verification='pending', verified_n=NULL WHERE id=?", (inc_id,))
+        con.execute("UPDATE incidents SET verification='pending', verified_n=NULL, verified_at=NULL WHERE id=?", (inc_id,))
         con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc_id,))
         new = old                                     # a correction is not a verdict
     elif action == "merge":
@@ -119,7 +119,7 @@ def _merge(con, src, dst_id):
     for k, v in json.loads(src["flags"] or "{}").items():
         flags[k] = flags.get(k) or bool(v)
     con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, "
-                "direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), verification='pending', verified_n=NULL, "
+                "direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), verification='pending', verified_n=NULL, verified_at=NULL, "
                 "updated_at=? WHERE id=?",
                 (src["first_seen"], src["last_seen"], json.dumps(flags), src["direction"], src["cause"], p.now_iso(), dst_id))
     p.recount(con, dst_id)

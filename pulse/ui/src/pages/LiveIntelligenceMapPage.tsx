@@ -201,6 +201,7 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
               <option value="AGENCY_CONFIRMED">Agency confirmed</option>
               <option value="CORROBORATED">Corroborated</option>
               <option value="UNVERIFIED">Unverified</option>
+              <option value="PENDING">Not checked yet</option>
               <option value="CONFLICTING">Conflicting</option>
             </select>
           </div>

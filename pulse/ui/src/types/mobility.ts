@@ -7,6 +7,7 @@ export type VerificationStatus =
   | 'AGENCY_CONFIRMED'
   | 'CORROBORATED'
   | 'UNVERIFIED'
+  | 'PENDING'
   | 'CONFLICTING'
   | 'REJECTED';
 
@@ -146,6 +147,8 @@ export interface Incident {
   direction?: string | null;
   cause?: string | null;
   independentCount: number;
+  /** the newspapers and channels that reported it, one entry each */
+  publishers: { name: string; url: string | null }[];
   authorCount: number;
   verifyReason?: string;
   completeness?: number;

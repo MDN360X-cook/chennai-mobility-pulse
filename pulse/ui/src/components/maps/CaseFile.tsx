@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
+import { Publishers } from '../incidents/IncidentDetailDrawer';
 import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
 
@@ -12,7 +13,7 @@ const SOURCE_NAME: Record<string, string> = {
 };
 const VERIF: Record<string, string> = {
   agency_confirmed: 'Confirmed by an agency', corroborated: 'Verified by other sources', unverified: 'Not yet verified',
-  conflicting: 'Sources disagree', pending: 'Pending',
+  conflicting: 'Sources disagree', pending: 'Not checked yet',
 };
 const LEVEL_COLOUR = ['', '#0F8F47', '#5A7D00', '#C77700', '#D9480F', '#D12B1F'];
 const BAND: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
@@ -59,6 +60,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
           <div>
             <p className="font-bold">{VERIF[pin.verification] ?? pin.verification}{pin.confidence != null && verified && ` · ${Math.round(pin.confidence * 100)}% confidence`}</p>
             <p className="text-xs text-[#5A6472]">{checked ? `${done} of ${checked} claims confirmed by something other than the report itself.` : 'No claims were checked yet.'}</p>
+            <Publishers list={pin.publishers} />
           </div>
         </div>
 

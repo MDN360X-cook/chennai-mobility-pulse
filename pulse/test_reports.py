@@ -49,13 +49,13 @@ def verdict(i):
 p.SOURCES = []; p.llm_json = lambda c, q: None
 jam, jam2 = "Velachery bus stand road is jammed", "Vehicles stuck for half an hour near Velachery"
 i = inc([("citizen", "aa", 30, jam), ("citizen", "bb", 20, jam2), ("citizen", "cc", 10, "Velachery traffic again")])
-assert i["n_reports"] == 3 and i["n_independent"] == 1 and verdict(i) == "unverified"         # one person, three reports
+assert i["n_reports"] == 3 and i["n_independent"] == 1 and verdict(i) == "pending"            # one person, three reports. Pending: the AI gave no answer here
 yes = lambda *l: {"status": "supported", "confidence": 0.9, "supporting": list(l), "contradicting": [], "quote": "Velachery", "note": ""}
 p.llm_json = lambda c, q: {"claims": {"issue": yes("R2"), "location": yes("R1", "R2")}}
 assert verdict(i) == "unverified"                                                             # not even when the AI says so
 assert verdict(inc([("news", "n1", 30, jam), ("citizen", "bb", 10, jam2)])) == "unverified"   # typing does not confirm the news
 p.llm_json = lambda c, q: None
-assert verdict(inc([("news", "n1", 30, jam), ("citizen", "bb", 10, jam2)])) == "unverified"
+assert verdict(inc([("news", "n1", 30, jam), ("citizen", "bb", 10, jam2)])) == "pending"
 assert verdict(inc([("citizen", "bb", 30, jam2), ("news", "n1", 10, jam)])) == "corroborated"  # news that came later confirms the typed one
 assert verdict(inc([("news", "n1", 30, jam), ("reddit", "r1", 10, jam2)])) == "corroborated"   # unchanged for real sources
 con.execute("DELETE FROM raw_posts")

@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
+import publishers, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -126,6 +126,8 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
             "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
             "AND source != 'tomtom' AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at DESC LIMIT 20", (inc["id"], until))]
+        d["publishers"] = publishers.listed(dict(r) for r in con.execute(
+            "SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at", (inc["id"], until)))
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
@@ -708,6 +710,7 @@ def _pin_card(inc):
         return {"id": d["id"], "category": d["category"], "sub_category": d["sub_category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
                 "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
+                "publishers": publishers.listed(dict(r) for r in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') ORDER BY posted_at", (d["id"],))),
                 "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
                 "timeline": {"first_seen": d["first_seen"], "last_seen": d["last_seen"], "status": d["status"], "status_note": d["status_note"],
                              "cause": d["cause"], "verified_at": d["verified_at"]},

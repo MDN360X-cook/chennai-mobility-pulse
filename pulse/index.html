@@ -87,7 +87,7 @@ const visible = i => (showFeed || !i.feed_only) && (!onlyYT || hasYT(i));   // f
 const when = t => t ? new Date(t).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m/60) + ' h ago'; };
-const label = c => (c || '').replace(/_/g, ' ');
+const label = c => c === 'pending' ? 'not checked yet' : (c || '').replace(/_/g, ' ');
 const CLAIM_NAMES = {issue:'Issue', location:'Place', time:'Time', cause:'Cause', service_impact:'Impact'};
 const solid = v => v === 'corroborated' || v === 'agency_confirmed';
 

@@ -57,6 +57,7 @@ export interface BackendIncident {
   n_reports: number;
   n_sources: number;
   n_independent?: number;
+  publishers?: { name: string; url: string | null }[];
   severity: number;
   severity_band: string;
   authority?: string;
@@ -115,13 +116,14 @@ const VERIFICATION: Record<string, VerificationStatus> = {
   unverified: 'UNVERIFIED',
   conflicting: 'CONFLICTING',
   rejected: 'REJECTED',
-  pending: 'UNVERIFIED',
+  pending: 'PENDING',
 };
 
 export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: 'Agency confirmed',
   CORROBORATED: 'Corroborated',
   UNVERIFIED: 'Unverified',
+  PENDING: 'Not checked yet',
   CONFLICTING: 'Conflicting',
   REJECTED: 'Rejected',
 };
@@ -131,6 +133,7 @@ export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: 'text-[#1D6FE0] bg-[#1D6FE0]/10',
   CORROBORATED: 'text-[#0F8F47] bg-[#0F8F47]/10',
   UNVERIFIED: 'text-[#5A6472] bg-[#E8ECF1]',
+  PENDING: 'text-[#5A6472] bg-[#FFFFFF] border border-[#C9D0D9]',
   CONFLICTING: 'text-[#C77700] bg-[#C77700]/10',
   REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',
 };
@@ -344,6 +347,7 @@ export function toIncident(inc: BackendIncident): Incident {
     statusLabel: inc.status ?? 'unknown',
     relatedReportCount: inc.n_reports,
     independentCount: inc.n_independent ?? 0,
+    publishers: inc.publishers ?? [],
     authorCount: inc.n_sources,
     dataOrigin,
     authority: inc.authority,

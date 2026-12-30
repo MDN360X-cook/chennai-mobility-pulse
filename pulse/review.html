@@ -52,7 +52,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 const $ = id => document.getElementById(id);
 const when = t => t ? new Date(t).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const label = c => (c || '').replace(/_/g, ' ');
+const label = c => c === 'pending' ? 'not checked yet' : (c || '').replace(/_/g, ' ');
 let Q = [], META = {categories: [], places: []};
 try { $('actor').value = localStorage.getItem('reviewer') || ''; } catch (e) {}
 $('actor').onchange = () => { try { localStorage.setItem('reviewer', $('actor').value); } catch (e) {} };

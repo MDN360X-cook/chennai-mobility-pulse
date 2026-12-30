@@ -137,6 +137,9 @@ def update_incident(con, inc_id, today=None):
         elif old and new is None and act and act["action"] in ("reject", "merge"):
             con.execute("DELETE FROM incident_days WHERE incident_id=? AND date=?", (inc_id, d))
             _log(con, d, inc_id, "correction", f"{act['actor']}: {act['action']}, was {tx.label(old['sub_category'])}, {old['place']}")
+        elif old and new and old["verification"] == "pending" and new["verification"] != "pending":
+            _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("verification", "verify_confidence")}}, old["added_at"])
+            _log(con, d, inc_id, "checked_later", f"checked after the day was closed: {new['verification']}")
         elif old and new and act and act["action"] == "correct" and any(old[k] != new[k] for k in ("sub_category", "place")):
             _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("main_category", "sub_category", "place")}}, old["added_at"])
             _log(con, d, inc_id, "correction", f"{act['actor']}: {tx.label(old['sub_category'])}, {old['place']} -> {tx.label(new['sub_category'])}, {new['place']}")

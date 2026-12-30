@@ -14,6 +14,7 @@ export interface PinCard {
   road: { road: string; ward: string; zone: string; locality: string; exact: boolean; distance_m: number } | null;
   assessment: { level: number | null; label: string; score: number | null; confidence: number; provisional: boolean } | null;
   confidence: number | null;
+  publishers: { name: string; url: string | null }[];
   best?: boolean;                // the pin with the most real, different-kind evidence behind it
   strength: number;
   claims: { claim: string; claimed: string; status: 'supported' | 'contradicted' | 'unverified'; confidence: number; note: string;
@@ -27,7 +28,7 @@ export interface PinCard {
 export const BAND_COLOUR: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
 const VERIF: Record<string, string> = {
   agency_confirmed: 'Confirmed by an agency', corroborated: 'Backed by other sources', unverified: 'Not yet verified',
-  conflicting: 'Sources disagree', pending: 'Pending',
+  conflicting: 'Sources disagree', pending: 'Not checked yet',
 };
 
 /** Loads the pinned incidents and keeps them fresh. Pins are permanent: they are not part of the 3-hour active window. */

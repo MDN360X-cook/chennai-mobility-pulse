@@ -117,6 +117,20 @@ export const WardInfo: React.FC<{ id: string; place: string }> = ({ id, place })
   );
 };
 
+/** "Reported by 9 publishers", each with a link to its report. */
+export const Publishers: React.FC<{ list: { name: string; url: string | null }[] }> = ({ list }) =>
+  list.length === 0 ? null : (
+    <p className="text-xs text-[#5A6472]">
+      <strong className="text-[#14181F]">Reported by {list.length} publisher{list.length === 1 ? '' : 's'}:</strong>{' '}
+      {list.map((p, i) => (
+        <React.Fragment key={p.name}>
+          {i > 0 && ', '}
+          {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{p.name}</a> : p.name}
+        </React.Fragment>
+      ))}
+    </p>
+  );
+
 interface Factor { name: string; weight: number; score: number | null; note: string; source: string }
 interface Assessment {
   group: string; score: number | null; level: number | null; label: string; coverage: number; confidence: number;
@@ -262,6 +276,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           <span className={`text-xs font-semibold px-2.5 py-1 rounded-sm ${VERIFICATION_STYLE[incident.verificationStatus]}`}>
             {VERIFICATION_LABEL[incident.verificationStatus]}
           </span>
+          {incident.publishers.length > 0 && <span className="text-xs text-[#5A6472]">Reported by {incident.publishers.length} publisher{incident.publishers.length === 1 ? '' : 's'}</span>}
         </div>
         <PinButton incident={incident} className="ml-auto" />
         <button
@@ -367,6 +382,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <p className="text-xs text-[#5A6472]">
                 {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'}.
               </p>
+              <Publishers list={incident.publishers} />
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-sm">

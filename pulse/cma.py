@@ -75,6 +75,13 @@ ELSEWHERE = re.compile(r"madurai|மதுரை|trichy|tiruchi|திருச�
                        r"vellore|வேலூர்|puducherry|pondicherry|புதுச்சேரி|புதுவை|villupuram|viluppuram|விழுப்புரம்|cuddalore|கடலூர்|thanjavur|தஞ்சாவூர்|தஞ்சை|kanniyakumari|kanyakumari|nagercoil|dindigul|திண்டுக்கல்|"
                        r"krishnagiri|hosur|dharmapuri|karur|tiruvannamalai|திருவண்ணாமலை|bengaluru|bangalore|பெங்களூர|hyderabad|mumbai|\bdelhi\b|kochi|tirupati|திருப்பதி", re.I)
 
+FAR = re.compile(r"srinagar|kashmir|dal lake|jammu|kolkata|howrah|\bpune\b|nagpur|ahmedabad|surat\b|jaipur|lucknow|patna|bhopal|indore|noida|gurgaon|gurugram|chandigarh|guwahati|"
+                 r"visakhapatnam|vijayawada|thiruvananthapuram|kozhikode|mangal(?:uru|ore)|mysuru|mysore|goa\b|odisha|bhubaneswar|ஸ்ரீநகர்|காஷ்மீர்|மும்பை|டெல்லி|கொச்சி", re.I)
+
+def another_city(text):
+    """Does the text name another city, and nothing that ties it to this area?"""
+    return bool(ELSEWHERE.search(text or "") or FAR.search(text or "")) and not CLUE.search(text or "")
+
 def about(text, local=False):
     """Does something in the text, or the feed it came from, tie it to this area?"""
     return bool(CLUE.search(text or "")) or local

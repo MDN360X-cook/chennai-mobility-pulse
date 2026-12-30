@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import planned, story
+import planned, publishers, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -703,6 +703,17 @@ def where(inc):
     """The place as the AI judge and a reader should see it: "Whole network" alone does not say whose."""
     return f"the whole Chennai {tx.MAIN_LABEL[inc['main_category']]} network" if inc.get("scope") == "network" and inc.get("main_category") else inc["place"]
 
+def is_here(inc, item):
+    """Outside evidence has to be about this area: an article on a lake in Srinagar says nothing about Adyar."""
+    text = item.get("text") or ""
+    if item["source"] in ("weather", "official", "railway") or "distance_m" in item:
+        return True
+    place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
+    named = inc["place"].lower() in text.lower() or bool(place and any(rx.search(text.lower()) for _, rx in place["rx"]))
+    if cma.another_city(text):
+        return named and not cma.FAR.search(text)
+    return named or not has_place(inc) or bool(cma.CLUE.search(text)) or GAZ.match(text, fuzzy=False) is not None
+
 class LocalCorpus(EvidenceSource):
     """Everything the collectors already gathered from OTHER platforms, published around the time of the incident."""
     name = "collected_posts"
@@ -853,11 +864,11 @@ def incident_claims(con, inc):
     """What the incident's reports assert, claim by claim, and who asserted it (copies add nothing)."""
     out = {c: [] for c in CLAIMS}
     first = None
-    for row in con.execute("SELECT source, author_hash, text, analysis, posted_at FROM incident_reports "
+    for row in con.execute("SELECT source, author_hash, text, url, analysis, posted_at FROM incident_reports "
                            "WHERE incident_id=? AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc["id"],)):
         a = json.loads(row["analysis"] or "{}")
         cl = a.get("claims") or {}
-        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"]}
+        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"], "origin": publishers.origin(dict(row))}
         first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
         out["location"].append({**who, "text": cl.get("location") or where(inc)})
@@ -890,6 +901,8 @@ def check_claims(con, inc, claims, reports, evidence):
     who = lambda x: (x["source"], (x["author_hash"] or "")[:6])
     # Typed reports are left out: anyone can send several, so they never confirm each other or anything else.
     asserters = {c: {(a["source"], a["author"]) for a in v if a["source"] not in TYPED} for c, v in claims.items()}
+    # One paper's site, its Google News entry and its video are one voice, and so are a video and the comments under it.
+    origins = {c: {a.get("origin", (a["source"], a["author"])) for a in v if a["source"] not in TYPED} - {None} for c, v in claims.items()}
     # The other way round is fine: news published after someone typed the report confirms it. News from before it may be what they copied.
     def typed_first(c):
         typed = [a["at"] for a in claims[c] if a["source"] == "citizen" and a.get("at")]
@@ -910,6 +923,7 @@ def check_claims(con, inc, claims, reports, evidence):
             for i, x in enumerate(evidence)) or "(none)"
         out = llm_json(con, CLAIM_PROMPT % (tx.label(inc.get("sub_category") or inc["category"]), where(inc), ist(inc["first_seen"]), ist(inc["last_seen"]),
                                             claims_block, reports_block, evidence_block))
+        inc["_no_ai"] = out is None
         for c, v in ((out or {}).get("claims") or {}).items():
             if c not in res or not isinstance(v, dict) or v.get("status") not in ("supported", "contradicted", "unverified"):
                 continue
@@ -918,6 +932,8 @@ def check_claims(con, inc, claims, reports, evidence):
             sup = [l for l in sup if (r_lab.get(l) or e_lab.get(l))["source"] not in TYPED]
             if len(asserters[c]) == 1 and not typed_first(c):      # a post never supports its own claim
                 sup = [l for l in sup if not (l in r_lab and who(r_lab[l]) in asserters[c])]
+            if len(origins[c]) <= 1 and not typed_first(c):
+                sup = [l for l in sup if publishers.origin(r_lab.get(l) or e_lab.get(l)) not in origins[c] | {None}]
             sup = [l for l in sup if fits(c, e_lab.get(l) or r_lab.get(l))]
             status = v["status"]
             if status == "supported" and not sup:
@@ -941,12 +957,23 @@ def check_claims(con, inc, claims, reports, evidence):
     for c in ("issue", "location"):
         if c not in res or res[c]["status"] == "contradicted":
             continue
-        n = len(asserters[c])
+        n = len(origins[c])
         if n >= 2 and res[c]["status"] != "supported":
             res[c] = _claim("supported", min(0.5 + 0.1 * (n - 2), 0.75), f"{n} independent reports agree",
                             [l for l, x in r_lab.items() if x["source"] not in TYPED])
         elif n == 1 and typed_first(c) and res[c]["status"] != "supported":
             res[c] = _claim("supported", 0.5, "Another source reported it after the typed report", [l for l, x in r_lab.items() if x["source"] not in TYPED])
+
+    # the cause and the day: when 2 or more independent publishers state the same one, no AI is needed to say that they agree
+    stated = [(l, x) for l, x in r_lab.items() if x["source"] not in TYPED] + [(l, e_lab[l]) for l in (res.get("issue") or {}).get("supporting", []) if l in e_lab]
+    say = lambda by: f"{len(by)} independent publishers state it: " + ", ".join(list(by)[:4]) + (" and others" if len(by) > 4 else "")
+    if "cause" in res and res["cause"]["status"] != "contradicted":
+        for a in claims["cause"]:
+            if (hit := publishers.same_cause(a["text"], stated)):
+                res["cause"] = _claim("supported", min(0.6 + 0.05 * len(hit[1]), 0.85), f"{say(hit[1])} ({hit[0]})", list(hit[1].values()))
+                break
+    if "time" in res and res["time"]["status"] != "contradicted" and (hit := publishers.same_day(stated, parse_time)):
+        res["time"] = _claim("supported", min(0.6 + 0.05 * len(hit[1]), 0.85), f"{say(hit[1])} ({hit[0].day} {hit[0]:%B})", list(hit[1].values()))
 
     # the time: the closest item by someone else that supports the issue, compared with the moment of the first report
     if "time" in res and res["time"]["status"] == "unverified" and "issue" in res:
@@ -1011,11 +1038,16 @@ def verify(con, inc):
     reports = [dict(r) for r in con.execute("SELECT source, author_hash, text, url, posted_at AS time FROM incident_reports WHERE incident_id=? "
                                             "AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 "
                                             "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
+    evidence = [e for e in evidence if is_here(inc, e)]
+    videos = {story.video_id(r["url"]) for r in reports} - {None}
+    evidence = [e for e in evidence if story.video_id(e.get("url")) not in videos]           # the video itself, or another comment under it
     # a copy of the incident's own posts is not outside evidence
     evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
     claims = incident_claims(con, inc)
     res = check_claims(con, inc, claims, reports, evidence) if claims else {}
     status, conf = overall_status(res) if res else ("unverified", 0.3)
+    if status == "unverified" and inc.get("_no_ai"):
+        status = "pending"                          # the AI could not be asked: that is not a verdict. verify_new() tries again
     if status == "corroborated" and not any("official" in v["sources"] for v in res.values()):
         conf = min(conf, 0.75)                      # citizen/news support alone never reaches official-level confidence
 
@@ -1034,6 +1066,8 @@ def verify(con, inc):
     mark = {"supported": "✔", "contradicted": "✘", "unverified": "?"}
     reason = ", ".join(f"{CLAIM_NAMES[c]} {mark[v['status']]}" for c, v in res.items())
     reason = f"{reason} ({done} of {len(res)} claims verified)" if res else "No claims to verify."
+    if status == "pending":
+        reason = "Not checked yet: waiting for the AI limit."
 
     con.execute("DELETE FROM claim_checks WHERE incident_id=?", (inc["id"],))
     for c, v in res.items():
@@ -1898,9 +1932,12 @@ def nothing_waiting(con):
     return not con.execute("SELECT 1 FROM raw_posts WHERE processed=0 LIMIT 1").fetchone()
 
 def verify_new(con):
-    """Incidents filed through the form arrive here already sorted and placed; they still need to be checked against other sources."""
-    rows = con.execute("SELECT * FROM incidents WHERE verified_at IS NULL AND " + OPEN_SQL + " AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
-                       + PEOPLE + " LIMIT 5", (_since(hours=ACTIVE_HOURS),)).fetchall()
+    """Every incident is checked at least once, whatever its age: one filed through the form, one from an older day, one that a reviewer
+    corrected or merged. One that the AI limit stopped is tried again after half an hour."""
+    if time.time() < _ai["until"]:
+        return 0
+    rows = con.execute("SELECT * FROM incidents WHERE (verified_at IS NULL OR verification='pending' AND verified_at < ?) AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
+                       + PEOPLE + " ORDER BY last_seen DESC LIMIT 5", (_since(hours=0.5),)).fetchall()
     for inc in rows:
         verify(con, dict(inc)); con.commit()
     return len(rows)
