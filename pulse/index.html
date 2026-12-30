@@ -93,6 +93,20 @@ const solid = v => v === 'corroborated' || v === 'agency_confirmed';
 
 const fadeOpacity = inc => .2 + .45 * Math.max(0, 1 - (Date.now() - new Date(inc.last_seen)) / 60000 / 180);   // older = fainter
 
+// the card over a marker stays while the mouse is on the marker or on the card, and opens the details when clicked
+const card = L.popup({autoPan: false, closeButton: true, offset: [0, -6]});
+let cardTimer = 0;
+const closeCardSoon = () => { clearTimeout(cardTimer); cardTimer = setTimeout(() => map.closePopup(card), 450); };
+function openCard(m, inc) {
+  clearTimeout(cardTimer);
+  const p = map.latLngToContainerPoint(m.getLatLng());
+  const here = [...incidents.values()].filter(o => o.lat != null && visible(o) && map.latLngToContainerPoint([o.lat, o.lon]).distanceTo(p) <= 12);
+  const box = document.createElement('div');
+  box.innerHTML = here.map(o => `<div style="cursor:pointer;padding:3px 0" onclick="map.closePopup(card);show(${o.id})"><b>${esc(label(o.category))} · ${esc(o.place)}</b><br><span>${o.severity_band} · ${esc(label(o.verification))} · <u>View details</u></span></div>`).join('');
+  box.onmouseenter = () => clearTimeout(cardTimer); box.onmouseleave = closeCardSoon;
+  card.setLatLng(m.getLatLng()).setContent(box).openOn(map);
+}
+
 function upsert(inc) {
   if (inc.verification === 'rejected' || inc.review_status === 'merged') {   // ruled out or merged away: off the map
     incidents.delete(inc.id);
@@ -108,7 +122,7 @@ function upsert(inc) {
   if (inc.lat == null) return;                               // a line or network problem has no pin
   if (!m) { m = L.circleMarker([inc.lat, inc.lon], style).on('click', () => show(inc.id)); markers.set(inc.id, m); }
   else { m.setStyle(style); m.setRadius(style.radius); m.setLatLng([inc.lat, inc.lon]); }
-  m.bindTooltip(`${label(inc.category)} · ${esc(inc.place)}`);
+  m.off('mouseover mouseout').on('mouseover', () => openCard(m, inc)).on('mouseout', closeCardSoon);
   applyVisibility(inc);
 }
 

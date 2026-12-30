@@ -8,7 +8,8 @@ import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
 import { outside, useBoundary } from '../api/boundary';
 import { getJSON } from '../api/LiveData';
 import { useDay } from '../api/Day';
-import { CategoryFilter, mainOf, pairLabel, useCategories } from '../api/Categories';
+import { HoverCard, useHoverCard } from '../components/maps/HoverCard';
+import { CategoryFilter, mainOf, pairLabel, shortLabel, useCategories } from '../api/Categories';
 
 /**
  * 3D density map. Incidents are binned into hexagons; each hexagon is raised into a column whose height and colour show how much
@@ -91,7 +92,11 @@ function hexPolygon(q: number, r: number, s: number): [number, number][] {
   return ring;
 }
 
+/** the same bands as pipeline.band() */
+const bandOf = (s: number): [string, string] => (s >= 75 ? ['CRITICAL', '#D12B1F'] : s >= 55 ? ['HIGH', '#E0540F'] : s >= 30 ? ['MEDIUM', '#C77700'] : ['LOW', '#0F8F47']);
+
 interface Cell {
+  ids: number[];
   q: number;
   r: number;
   value: number;
@@ -110,10 +115,11 @@ function bin(points: Point[], size: number, metric: Metric): Cell[] {
     const key = `${q},${r}`;
     let c = cells.get(key);
     if (!c) {
-      c = { q, r, value: 0, n: 0, reports: 0, places: new Map(), cats: new Map(), center: toLonLat(size * Math.sqrt(3) * (q + r / 2), size * 1.5 * r) };
+      c = { ids: [], q, r, value: 0, n: 0, reports: 0, places: new Map(), cats: new Map(), center: toLonLat(size * Math.sqrt(3) * (q + r / 2), size * 1.5 * r) };
       cells.set(key, c);
     }
     c.n += 1;
+    c.ids.push(p.id);
     c.reports += p.n_reports;
     c.value += metric === 'heat' ? (p.severity || 0) / 100 : metric === 'count' ? 1 : p.n_reports;
     c.places.set(p.place, (c.places.get(p.place) ?? 0) + 1);
@@ -158,7 +164,7 @@ function toFeats(cells: Cell[], size: number, max: number, hotKeys: Set<string>,
 
 const asFeature = (f: Feat, h: number): GeoJSON.Feature<GeoJSON.Polygon> => ({
   type: 'Feature',
-  properties: { t: f.t, h, ...f.props },
+  properties: { key: f.key, t: f.t, h, ...f.props },
   geometry: { type: 'Polygon', coordinates: [f.ring] },
 });
 
@@ -175,7 +181,7 @@ const CITY = { center: [80.235, 13.04] as [number, number], zoom: 10.7, pitch: 5
 const HOME = { center: [79.98, 12.98] as [number, number], zoom: 8.9, pitch: 45, bearing: -12 };
 const WIDE = { center: [79.98, 13.0] as [number, number], zoom: 8.2, pitch: 0, bearing: 0 };
 
-export const Map3DPage: React.FC = () => {
+export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: string) => void }> = ({ onOpenIncident }) => {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -198,6 +204,12 @@ export const Map3DPage: React.FC = () => {
   const boundary = useBoundary();
   const [replay, setReplay] = useState<{ from: number; to: number } | null>(null);
   const [cut, setCut] = useState(0);
+
+  // the card over a column. While it is open the map stops turning, or the column would move away from the mouse
+  const { card, show, keep, leave, close } = useHoverCard<{ key: string; at: maplibregl.LngLatLike }>();
+  const cardOpen = useRef(false);
+  cardOpen.current = !!card;
+  const [, moved] = useState(0);
 
   const typed = useMemo(() => points.map((p) => ({ ...p, sub: p.sub_category, main: mainOf(p.sub_category) })), [points]);
   const ofKind = useMemo(() => typed.filter(match), [typed, match]);
@@ -292,29 +304,29 @@ export const Map3DPage: React.FC = () => {
     m.on('touchstart', stop);
     m.on('wheel', stop);
 
-    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14 });
+    let over = '';
     for (const layer of ['cells-3d', 'hot-3d']) {
       m.on('mousemove', layer, (e) => {
-        const f = e.features?.[0];
-        if (!f) return;
+        const key = e.features?.[0]?.properties?.key as string | undefined;
+        if (!key) return;
         m.getCanvas().style.cursor = 'pointer';
-        const p = f.properties as Record<string, string | number>;
-        popup
-          .setLngLat(e.lngLat)
-          .setHTML(
-            `<div style="font:12px/1.4 Inter,system-ui,sans-serif;color:#14181F">
-               <strong>${p.places || 'Area'}</strong><br/>
-               <span style="color:#5A6472">${p.n} incident${Number(p.n) === 1 ? '' : 's'} · ${p.reports} report${Number(p.reports) === 1 ? '' : 's'}</span><br/>
-               <span style="color:#5A6472">Mostly ${p.category}</span>
-             </div>`,
-          )
-          .addTo(m);
+        if (key !== over) show({ key, at: e.lngLat });     // it stays where it opened: a card that follows the mouse cannot be clicked
+        else keep();
+        over = key;
       });
       m.on('mouseleave', layer, () => {
         m.getCanvas().style.cursor = '';
-        popup.remove();
+        over = '';
+        leave();
       });
     }
+    m.on('click', (e) => {
+      const layers = ['hot-3d', 'cells-3d'].filter((l) => m.getLayer(l));
+      const key = m.queryRenderedFeatures(e.point, { layers })[0]?.properties?.key as string | undefined;
+      if (key) show({ key, at: e.lngLat }, true);
+      else close();
+    });
+    m.on('move', () => cardOpen.current && moved((n) => n + 1));
 
     // one animation loop: columns growing, the hottest ones breathing, the camera turning
     let raf = 0;
@@ -325,7 +337,7 @@ export const Map3DPage: React.FC = () => {
       const dt = Math.min(64, now - last);
       last = now;
       if (!ready.current) return;
-      if (spinRef.current) m.setBearing(m.getBearing() + dt * 0.006);          // 6 degrees a second
+      if (spinRef.current && !cardOpen.current) m.setBearing(m.getBearing() + dt * 0.006);          // 6 degrees a second
 
       const k = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt / 230);
       let moving = false;
@@ -460,6 +472,10 @@ export const Map3DPage: React.FC = () => {
     setReplay({ from, to: Math.max(...times) });
   };
 
+  const cardCell = card && cells.find((c) => `${c.q},${c.r}` === card.key);
+  const cardPoints = cardCell ? typed.filter((p) => cardCell.ids.includes(p.id)).sort((a, b) => b.severity - a.severity) : [];
+  const cardAt = card && map.current ? map.current.project(card.at) : null;
+
   const fly = (c: Cell) => map.current?.flyTo({ center: c.center, zoom: 12.6, pitch: 62, duration: 1400 });
   const reset = () => map.current?.flyTo({ ...HOME, duration: 1200 });
   const max = Math.max(0, ...cells.map((c) => c.value));
@@ -470,6 +486,28 @@ export const Map3DPage: React.FC = () => {
   return (
     <div className="relative w-full h-full min-h-[480px] overflow-hidden bg-[#E6EBF1]">
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
+      {cardCell && cardAt && cardPoints.length > 0 && (
+        <HoverCard
+          at={cardAt}
+          box={{ w: box.current?.clientWidth ?? 0, h: box.current?.clientHeight ?? 0 }}
+          heading={`${top(cardCell.places).join(', ')} · ${cardCell.n} incident${cardCell.n === 1 ? '' : 's'}, ${cardCell.reports} report${cardCell.reports === 1 ? '' : 's'}`}
+          items={cardPoints.map((p) => ({
+            id: String(p.id),
+            title: `${shortLabel(p.sub_category ?? p.category)} at ${p.place}`,
+            detail: `First reported ${new Date(p.first_seen).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} · ${p.n_reports} report${p.n_reports === 1 ? '' : 's'}`,
+            severity: bandOf(p.severity)[0],
+            colour: bandOf(p.severity)[1],
+          }))}
+          onOpen={(id) => {
+            const p = cardPoints.find((x) => String(x.id) === id);
+            close();
+            if (p) onOpenIncident(id, p.first_seen);
+          }}
+          onEnter={keep}
+          onLeave={leave}
+          onClose={close}
+        />
+      )}
       <LiveTrafficLabel className="absolute bottom-8 right-4 z-10 max-w-[260px]" />
 
       <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">

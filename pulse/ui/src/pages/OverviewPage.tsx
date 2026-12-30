@@ -172,7 +172,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           <div className="mt-2 flex items-center justify-between text-xs text-[#5A6472]">
-            <span>Click a marker for details</span>
+            <span>Rest the mouse on a marker, or click it, for details</span>
             <span className="font-medium text-[#14181F]">OpenStreetMap</span>
           </div>
         </div>

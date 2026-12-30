@@ -132,6 +132,28 @@ function Dashboard() {
       go(`incident/${id}`);
     } else toast(day.isToday ? `Incident #${id} is not in today's record.` : `Incident #${id} is not in the record of ${dmy(day.date)}.`, 'error');
   };
+  // the 3D map also shows earlier days: go to the date the problem was first reported, then open it once that day's record has arrived
+  const [waiting, setWaiting] = useState<{ id: string; date: string } | null>(null);
+  const openFromMap = (id: string, firstSeen: string) => {
+    if (live.incidents.some((i) => i.id === id)) return openIncident(id);
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(firstSeen));
+    setWaiting({ id, date });
+    day.setDate(date);
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    if (day.date === waiting.date && live.incidents.some((i) => i.id === waiting.id)) {
+      setWaiting(null);
+      setSelectedId(waiting.id);
+      go(`incident/${waiting.id}`);
+      return;
+    }
+    const t = setTimeout(() => {
+      setWaiting(null);
+      toast(`Incident #${waiting.id} is not in the record of ${dmy(waiting.date)}.`, 'error');
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [waiting, day.date, live.incidents, toast]);
   const closeIncident = () => go(under.current ?? 'incidents');
 
 
@@ -187,9 +209,7 @@ function Dashboard() {
               all={all}
               incidents={incidents}
               hotspots={live.hotspots}
-              onSelectIncident={(inc) => {
-                select(inc);
-              }}
+              onSelectIncident={(inc) => openIncident(inc.id)}
               onNavigateToMap={() => go('map')}
               onNavigateToIncidents={() => go('incidents')}
               onNavigateToCommitments={() => go('commitments')}
@@ -209,7 +229,7 @@ function Dashboard() {
 
           {currentPage === 'heat3d' && (
             <Suspense fallback={<div className="p-6 text-sm text-[#5A6472]">Loading 3D map…</div>}>
-              <Map3DPage />
+              <Map3DPage onOpenIncident={openFromMap} />
             </Suspense>
           )}
 

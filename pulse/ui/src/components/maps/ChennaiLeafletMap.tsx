@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { lineShape, useTransit } from '../../api/transit';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';                 // bundled, so the map does not depend on another site
 import { Incident, Hotspot } from '../../types/mobility';
 import { AREA, CITY, outside, useBoundary } from '../../api/boundary';
 import { iconOf } from '../../api/Categories';
+import { VERIFICATION_LABEL } from '../../api/adapter';
+import { HoverCard, useHoverCard } from './HoverCard';
 import { LiveTrafficLabel, useLiveTraffic } from '../../api/LiveTraffic';
 import { ZoomIn, ZoomOut, RotateCcw, Layers, MapPin } from 'lucide-react';
 
@@ -23,6 +26,9 @@ interface ChennaiLeafletMapProps {
   /** small maps start with the legend collapsed */
   compactLegend?: boolean;
 }
+
+/** pins closer than this many pixels cover each other: the card lists all of them */
+const SAME_SPOT_PX = 20;
 
 const SEVERITY_COLORS: Record<string, string> = {
   LOW: '#0F8F47',
@@ -55,6 +61,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
   const hotspotsLayerRef = useRef<L.LayerGroup | null>(null);
   const boundaryLayerRef = useRef<L.LayerGroup | null>(null);
   const pinsLayerRef = useRef<L.LayerGroup | null>(null);
+
+  // the card over a pin or a line. It belongs to the map, not to the pin, so redrawing the pins every minute does not close it
+  const { card, show, keep, leave, close } = useHoverCard<{ ids: string[]; at: L.LatLngExpression }>();
+  const [, moved] = useState(0);                            // the card follows its pin when the map moves
+  const onSelect = useRef(onSelectIncident);
+  onSelect.current = onSelectIncident;
 
   // Initialize Map
   useEffect(() => {
@@ -89,7 +101,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       boundaryLayerRef.current = boundaryLayer;
       hotspotsLayerRef.current = hotspotsLayer;
       markersLayerRef.current = markersLayer;
+      // Leaflet focuses its box on every press, and the browser then scrolls the page to it: the pin moved away and the click was lost
+      const el = map.getContainer();
+      el.focus = () => HTMLElement.prototype.focus.call(el, { preventScroll: true });
       mapInstanceRef.current = map;
+      map.on('move zoom resize', () => moved((n) => n + 1));
+      map.on('click', close);
     } catch (err) {
       console.error('Error initializing Leaflet map:', err);
     }
@@ -170,13 +187,9 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           radius: radius,
         });
 
-        circle.bindTooltip(
-          `<div style="font-family: 'Inter', sans-serif; font-size: 12px; padding: 3px 6px;">
-            <strong style="color: #14181F;">${spot.name}</strong><br/>
-            <span style="color: #5A6472;">${spot.locality} · ${spot.trend}</span>
-          </div>`,
-          { sticky: true }
-        );
+        const tip = document.createElement('span');
+        tip.textContent = `${spot.name}: ${spot.locality} · ${spot.trend}`;      // text only: place names come from outside
+        circle.bindTooltip(tip, { sticky: true });
 
         hotspotsLayer.addLayer(circle);
       });
@@ -217,29 +230,35 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         if (!inc.coordinates) return;                       // on a line, a route or the whole network: never a made-up pin
         const marker = L.marker(inc.coordinates, { icon: customIcon, zIndexOffset });
 
+        // pins on the same spot cover each other, and only the top one can be reached: the card lists them all
+        const here = () => {
+          const p = map.latLngToContainerPoint(inc.coordinates!);
+          return incidents
+            .filter((o) => o.coordinates && map.latLngToContainerPoint(o.coordinates).distanceTo(p) <= SAME_SPOT_PX)
+            .sort((x, y) => (x.id === inc.id ? -1 : y.id === inc.id ? 1 : 0))
+            .map((o) => o.id);
+        };
+        marker.on('mouseover', () => show({ ids: here(), at: inc.coordinates! }));
+        marker.on('mouseout', leave);
         marker.on('click', () => {
-          onSelectIncident(inc);
+          const ids = here();
+          if (ids.length > 1) show({ ids, at: inc.coordinates! }, true);
+          else {
+            close();
+            onSelect.current(inc);
+          }
         });
-
-        marker.bindTooltip(
-          `<div style="font-family: 'Inter', sans-serif; font-size: 12px; padding: 4px; line-height: 1.35;">
-            <div style="font-weight: 700; color: #14181F;">${inc.title}</div>
-            <div style="color: #5A6472; font-size: 11px; margin-top: 2px;">
-              ${inc.category} · ${inc.locality} · <span style="color: ${sev}; font-weight: 600;">${inc.severity}</span>
-            </div>
-          </div>`,
-          { offset: [0, -10] }
-        );
 
         markersLayer.addLayer(marker);
       });
     }
 
-    // Pan smoothly if selected incident changes
-    if (selectedIncident?.coordinates) {
-      map.panTo(selectedIncident.coordinates, { animate: true, duration: 0.5 });
-    }
-  }, [incidents, hotspots, selectedIncident, activeLayers, onSelectIncident]);
+  }, [incidents, hotspots, selectedIncident, activeLayers, show, leave, close]);
+
+  // Pan smoothly when another incident is selected, and only then: not at every refresh of the data
+  useEffect(() => {
+    if (selectedIncident?.coordinates) mapInstanceRef.current?.panTo(selectedIncident.coordinates, { animate: true, duration: 0.5 });
+  }, [selectedIncident?.id]);
 
   // Problems on a train or metro line: the line itself, or the part between two stations, is highlighted
   const transit = useTransit();
@@ -247,19 +266,28 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     const map = mapInstanceRef.current;
     if (!map || !transit || !activeLayers.incidents) return;
     const layer = L.layerGroup();
+    // several problems on one line are drawn over each other: the card lists them all
+    const onLine = (inc: Incident) => [inc, ...incidents.filter((o) => o.id !== inc.id && o.scope === 'line' && o.lineId === inc.lineId)].map((o) => o.id);
     incidents
       .filter((i) => i.scope === 'line' && i.lineId)
       .forEach((inc) => {
         const line = transit.lines.find((l) => l.id === inc.lineId);
         if (!line) return;
         const on = selectedIncident?.id === inc.id;
-        const tip = document.createElement('span');
-        tip.textContent = `${inc.title} · ${inc.severity}`;
         lineShape(line, inc.fromStop, inc.toStop).forEach((part) =>
           layer.addLayer(
             L.polyline(part, { color: SEVERITY_COLORS[inc.severity] ?? '#14181F', weight: on ? 8 : 6, opacity: on ? 0.95 : 0.75 })
-              .bindTooltip(tip, { sticky: true })
-              .on('click', () => onSelectIncident(inc)),
+              .on('mouseover', (e: L.LeafletMouseEvent) => show({ ids: onLine(inc), at: e.latlng }))
+              .on('mouseout', leave)
+              .on('click', (e: L.LeafletMouseEvent) => {
+                L.DomEvent.stopPropagation(e);
+                const ids = onLine(inc);
+                if (ids.length > 1) show({ ids, at: e.latlng }, true);
+                else {
+                  close();
+                  onSelect.current(inc);
+                }
+              }),
           ),
         );
       });
@@ -267,7 +295,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     return () => {
       layer.remove();
     };
-  }, [transit, incidents, selectedIncident, activeLayers, onSelectIncident]);
+  }, [transit, incidents, selectedIncident, activeLayers, show, leave, close]);
   const offMap = incidents.filter((i) => !i.coordinates && !(i.scope === 'line' && i.lineId)).length;
 
   const fittedRef = useRef(false);
@@ -293,6 +321,9 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     }
   }, [pins]);
 
+  const cardItems = (card?.ids ?? []).flatMap((id) => incidents.find((i) => i.id === id) ?? []);
+  const cardAt = card && mapInstanceRef.current ? mapInstanceRef.current.latLngToContainerPoint(card.at) : null;
+
   const handleZoomIn = () => {
     if (mapInstanceRef.current) mapInstanceRef.current.zoomIn();
   };
@@ -316,6 +347,28 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
     >
       {/* Real Map Canvas */}
       <div ref={mapContainerRef} className="w-full h-full z-0" />
+
+      {cardAt && cardItems.length > 0 && (
+        <HoverCard
+          at={cardAt}
+          box={{ w: mapContainerRef.current?.clientWidth ?? 0, h: mapContainerRef.current?.clientHeight ?? 0 }}
+          items={cardItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            detail: `${i.category} · ${i.locality} · ${VERIFICATION_LABEL[i.verificationStatus]}`,
+            severity: i.severity,
+            colour: SEVERITY_COLORS[i.severity] ?? '#14181F',
+          }))}
+          onOpen={(id) => {
+            const inc = incidents.find((i) => i.id === id);
+            close();
+            if (inc) onSelect.current(inc);
+          }}
+          onEnter={keep}
+          onLeave={leave}
+          onClose={close}
+        />
+      )}
 
       {offMap > 0 && (
         <p className="absolute bottom-6 right-2 z-[399] max-w-[200px] px-2 py-1 bg-[#FFFFFF]/95 border border-[#DDE2E8] rounded-sm text-[11px] text-[#5A6472]">
