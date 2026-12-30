@@ -171,6 +171,7 @@ export interface Incident {
   /** the newspapers and channels that reported it, one entry each */
   publishers: { name: string; url: string | null }[];
   reach: Reach | null;
+  timetable: Timetable | null;
   /** project news about the same place and kind of problem. Shown in the report of the incident only */
   workPlanned: PlannedWork[];
   facts: IncidentFacts | null;
@@ -274,3 +275,6 @@ export interface PatternInsight {
 /** different people, shares and publishers: people and shares say how often, only publishers are independent sources */
 export interface Reach { people: number; shares: number; publishers: number; frequency: number }
 export interface PlannedWork { title: string; url: string | null; posted_at: string | null; publisher: string | null }
+
+/** The MTC timetable and line of one bus route (its busiest pattern). */
+export interface Timetable { route: string; from: string; to: string; every: number | null; first: string | null; last: string | null; line: [number, number][]; credit: string; credit_url: string }

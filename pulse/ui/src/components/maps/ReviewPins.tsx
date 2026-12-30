@@ -5,6 +5,7 @@ import { CloudRain, ExternalLink, FileText, MapPin, Pin, Play, Star } from 'luci
 import { getJSON } from '../../api/LiveData';
 import { fmtTime } from '../../api/adapter';
 import { CaseFile } from './CaseFile';
+import { wardText, type Where } from '../incidents/IncidentDetailDrawer';
 import type { IncidentFacts, PlannedWork, Reach } from '../../types/mobility';
 
 export interface PinCard {
@@ -12,7 +13,7 @@ export interface PinCard {
   verification: string; reports: number; summary: string | null; n_sources: number;
   sources: { kind: string; name: string; title: string; url: string | null }[];
   rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; url?: string } | null;
-  road: { road: string; ward: string; zone: string; locality: string; exact: boolean; distance_m: number } | null;
+  road: Where | null;
   assessment: { level: number | null; label: string; score: number | null; confidence: number; provisional: boolean } | null;
   confidence: number | null;
   publishers: { name: string; url: string | null }[];
@@ -125,7 +126,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                   )}
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5" />
-                    {p.road ? `Ward ${p.road.ward}${p.road.exact ? ` · ${p.road.road}` : ''}` : 'Outside GCC map'}
+                    {!p.road ? 'No single place' : p.road.known ? wardText(p.road) : 'Ward not given'}
                   </span>
                   <button onClick={() => setFile(p)} className="ml-auto inline-flex items-center gap-1 font-semibold text-[#14181F] underline">
                     <FileText className="w-3.5 h-3.5" />Case file

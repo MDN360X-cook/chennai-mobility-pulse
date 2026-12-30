@@ -1,11 +1,8 @@
-"""Ward, zone and nearest road for an incident, from the Greater Chennai Corporation public road GIS layer (no key).
-Most incidents are placed at the centre of a named locality, so the road name is only reported when the coordinates are exact."""
-import math, time, requests
-import pipeline
+"""Ward, local body, likely police station and nearest road of an incident, read from the files in data/. The position is sent to no server.
+The ward is given only when the spot itself is known. The pin of an "Area only" incident is the centre of an area and can lie in the wrong ward."""
+import math
 
-URL = "https://gisgcc.chennaicorporation.gov.in/server/rest/services/Revenue/PortalRoadsAPI/FeatureServer/0/query"
-REACH_M = 150
-_cache = {}                                              # (lat, lon rounded ~11 m) -> result or None
+SOURCE = "Ward and local body: Tamil Nadu Government (TNGIS). Police areas: Reclaim Chennai. Roads: OpenStreetMap contributors. Via reclaim.city."
 
 def _seg_m(lat, lon, a, b):
     """Distance in metres from a point to the segment a-b (each [lon, lat]); flat-earth is fine at this scale."""
@@ -26,31 +23,15 @@ def nearest(features, lat, lon):
                     best = (d, f["attributes"])
     return best
 
-def locate(lat, lon, reach=REACH_M):
-    import demo_ctx
-    if demo_ctx.DEMO:
-        return demo_ctx.get("road", demo_ctx.road_key(lat, lon, reach))
-    key = (round(lat, 4), round(lon, 4), reach)
-    if key in _cache:
-        return _cache[key]
-    r = requests.get(URL, timeout=15, params={
-        "geometry": f"{lon},{lat}", "geometryType": "esriGeometryPoint", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
-        "distance": reach, "units": "esriSRUnit_Meter", "outFields": "road_name,locality,area_name,zone,ward",
-        "returnGeometry": "true", "outSR": 4326, "f": "json"})
-    r.raise_for_status()
-    hit = nearest(r.json().get("features", []), lat, lon)
-    out = None
-    if hit:
-        a = hit[1]
-        out = {"road": a["road_name"], "locality": a["locality"], "ward": a["ward"], "zone": a["zone"], "distance_m": round(hit[0])}
-    _cache[key] = out
-    return out
-
-def for_incident(lat, lon, place):
-    """Adds `exact`: False when the point is a locality centre, in which case the caller must not present the road as the site."""
-    centre = pipeline.GAZ.match(place or "", fuzzy=False)
-    exact = not (centre and pipeline.haversine_m(lat, lon, centre["lat"], centre["lon"]) < 50)
-    out = locate(lat, lon)
-    if out is None and not exact:
-        out = locate(lat, lon, 800)                      # a locality centre may sit away from any mapped road; the ward is still right
-    return None if out is None else {**out, "exact": exact}
+def for_incident(con, inc, facts=None):
+    """`inc` is a row as a dict. -> {"known", "why", "body", "ward", "zone", "police", "road", "distance_m", "source"} or None for a problem without one place."""
+    import details, places                                # here, because busspeed and details need this file first
+    f = facts or details.view(con, inc)
+    if inc["lat"] is None or f["exactness"] is None:
+        return None
+    out = {"known": False, "why": None, "body": None, "ward": None, "zone": None, "police": None, "road": None, "distance_m": None, "source": SOURCE}
+    if f["exactness"] not in (details.EXACT, details.NEAR):
+        return {**out, "why": "Only the road is known, so the ward is not given." if f["exactness"] == details.ROAD else "Only the area is known, so the ward is not given."}
+    lat, lon = (f["lat"], f["lon"]) if f["lat"] is not None else (inc["lat"], inc["lon"])
+    near = places.nearest_road(lat, lon) if f["exactness"] == details.EXACT else None
+    return {**out, "known": True, **places.ward(lat, lon), "road": near and near[0], "distance_m": near and round(near[1])}

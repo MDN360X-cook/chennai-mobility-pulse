@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import kept, people, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import kept, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -142,6 +142,7 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
             d["lat"], d["lon"] = d["facts"]["lat"], d["facts"]["lon"]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
+        d["timetable"] = places.timetable(d["route_no"]) if d["main_category"] == "mtc_bus" and d["route_no"] else None      # the MTC route line and how often it should run
         d["reach"] = people.reach(con, d["id"])                # different people, shares and publishers, counted apart
         d["work_planned"] = kept.work_for(con, d, projects)    # shown in the report of the incident, not on the main page
         d["feed_only"] = not con.execute("SELECT 1 FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')",
@@ -661,6 +662,11 @@ def api_localities(days: int = 30, feed: int = 0, subs: str = "", date: str = ""
     on = _date(date)
     return _with_db(lambda c: {"localities": pipeline.locality_stats(c, min(max(days, 1), 365), bool(feed), _subs(subs), on)})
 
+@app.get("/api/analytics/wards")
+def api_wards(days: int = 30, subs: str = "", date: str = ""):
+    on = _date(date)
+    return _with_db(lambda c: pipeline.ward_stats(c, min(max(days, 1), 365), _subs(subs), on))
+
 @app.get("/api/analytics/trends")
 def api_trend_series(days: int = 14, feed: int = 0, subs: str = "", date: str = ""):
     on = _date(date)
@@ -872,7 +878,7 @@ def _pin_card(inc):
                 "strength": 10 * supported + 4 * len(kinds) + (5 if d["status"] == "ongoing" else 0)
                             - (15 if any(x["demo"] for x in reports) else 0),                # demonstration posts do not count towards "best"
                 "rain": safe(lambda: weather.rain(d["lat"], d["lon"], d["first_seen"])) if d["lat"] is not None else None,
-                "road": safe(lambda: roads.for_incident(d["lat"], d["lon"], d["place"])) if d["lat"] is not None else None,
+                "road": safe(lambda: roads.for_incident(con, d)),
                 "assessment": safe(lambda: assess.assess(d, ctx)) if ctx else None}
     finally:
         con.close()
@@ -942,18 +948,16 @@ def api_live_spot(inc_id: int):
 
 @app.get("/api/incidents/{inc_id}/location")
 def api_location(inc_id: int):
-    """Ward, zone and (when the coordinates are exact) nearest road, from the GCC road GIS layer."""
+    """Ward, local body, likely police station and nearest road, from our own files."""
     con = pipeline.db()
     try:
-        r = con.execute("SELECT lat, lon, place FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        r = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        found = r and roads.for_incident(con, dict(r))
     finally:
         con.close()
-    if not r or r["lat"] is None:
-        raise HTTPException(404, "This incident has no exact place" if r else "No such incident")
-    try:
-        return roads.for_incident(r["lat"], r["lon"], r["place"]) or {}
-    except Exception:
-        raise HTTPException(503, "Road service unavailable")
+    if not found:
+        raise HTTPException(404, "This incident has no single place" if r else "No such incident")
+    return found
 
 # ---------------------------------------------------------------- daily records and Sync now
 @app.get("/api/days")

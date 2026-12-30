@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import kept, planned, publishers, story
+import kept, places, planned, publishers, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -315,6 +315,13 @@ def search_place(con, names, text, local=False):
             elif hit:
                 outside = True
     return None, outside
+
+def known_spot(p, names):
+    """A bus stop, a road or a Tamil area name from our own files (places.py) -> a place like those of our list, or None. Only for a post that is about this area."""
+    text = p["text"] or ""
+    if not cma.about(text, is_local(p)) or cma.another_city(text) or tr.OTHER_CITY.search(text) and not tr.CHENNAI.search(text):
+        return None
+    return places.find(text, names)
 
 # ---------------------------------------------------------------- LLM
 def _gemini(prompt):
@@ -1381,6 +1388,20 @@ def locality_stats(con, days=30, include_feed=False, subs=None, on=None):
                     "hotspot": len(rs) >= 3 or len(seen) >= 2})
     return sorted(out, key=lambda x: -x["score"])
 
+def ward_stats(con, days=30, subs=None, on=None):
+    """Incidents per ward or local body: only those whose own spot is known, because the pin of an area can lie in the wrong ward."""
+    import details, roads
+    rows = con.execute("SELECT * FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' "
+                       + PEOPLE + _only(subs) + details.not_unplaced(con), ((_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat())).fetchall()
+    by, unknown = collections.Counter(), 0
+    for r in rows:
+        w = roads.for_incident(con, dict(r))
+        if w and w["known"]:
+            by[f"Ward {w['ward']}, {w['body']}" if w["ward"] and w["body"] else w["body"] or "Local body not known"] += 1
+        else:
+            unknown += 1
+    return {"wards": [{"ward": k, "incidents": n} for k, n in by.most_common()], "without_ward": unknown}
+
 def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None):
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
     import details
@@ -1820,6 +1841,8 @@ def place_transit(con, p, ext):
     text, main = p["text"] or "", ext["main_category"]
     names = [str(m) for m in ext.get("location_mentions") or [] if m and str(m) != text]
     place = GAZ.match(text, fuzzy=False) or next((g for g in (GAZ.match(m) for m in names) if g), None)
+    if main == "mtc_bus" and not place:
+        place = known_spot(p, names)
     if main == "mtc_bus" and not place and not tr.OTHER_CITY.search(text):
         for m in names:                                 # a bus stop our place list lacks
             if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := search_place(con, [m], text, is_local(p))[0]):
@@ -1833,6 +1856,10 @@ def place_transit(con, p, ext):
     if spot and not spot["route_no"] and main == "mtc_bus" and ext.get("route_no") and re.search(rf"\b{re.escape(str(ext['route_no']))}\b", text, re.I):
         spot["route_no"] = str(ext["route_no"]).upper()       # the AI may only point at a number that is in the text
         if spot["scope"] == "network":
+            spot.update(scope="route", place=f"Route {spot['route_no']}")
+    if spot and main == "mtc_bus" and not spot["route_no"]:
+        spot["route_no"] = places.route_in(text, places.stops_in(text))      # "109A" without the word bus, when it serves a stop that is named
+        if spot["route_no"] and spot["scope"] == "network":
             spot.update(scope="route", place=f"Route {spot['route_no']}")
     return spot
 
@@ -1975,12 +2002,13 @@ def process_batch(con, limit=10):
             if place:
                 name, lat, lon, radius = place["name"], place["lat"], place["lon"], place["radius_m"]
             else:
-                hit, outside = search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
+                spot = known_spot(p, [str(m) for m in ext.get("location_mentions") or [] if m])
+                hit, outside = ((spot["lat"], spot["lon"], spot["name"]), False) if spot else search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
                 if not hit:
                     reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}", ext)
                     continue                            # no location: keep the post, keep it off the map
                 lat, lon, name = hit
-                name, radius = name[:40], 800
+                name, radius = name[:60], spot["radius_m"] if spot else 800
             if (why := not_here(p, ext, name)):
                 reject(p, why, ext)
                 continue

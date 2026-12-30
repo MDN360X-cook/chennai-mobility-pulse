@@ -33,6 +33,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
   const [areaSort, setAreaSort] = useState<'count' | 'severity'>('count');
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [localities, setLocalities] = useState<LocalityStat[]>([]);
+  const [wards, setWards] = useState<{ wards: { ward: string; incidents: number }[]; without_ward: number } | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -45,6 +46,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
         setLocalities(l.localities);
       })
       .catch((e) => !cancelled && setError(String(e)));
+    getJSON<typeof wards>(`/api/analytics/wards?days=${days}${query}`).then((w) => !cancelled && setWards(w)).catch(() => !cancelled && setWards(null));
     return () => {
       cancelled = true;
     };
@@ -165,6 +167,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
               {sortedLocalities.length === 0 && <p className="text-xs text-[#5A6472]">No reported incidents in this period.</p>}
             </div>
           </div>
+          {wards && (
+            <p className="mt-3 pt-2 border-t border-[#DDE2E8] text-xs text-[#5A6472]">
+              By ward: {wards.wards.length ? <strong className="text-[#14181F]">{wards.wards.slice(0, 5).map((w) => `${w.ward} (${w.incidents})`).join('; ')}</strong> : 'none yet'}.
+              {wards.without_ward > 0 && ` ${wards.without_ward} more have only an area or a road, so their ward is not known.`}
+            </p>
+          )}
           <div className="mt-3 pt-2 border-t border-[#DDE2E8] text-xs text-[#5A6472] flex items-center justify-between">
             <span>
               Most affected: <strong className="text-[#14181F]">{[...localities].sort((a, b) => b.score - a.score)[0]?.place ?? 'none yet'}</strong>

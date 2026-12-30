@@ -299,12 +299,27 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           ),
         );
       });
+    // a problem of a whole bus route is drawn along the route; for one at a single place the route shows when it is selected
+    incidents
+      .filter((i) => i.timetable && (i.scope === 'route' || selectedIncident?.id === i.id))
+      .forEach((inc) =>
+        layer.addLayer(
+          L.polyline(inc.timetable!.line, { color: SEVERITY_COLORS[inc.severity] ?? '#14181F', weight: selectedIncident?.id === inc.id ? 6 : 4, opacity: 0.75, attribution: 'Bus data: MTC, via <a href="https://reclaim.city/">reclaim.city</a>' })
+            .on('mouseover', (e: L.LeafletMouseEvent) => show({ ids: [inc.id], at: e.latlng }))
+            .on('mouseout', leave)
+            .on('click', (e: L.LeafletMouseEvent) => {
+              L.DomEvent.stopPropagation(e);
+              close();
+              onSelect.current(inc);
+            }),
+        ),
+      );
     layer.addTo(map);
     return () => {
       layer.remove();
     };
   }, [transit, incidents, selectedIncident, activeLayers, show, leave, close]);
-  const offMap = incidents.filter((i) => !i.coordinates && !(i.scope === 'line' && i.lineId)).length;
+  const offMap = incidents.filter((i) => !i.coordinates && !(i.scope === 'line' && i.lineId) && !(i.scope === 'route' && i.timetable)).length;
 
   const fittedRef = useRef(false);
 

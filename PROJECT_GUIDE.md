@@ -276,7 +276,9 @@ chennai-mobility-pulse\
     interact.py          citizen follow-up messages (draft, review, SIMULATED send)
     commitments.py       official commitments register
     weather.py           rain lookup (Open-Meteo)
-    roads.py             ward/zone/road lookup (GCC road GIS)
+    roads.py             ward, local body, likely police station of an incident (from data/)
+    places.py            stops, roads, Tamil names, bus routes and wards from the files in data/
+    import_reclaim.py    monthly refresh of those files
     categories.py        categories and keywords in the database: staff changes, undo, test, apply, keyword searches
     taxonomy.py          the default 4 main categories and 33 subcategories, with labels, severity, authority and icons
     story.py             are two reports about the same crash? which video does a comment belong to?
@@ -502,7 +504,7 @@ A pinned incident (`incidents.pinned=1`) stays on the map permanently (past the 
 | Module | Endpoint | What it does |
 |---|---|---|
 | `weather.py` | `GET /api/incidents/{id}/rain` | Open-Meteo hourly precipitation for the 6 hours before the first report, with a link to the reading; cached 15 min per ~1 km. Level: rain (6 h total 1 mm or more), light (0.1 mm or more), none. A **model estimate, not a rain gauge**; context only |
-| `roads.py` | `GET /api/incidents/{id}/location` | Greater Chennai Corporation road layer: ward, zone, nearest road within 150 m (800 m search for locality centres). The road name is shown **only when coordinates are exact**, because most incidents sit at a locality's centre. Tambaram is outside the GCC map |
+| `roads.py`, `places.py` | `GET /api/incidents/{id}/location` | Ward, local body and likely police station from `data/areas.json`, only when the spot itself is known. An "Area only" or "On this road" incident gets the reason instead. The nearest road is named for an exact point only. The position is sent to no server. |
 | `livetraffic.py` | `GET /api/live/traffic`, `GET /api/incidents/{id}/live` | TomTom incidents and speed, passed straight to the browser with TomTom's own caching header and attribution. Kept in memory only, capped at 80 requests a day (`TOMTOM_DAILY_CAP`), never stored, verified against or scored |
 
 ## 12. The AI model layer
@@ -787,7 +789,7 @@ _Chennai Mobility Pulse - API + live map._
 | 761 | `api_live_traffic(part)` `GET /api/live/traffic` | TomTom's incidents right now, passed straight through. No copy is kept. The area is too large for one request, so the page asks |
 | 771 | `api_live_attribution()` `GET /api/live/attribution` |  |
 | 775 | `api_live_spot(inc_id)` `GET /api/incidents/{inc_id}/live` | TomTom's speed at an incident's position right now, for "Right now at this spot". Shown, never stored or used in a verdict. |
-| 787 | `api_location(inc_id)` `GET /api/incidents/{inc_id}/location` | Ward, zone and (when the coordinates are exact) nearest road, from the GCC road GIS layer. |
+| 787 | `api_location(inc_id)` `GET /api/incidents/{inc_id}/location` | Ward, local body, likely police station and nearest road, from our own files. |
 | 803 | `api_days()` `GET /api/days` | Every Chennai date from the first record to today, each with its state, totals and sources. |
 | 808 | `api_day(date)` `GET /api/days/{date}` | One date's record: totals, what was read, what changed after it was closed, and its incidents. |
 | 816 | `api_export(date, subs)` `GET /api/export` | One date's record as a CSV file. |
@@ -1202,7 +1204,7 @@ _Authority review: a human confirms, rejects, resolves, merges or corrects an in
 
 ### `roads.py`  (56 lines)
 
-_Ward, zone and nearest road for an incident, from the Greater Chennai Corporation public road GIS layer (no key)._
+_Ward, local body, likely police station and nearest road of an incident, read from the files in data/. Changed on 31 December 2026: see section 23, Part B5 parts 1 to 3._
 
 | Line | Function | What it does |
 |---|---|---|
@@ -1320,6 +1322,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_youtube.py` | Choosing videos, road shows, the place from the description |
 | `test_southern_railway.py` | Southern Railway notices and when a block is active |
 | `test_weather.py`, `test_roads.py` | Rain levels, road distance maths |
+| `test_places.py` | Stops, roads, Tamil names, routes and wards: the three real complaints that had no place, and the names that must not become one |
 | `test_official.py` | CMRL and MTC page readers |
 | `test_telegram.py` | Telegram page reader |
 | `test_railways.py` | RailRadar readers (using the shapes from its docs) and the path from a railway record to an incident or a planned event |
@@ -1409,6 +1412,32 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### 23.0000000 Part B5, parts 1 to 3: stops, roads and wards, 31 Dec 2026
+
+Open data from reclaim.city's repositories is now in `pulse/data/` (sources, dates and licences in `SOURCES.md`): 3,788 stop names, 1,095 bus routes with their timetable, 8,528 road names, 517 Tamil area names, 1,784 wards, local bodies and village panchayats, and 216 police areas.
+
+**How a report gets a place now:** our own place list first, then a stop, road or Tamil area name from these files, then OpenStreetMap's search. A name is used only when it is certain which place it is:
+- General names (Toll Plaza, High Court, Market, School) are ignored.
+- A stop or Tamil name used in several places, here or elsewhere in Tamil Nadu, needs a second clue in the report: an area, a road, another stop or a route.
+- A road counts only with an area or a stop beside it.
+- A route number counts only beside a word such as bus or route, or with a stop that the route serves.
+
+**Shown:** the pin at the stop or road; ward, local body and "likely police station" for a known spot (never for "Area only"); incidents by ward on Analytics; for a bus route, its line on the map and how often it is timetabled.
+
+**Measured on the 185 checked posts** (no AI calls, all answers were cached), before and after:
+
+| | Open 129 | Hidden 56 |
+|---|---|---|
+| Real problems kept | 70% to 71% | 58% to 58% |
+| Kept posts that are real | 93% to 93% | 95% to 95% |
+| Right place, by exact name | 96% to 93% | 100% to 100% |
+
+One post was rescued (Elephant Gate Road). No post moved to a wrong spot. "Right place" fell because the score compares names: "Elephant Gate Road" against "Basin Elephant Gate Road", and "Thillai Ganga Nagar Subway" against "Thillai Ganga Nagar". The checked answers were not changed. Among the stored posts, 2 of the 12 "No location" reports can now be placed; among 11 stored "Area only" incidents, 2 would gain a stop or road. Stored incidents were not changed.
+
+**Not finished:** the English spelling of a Tamil road name is used for the exact position of an incident (the details step already asks the AI for it), but not yet when a Tamil post is first placed. That needs a new line in the reading prompt and comes with B9, so that the 185 posts are read again once, not twice.
+
+**Also corrected:** `test_details.py` failed between midnight and the start of the report day, because it compared a report day with the calendar date.
 
 ### 23.000000 Part B3: keep more, and label it, 30 Dec 2026
 

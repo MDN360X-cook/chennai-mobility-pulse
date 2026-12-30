@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
-import pipeline, weather, roads, assess, demo_ctx, purge_tomtom            # normal mode: these make the real lookups
+import pipeline, weather, assess, demo_ctx, purge_tomtom            # normal mode: these make the real lookups
 
 OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "..", "vercel_demo")
 OUT = os.path.abspath(OUT)
@@ -77,9 +77,7 @@ def save_lookups(dst, points):
     jobs = []
     first = {(round(r[0], 4), round(r[1], 4)): r[2] for r in dst.execute("SELECT lat, lon, first_seen FROM incidents WHERE lat IS NOT NULL ORDER BY last_seen")}
     for lat, lon in points:
-        jobs += [("rain", demo_ctx.rain_key(lat, lon), lambda la=lat, lo=lon, at=first.get((lat, lon)): weather.rain(la, lo, at)),
-                 ("road", demo_ctx.road_key(lat, lon, 150), lambda la=lat, lo=lon: roads.locate(la, lo)),
-                 ("road", demo_ctx.road_key(lat, lon, 800), lambda la=lat, lo=lon: roads.locate(la, lo, 800))]
+        jobs += [("rain", demo_ctx.rain_key(lat, lon), lambda la=lat, lo=lon, at=first.get((lat, lon)): weather.rain(la, lo, at))]             # wards and roads come from data/, which is part of the site
     seen, unique = set(), []
     for kind, key, fn in jobs:
         if (kind, key) not in seen:

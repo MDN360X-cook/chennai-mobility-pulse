@@ -3,7 +3,7 @@ import { Incident, Hotspot } from '../types/mobility';
 import { ChennaiLeafletMap } from '../components/maps/ChennaiLeafletMap';
 import { DataLabelBadge } from '../components/ui/DataLabelBadge';
 import { RightNow } from '../components/incidents/RightNow';
-import { PinButton, RainCheck, SeverityAssessment, WardInfo } from '../components/incidents/IncidentDetailDrawer';
+import { PinButton, RainCheck, SeverityAssessment, TimetableLine, WardInfo } from '../components/incidents/IncidentDetailDrawer';
 import { useCategories } from '../api/Categories';
 import { ReviewPins, usePins } from '../components/maps/ReviewPins';
 import { MapReportModal } from '../components/maps/MapReportModal';
@@ -421,10 +421,11 @@ export const LiveIntelligenceMapPage: React.FC<LiveIntelligenceMapPageProps> = (
                 </div>
 
                 <SeverityAssessment id={selectedIncident.id} />
+                <TimetableLine t={selectedIncident.timetable} />
                 {selectedIncident.coordinates && (
                   <>
                     <RightNow id={selectedIncident.id} />
-                    <WardInfo id={selectedIncident.id} place={selectedIncident.locality} />
+                    <WardInfo id={selectedIncident.id} />
                     <RainCheck id={selectedIncident.id} category={selectedIncident.categoryRaw} />
                   </>
                 )}

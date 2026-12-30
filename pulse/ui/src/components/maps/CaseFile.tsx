@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { shortLabel } from '../../api/Categories';
 import { CheckCircle2, CloudRain, ExternalLink, HelpCircle, MapPin, Play, ShieldCheck, X, XCircle } from 'lucide-react';
 import { ago, fmtTime, noIndependent } from '../../api/adapter';
-import { BusCheck, Publishers, ReachLine, WorkPlanned } from '../incidents/IncidentDetailDrawer';
+import { BusCheck, Publishers, ReachLine, WorkPlanned, wardText } from '../incidents/IncidentDetailDrawer';
 import { Description, FactsBlock } from '../incidents/Facts';
 import { RightNow } from '../incidents/RightNow';
 import type { PinCard } from './ReviewPins';
@@ -139,7 +139,9 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
             <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><MapPin className="w-3.5 h-3.5" />Location</span>
               <span className="block mt-1 text-[#5A6472]">
-                {pin.lat == null ? 'Whole line or network' : pin.road ? `Ward ${pin.road.ward}, Zone ${pin.road.zone}${pin.road.exact ? ` · ${pin.road.road}` : ''}` : 'Outside the GCC road map'}
+                {pin.lat == null ? 'Whole line or network' : pin.road ? wardText(pin.road) : 'Ward not known'}
+                {pin.road?.known && <span className="block">Likely police station: {pin.road.police ?? 'not known'}</span>}
+                {pin.road?.road && <span className="block">Nearest road: {pin.road.road}</span>}
                 <span className="block">{pin.lat != null && pin.lon != null ? `${pin.lat.toFixed(4)}, ${pin.lon.toFixed(4)}` : 'No single place'}</span>
               </span>
             </div>

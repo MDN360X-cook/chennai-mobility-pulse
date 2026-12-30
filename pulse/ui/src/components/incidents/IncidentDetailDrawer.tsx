@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../ui/Toast';
-import { Incident, ClaimCheck, PlannedWork, Reach } from '../../types/mobility';
+import { Incident, ClaimCheck, PlannedWork, Reach, Timetable } from '../../types/mobility';
 import { RightNow } from './RightNow';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
 import {
@@ -117,34 +117,46 @@ export const BusCheck: React.FC<{ id: string | number; compact?: boolean }> = ({
   );
 };
 
-interface Where { road: string; locality: string; ward: string; zone: string; distance_m: number; exact: boolean }
+export interface Where { known: boolean; why: string | null; body: string | null; ward: string | null; zone: string | null; police: string | null; road: string | null; distance_m: number | null; source: string }
 
-/** Ward and zone from the Greater Chennai Corporation road layer. The road is named only when the position is exact. */
-export const WardInfo: React.FC<{ id: string; place: string }> = ({ id, place }) => {
+/** "Ward 171, Zone 13, Greater Chennai Corporation". What the boundary files do not cover is said to be not known. */
+export const wardText = (w: Where) =>
+  !w.known ? w.why ?? 'Ward not known' : !w.body ? 'Local body not known' : [w.ward && `Ward ${w.ward}`, w.zone && (/zone/i.test(w.zone) ? w.zone : `Zone ${w.zone}`), w.body].filter(Boolean).join(', ');
+
+/** Ward, local body and likely police station, only when the spot itself is known: the pin of an area can lie in the wrong ward. */
+export const WardInfo: React.FC<{ id: string }> = ({ id }) => {
   const [w, setW] = useState<Where | null | 'failed' | 'none'>(null);
   useEffect(() => {
     setW(null);
-    getJSON<Where>(`/api/incidents/${id}/location`).then((r) => setW(r.ward ? r : 'none')).catch((e) => setW(String(e).includes('404') ? 'none' : 'failed'));
+    getJSON<Where>(`/api/incidents/${id}/location`).then(setW).catch((e) => setW(String(e).includes('404') ? 'none' : 'failed'));
   }, [id]);
   if (w === 'failed') return null;
   return (
     <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
-      <span className="font-bold text-[#14181F]">Ward and zone</span>
-      {!w ? <p className="text-[#5A6472]">Looking up…</p> : w === 'none' ? <p className="text-[#5A6472]">Ward data not available here</p> : (
+      <span className="font-bold text-[#14181F]">Ward and local body</span>
+      {!w ? <p className="text-[#5A6472]">Looking up…</p> : w === 'none' ? <p className="text-[#5A6472]">This problem has no single place</p> : (
         <>
-          <p className="text-[#14181F]">
-            Ward {w.ward}, Zone {w.zone} · {w.locality.replace(/\(.*\)/, '').trim()}
-            {w.exact && <> · Nearest road: <strong>{w.road}</strong> ({w.distance_m} m)</>}
+          <p className={w.known ? 'text-[#14181F]' : 'text-[#5A6472]'}>
+            {wardText(w)}
+            {w.road && <> · Nearest road: <strong>{w.road}</strong> ({w.distance_m} m)</>}
           </p>
-          <p className="text-xs text-[#5A6472]">
-            {w.exact ? 'Position taken from the report.' : `This incident is placed at the centre of ${place}, so no single road is named and the ward is approximate.`}{' '}
-            Source: Greater Chennai Corporation road map.
-          </p>
+          {w.known && <p className="text-[#14181F]">Likely police station: {w.police ?? 'not known'}</p>}
+          {w.known && <p className="text-xs text-[#5A6472]">{w.source}</p>}
         </>
       )}
     </div>
   );
 };
+
+/** How often the bus route in a complaint should run, from the MTC timetable. */
+export const TimetableLine: React.FC<{ t?: Timetable | null }> = ({ t }) =>
+  !t ? null : (
+    <p className="text-xs text-[#5A6472]">
+      Route {t.route}{t.from && t.to && `, ${t.from} to ${t.to}`}: {t.every ? `timetabled about every ${t.every} minutes` : 'how often it runs is not stated in the timetable'}
+      {t.first && t.last && `, first bus ${t.first}, last bus ${t.last}`}. This is the plan, not what really ran.{' '}
+      <a href={t.credit_url} target="_blank" rel="noreferrer" className="underline">{t.credit}</a>
+    </p>
+  );
 
 /** Different people, shares and publishers, each counted apart. Nothing is shown when no person or share was seen. */
 export const ReachLine: React.FC<{ reach?: Reach | null }> = ({ reach: r }) =>
@@ -425,7 +437,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             {incident.coordinates && (
               <>
                 <RightNow id={incident.id} />
-                <WardInfo id={incident.id} place={incident.locality} />
+                <WardInfo id={incident.id} />
                 <RainCheck id={incident.id} category={incident.categoryRaw} />
                 <BusCheck id={incident.id} />
               </>
@@ -439,6 +451,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               </p>
               <Publishers list={incident.publishers} />
               <ReachLine reach={incident.reach} />
+              <TimetableLine t={incident.timetable} />
             </div>
             <WorkPlanned list={incident.workPlanned} />
 

@@ -17,6 +17,7 @@ import {
   VerificationStatus,
   PlannedWork,
   Reach,
+  Timetable,
 } from '../types/mobility';
 import { mainOf, pairLabel, shortLabel } from './Categories';
 
@@ -62,6 +63,7 @@ export interface BackendIncident {
   n_independent?: number;
   publishers?: { name: string; url: string | null }[];
   reach?: Reach;
+  timetable?: Timetable | null;
   work_planned?: PlannedWork[];
   facts?: IncidentFacts | null;
   radius_m?: number | null;
@@ -359,6 +361,7 @@ export function toIncident(inc: BackendIncident): Incident {
     independentCount: inc.n_independent ?? 0,
     publishers: inc.publishers ?? [],
     reach: inc.reach ?? null,
+    timetable: inc.timetable ?? null,
     workPlanned: inc.work_planned ?? [],
     facts: inc.facts ?? null,
     radiusM: inc.radius_m || 1000,

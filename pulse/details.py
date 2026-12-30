@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 import requests
 from rapidfuzz import fuzz
-import articles, busspeed, cma, dates, publishers, story
+import articles, busspeed, cma, dates, places, publishers, story
 
 log = logging.getLogger("details")
 BATCH, PER_DAY, ROOM = 4, 24, 5000                                    # incidents per AI request, requests per day (the free limit is shared with reading posts), characters of reports per request
@@ -175,15 +175,32 @@ def locate(con, inc, reports, ans, text, now):
     if own:
         return {**out, "exactness": EXACT, "lat": own["lat"], "lon": own["lon"]}
     for k, level, kinds in (("junction", EXACT, ("highway", "junction", "place", "man_made", "bridge")), ("landmark", NEAR, None), ("road", ROAD, ("highway",))):
-        h = out[k] and find(con, out[k], inc, now, kinds)
+        h = out[k] and k != "junction" and places.beside(out[k], inc["lat"], inc["lon"], max(inc["radius_m"] or 0, 1000) + 1500, ("road",) if k == "road" else ("stop",))
+        h = h or out[k] and find(con, out[k], inc, now, kinds)      # our own files first; OpenStreetMap's server only for what they lack
         if h:
             return {**out, "exactness": level, "lat": h["lat"], "lon": h["lon"]}
     short = re.sub(r"\s+(?:junction|signal)$", "", out["junction"] or "", flags=re.I)
     if re.search(r"\b(?:flyover|bridge|subway)$", short, re.I) and (h := find(con, short, inc, now)):      # "Adyar flyover junction": the map knows only the flyover
         return {**out, "exactness": NEAR, "landmark": out["landmark"] or short, "lat": h["lat"], "lon": h["lon"]}
+    if out["junction"] and (h := places.beside(out["junction"], inc["lat"], inc["lon"], max(inc["radius_m"] or 0, 1000) + 1500, ("stop",))):
+        return {**out, "exactness": NEAR, "lat": h["lat"], "lon": h["lon"]}                  # the bus stop named after the junction
     if inc.get("main_category") in ("metro", "suburban"):
         return {**out, "exactness": NEAR, "landmark": out["landmark"] or f"{inc['place']} station"}
-    return out
+    return own_spot(out, inc)
+
+
+def own_spot(data, inc):
+    """The incident's own place may be a bus stop or a road (see places.find): that is more than "Area only"."""
+    kind = data["exactness"] == AREA and not is_listed(inc["place"]) and places.named_spot(inc["place"], inc["lat"], inc["lon"])
+    if not kind:
+        return data
+    k = "road" if kind == "road" else "landmark"
+    return {**data, "exactness": ROAD if kind == "road" else NEAR, k: data[k] or inc["place"], "lat": inc["lat"], "lon": inc["lon"]}
+
+
+def is_listed(place):
+    import pipeline as p
+    return any(g["name"] == place for g in p.GAZ.places)
 
 
 # ---------------------------------------------------------------- the description
@@ -440,6 +457,8 @@ def view(con, inc, reports=None):
                 data.update(exactness=ROAD, road=long, unplaced=True)
             elif inc.get("main_category") in ("metro", "suburban"):
                 data.update(exactness=NEAR, landmark=f"{inc['place']} station")
+            else:
+                data = own_spot(data, inc)
     when = {**event_day(inc, reports), "time": data.get("time")}
     if data.get("day") and when["label"] != "stated":     # the day the article states, entered after reading it
         when = {**when, "label": "stated", "iso": data["day"]}
