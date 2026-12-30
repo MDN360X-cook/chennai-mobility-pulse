@@ -31,6 +31,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
 STOPS_PATH = os.path.join(DATA_DIR, "mtc_stops.csv")
 ROUTES_PATH = os.path.join(DATA_DIR, "mtc_routes.json")
+TRANSLIT_PATH = os.path.join(DATA_DIR, "chennai_translit.json")
+ABUSE_MODEL_PATH = os.path.join(DATA_DIR, "abuse_filter.json")
+FOREIGN_MODEL_PATH = os.path.join(DATA_DIR, "foreign_filter.json")
+MOBILITY_GATE_PATH = os.path.join(DATA_DIR, "mobility_gate.json")
 
 # ---------------------------------------------------------------- Rule 1: language detection
 TAMIL_RE = re.compile(r"[\u0b80-\u0bff]")
@@ -197,7 +201,8 @@ def pick_best_place(text: str, gaz: Any) -> dict[str, Any] | None:
     """Prefer the exact spot near a preposition over a broad corridor name.
 
     Example: "Water logged on OMR near Sholinganallur" -> returns Sholinganallur
-    instead of Thoraipakkam/OMR.
+    instead of Thoraipakkam/OMR. Falls back to Aksharantar Romanized variants
+    (e.g. "adaiyaaru" -> Adyar, "aalanthur" -> Alandur) when available.
     """
     if not text or gaz is None:
         return None
@@ -207,7 +212,10 @@ def pick_best_place(text: str, gaz: Any) -> dict[str, Any] | None:
             hit = gaz.match(frag, fuzzy=True)
             if hit:
                 return hit
-    return gaz.match(text, fuzzy=True)
+    hit = gaz.match(text, fuzzy=True)
+    if hit:
+        return hit
+    return translit_place_match(text, gaz)
 
 
 def refine_extraction(ext: dict[str, Any], text: str, gaz: Any = None) -> dict[str, Any]:
@@ -552,8 +560,129 @@ def is_semantic_copy(a: str, b: str, gaz: Any = None, threshold: float | None = 
 
 def status_summary() -> dict[str, Any]:
     """Quick diagnostics summary for logs/health endpoints."""
+    t_idx = _load_translit()
     return {
         "mtc_stops_loaded": MTC.stops_count,
         "mtc_routes_loaded": MTC.routes_count,
+        "translit_places": len(t_idx.get("roman_to_place", {})),
+        "translit_words": len(t_idx.get("roman_to_mobility_word", {})),
+        "abuse_filter_loaded": _load_json_model(ABUSE_MODEL_PATH) is not None,
+        "foreign_filter_loaded": _load_json_model(FOREIGN_MODEL_PATH) is not None,
+        "mobility_gate_loaded": _load_json_model(MOBILITY_GATE_PATH) is not None,
         "embedding_backend": _EMBED_MODEL_NAME if semantic_available() else "cross_script_concept_fallback",
     }
+
+
+# ---------------------------------------------------------------- Trained local models (zero dependencies)
+_json_model_cache: dict[str, dict[str, Any] | None] = {}
+
+
+def _load_json_model(path: str) -> dict[str, Any] | None:
+    if path not in _json_model_cache:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                _json_model_cache[path] = json.load(f)
+        else:
+            _json_model_cache[path] = None
+    return _json_model_cache[path]
+
+
+def _score_json_model(model: dict[str, Any] | None, text: str) -> float | None:
+    if model is None:
+        return None
+    t = (text or "").lower() if model.get("lowercase", True) else (text or "")
+    lo, hi = model["ngram_range"]
+    if model.get("analyzer") == "char_wb":
+        padded = [f" {tok} " for tok in re.findall(r"\S+", t)]
+    else:
+        padded = [t]
+    feats = model["features"]
+    counts: dict[str, int] = {}
+    for chunk in padded:
+        L = len(chunk)
+        for n in range(lo, hi + 1):
+            for i in range(L - n + 1):
+                g = chunk[i:i + n]
+                if g in feats:
+                    counts[g] = counts.get(g, 0) + 1
+    if not counts:
+        z = model["intercept"]
+        return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+    sublinear = model.get("sublinear_tf", True)
+    norm_sq = 0.0
+    pairs: list[tuple[float, float]] = []
+    for g, c in counts.items():
+        idf, w = feats[g]
+        x = ((1.0 + math.log(c)) if sublinear else float(c)) * idf
+        pairs.append((x, w))
+        norm_sq += x * x
+    norm = math.sqrt(norm_sq) or 1.0
+    z = model["intercept"] + sum((x / norm) * w for x, w in pairs)
+    return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+
+
+def is_offensive_comment(text: str, threshold: float | None = None) -> tuple[bool, float]:
+    """Classify offensive/abusive Tamil-English YouTube comments (trained on DravidianCodeMix)."""
+    model = _load_json_model(ABUSE_MODEL_PATH)
+    prob = _score_json_model(model, text)
+    if prob is None or model is None:
+        return False, 0.0
+    thr = threshold if threshold is not None else float(model.get("threshold", 0.5))
+    return prob >= thr, round(prob, 4)
+
+
+def is_foreign_language(text: str, threshold: float | None = None) -> tuple[bool, float]:
+    """Detect non-Tamil foreign comments such as Hindi/Malayalam/Arabic/French (trained on DravidianCodeMix)."""
+    model = _load_json_model(FOREIGN_MODEL_PATH)
+    prob = _score_json_model(model, text)
+    if prob is None or model is None:
+        return False, 0.0
+    thr = threshold if threshold is not None else float(model.get("threshold", 0.75))
+    return prob >= thr, round(prob, 4)
+
+
+def mobility_score(text: str, threshold: float | None = None) -> tuple[bool, float]:
+    """Stage-1 mobility relevance probability (trained on pulse.db + benchmarks + DravidianCodeMix noise)."""
+    model = _load_json_model(MOBILITY_GATE_PATH)
+    prob = _score_json_model(model, text)
+    if prob is None or model is None:
+        return True, 1.0
+    thr = threshold if threshold is not None else float(model.get("threshold", 0.45))
+    return prob >= thr, round(prob, 4)
+
+
+def _load_translit() -> dict[str, Any]:
+    return _load_json_model(TRANSLIT_PATH) or {}
+
+
+def translit_place_match(text: str, gaz: Any = None) -> dict[str, Any] | None:
+    """Resolve Romanized Tamil (Tanglish) place variants mined from AI4Bharat Aksharantar."""
+    t_idx = _load_translit()
+    rmap = t_idx.get("roman_to_place") or {}
+    if not rmap:
+        return None
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    for w in words:
+        canon = rmap.get(w)
+        if not canon:
+            continue
+        if gaz is not None:
+            hit = next((pl for pl in gaz.places if pl["name"].lower() == canon.lower()), None)
+            if hit:
+                return hit
+        return {"name": canon, "source": "aksharantar"}
+    return None
+
+
+def translit_mobility_words(text: str) -> list[str]:
+    """Return canonical Tamil mobility terms matched via Aksharantar Tanglish variants."""
+    t_idx = _load_translit()
+    wmap = t_idx.get("roman_to_mobility_word") or {}
+    if not wmap:
+        return []
+    found: list[str] = []
+    for w in re.findall(r"[a-z]+", (text or "").lower()):
+        nat = wmap.get(w)
+        if nat and nat not in found:
+            found.append(nat)
+    return found

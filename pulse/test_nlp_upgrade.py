@@ -166,6 +166,43 @@ def test_rule6_cross_language_dedup():
     print(f"  [PASS] Rule 6: cross-language dedup (EN~TG={score1}%, EN~TA={score2}%, backend={'embeddings' if nlp.semantic_available() else 'concept-fallback'})")
 
 
+def test_trained_models_and_aksharantar():
+    st = nlp.status_summary()
+    assert st["translit_places"] > 100, st
+    assert st["abuse_filter_loaded"] and st["foreign_filter_loaded"] and st["mobility_gate_loaded"], st
+
+    # Aksharantar Tanglish place variant resolution
+    hit = nlp.translit_place_match("adaiyaaru bridge la heavy traffic", GAZ)
+    assert hit is not None and hit["name"] == "Adyar", hit
+    hit2 = nlp.translit_place_match("aalanthur metro kitta water", GAZ)
+    assert hit2 is not None and hit2["name"] == "Alandur", hit2
+    words = nlp.translit_mobility_words("saalai la koottam and koolaaru")
+    assert len(words) >= 2, words
+
+    # Stage-1 mobility gate (trained zero-dependency JSON)
+    is_mob, p_mob = nlp.mobility_score("Velachery la mazhai thanni nikkudhu, traffic jam")
+    assert is_mob and p_mob >= 0.45, (is_mob, p_mob)
+    is_junk, p_junk = nlp.mobility_score("movie vara level la Erika poguthu bro super trailer")
+    assert not is_junk and p_junk < 0.45, (is_junk, p_junk)
+
+    # Foreign language filter (non-Tamil script)
+    is_for, p_for = nlp.is_foreign_language("في قناتي على اليوتيوب")
+    assert is_for and p_for >= 0.5, (is_for, p_for)
+    is_for_ta, _ = nlp.is_foreign_language("வேளச்சேரியில் போக்குவரத்து நெரிசல்")
+    assert not is_for_ta
+
+    # Abuse filter smoke test
+    is_ab, p_ab = nlp.is_offensive_comment("Otha vaaya odachiruven")
+    assert is_ab and p_ab >= 0.5, (is_ab, p_ab)
+    is_clean, _ = nlp.is_offensive_comment("Guindy flyover traffic moving slowly after rain")
+    assert not is_clean
+
+    print(
+        f"  [PASS] Trained models: Aksharantar ({st['translit_places']} place / {st['translit_words']} word aliases), "
+        f"mobility_gate ({p_mob:.2f} vs {p_junk:.2f}), foreign_filter ({p_for:.2f}), abuse_filter ({p_ab:.2f})"
+    )
+
+
 if __name__ == "__main__":
     mode = "full pipeline" if USING_FULL_PIPELINE else "standalone (no rapidfuzz)"
     print(f"Running NLP upgrade tests [{mode}]...")
@@ -175,4 +212,5 @@ if __name__ == "__main__":
     test_rule4_prompt_caching_split()
     test_rule5_mtc_stops_and_routes()
     test_rule6_cross_language_dedup()
-    print("ALL 6 NLP UPGRADE RULES PASSED!")
+    test_trained_models_and_aksharantar()
+    print("ALL 6 NLP UPGRADE RULES + TRAINED MODELS PASSED!")
