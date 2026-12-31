@@ -39,17 +39,32 @@ def words(text):
     return WORD.findall(re.sub(r"['’`]", "", (text or "").lower()))
 
 
+def _named_words(name):
+    """The words of a name, with initials before Nagar read as one: "M.K.B. Nagar" and "MKB Nagar" are both mkb + nagar."""
+    w = words(name)
+    n = next((i for i, x in enumerate(w) if len(x) > 1 or x.isdigit()), len(w))
+    return ["".join(w[:n]), *w[n:]] if n > 1 and w[n:n + 1] == ["nagar"] else w
+
+
 def general(name):
-    return all(w in GENERAL or w.isdigit() or len(w) == 1 for w in words(name))
+    return all(w in GENERAL or w.isdigit() or len(w) == 1 for w in _named_words(name))
+
+
+def _initials(name):
+    """Is this a neighbourhood called by its initials, such as MKB Nagar? One initial (T Nagar) is not enough."""
+    w = _named_words(name)
+    return len(w) == 2 and w[1] == "nagar" and (w[0] != words(name)[0] or bool(re.match(r"[A-Z]{2,3}\b", name)))
 
 
 def needs_clue(s):
     """A name that is used in several places, here or elsewhere in Tamil Nadu, or that could be anywhere."""
-    return len(s["at"]) > 1 or bool(s.get("shared")) or all(w in GENERAL or w in COMMON or len(w) == 1 for w in words(s["name"]))
+    return len(s["at"]) > 1 or bool(s.get("shared")) or all(w in GENERAL or w in COMMON or len(w) == 1 for w in _named_words(s["name"]))
 
 
 def nice(name):
-    """PARRYS CORNER -> Parrys Corner; names already written with small letters stay."""
+    """PARRYS CORNER -> Parrys Corner; M.K.B.NAGAR -> MKB Nagar; names already written with small letters stay."""
+    if _initials(name):
+        return _named_words(name)[0].upper() + " Nagar"
     return re.sub(r"(?<![A-Za-z])[a-z]", lambda m: m[0].upper(), name.lower()) if name.isupper() else name
 
 
@@ -107,6 +122,30 @@ def tamil_places():
     for ta, v in _load("tamil_places.json").items():
         if not p.GAZ.match(ta, fuzzy=False):              # our own list wins where both have the name
             out[ta] = {"name": ta, "rx": p.alias_rx(ta), **v}
+    return out
+
+
+@lru_cache(1)
+def translit():
+    """Tanglish spellings of places and transport words, collected by Abishek from AI4Bharat Aksharantar (see data/SOURCES.md)"""
+    return _load("chennai_translit.json")
+
+
+# spellings that are also another word, a person's name or another town: they need a second clue
+UNSURE = {"kindy", "kindi", "merina", "mallapur", "panrui"}
+
+
+@lru_cache(1)
+def spellings():
+    """spelling -> a place of our own list, for the spellings that the list does not have: "adaiyaaru" is Adyar. They follow the same rules as
+    every other name: one that a bus stop elsewhere also has, or that is used in other towns, counts only with a second clue."""
+    import pipeline as p
+    ours, out = {g["name"]: g for g in p.GAZ.places}, {}
+    for said, name in translit()["roman_to_place"].items():
+        g = ours.get(name)
+        if g and len(said) >= 5 and said not in GENERAL and not p.GAZ.match(said, fuzzy=False):
+            elsewhere = any(_metres(g["lat"], g["lon"], *a[:2]) > NEAR_M for a in (stops().get(said) or {"at": []})["at"])
+            out[said] = {"name": name, "at": [[name, g["lat"], g["lon"]]], "radius_m": g["radius_m"], "shared": elsewhere or name in cma.SHARED or said in UNSURE}
     return out
 
 
@@ -177,6 +216,7 @@ def find(text, mentions=(), area=None):
     low = p.tr.tidy(text or "").lower()
     ta = [(n, v) for n, v in tamil_places().items() if v["rx"].search(low)] if TAMIL.search(low) else []
     ta = [(n, v) for n, v in ta if not any(n != o and n in o for o, _ in ta)]
+    ta += {v["name"]: (w, v) for w in words(text) if (v := spellings().get(w))}.values()
     areas = [(area["lat"], area["lon"], max(area.get("radius_m") or 0, 1000) + 1500)] if area else []
     areas += [(g["lat"], g["lon"], max(g["radius_m"], 1000) + 1500) for g in p.GAZ.places if any(rx.search(low) for _, rx in g["rx"])]
     route = route_in(text, st)
@@ -203,6 +243,10 @@ def find(text, mentions=(), area=None):
         at = s["at"]
         if areas:                                         # an area is named: a stop elsewhere is not the one that is meant
             at = [a for a in at if any(_metres(a[0], a[1], x, y) <= r for x, y, r in areas)]
+        if len(at) > 1 and _initials(s["name"]) and not s.get("shared"):      # MKB Nagar has four stops of its name, all in MKB Nagar
+            lat, lon = sum(a[0] for a in at) / len(at), sum(a[1] for a in at) / len(at)
+            if max(_metres(lat, lon, *a[:2]) for a in at) <= 1000 and (hit := _spot(nice(s["name"]), lat, lon, "area", 1000)):
+                return hit
         if len(at) > 1 or needs_clue(s) and not areas:
             at = ([a for a in at if fits(a[0], a[1], s)] if not areas else []) or [a for a in at if route in a[2]] or [
                 a for a in at if any(r["ids"] and min((_metres(a[0], a[1], *q) for q in _road_points(r)), default=9e9) <= 500 for r in rd)]
@@ -213,7 +257,7 @@ def find(text, mentions=(), area=None):
             return hit
     for n, v in ta:
         at = v["at"] if not needs_clue(v) else [a for a in v["at"] if fits(a[1], a[2], n)]
-        if len(at) == 1 and (hit := _spot(at[0][0], at[0][1], at[0][2], "area", 1000)):
+        if len(at) == 1 and (hit := _spot(at[0][0], at[0][1], at[0][2], "area", v.get("radius_m", 1000))):
             return hit
     return None
 

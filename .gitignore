@@ -27,5 +27,13 @@ pulse/ui/node_modules/
 
 # hosted demo package (rebuilt by pulse/make_vercel_demo.py)
 vercel_demo/
+
+# large raw datasets (over GitHub's 100 MB limit; shared outside git)
+Gps Dump and All Stops Data/
+November/
+data_parquet/
+data_parquet.zip
+Dataset/
+nlp dataset/
 *.db.lock
 *.db.part

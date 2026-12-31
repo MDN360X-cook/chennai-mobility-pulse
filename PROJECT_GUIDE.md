@@ -311,6 +311,8 @@ chennai-mobility-pulse\
     index.html           the original single-file dashboard (served at /classic)
     data.html            Data tables page (/data)
     news_channels.html   TV news channel page (/news-channels)
+    nlp_test.html        Language tester for staff (/nlp-test)
+    nlp_upgrade.py       Abishek's language tools: language label, minutes ago, three category rules, place beside "near"
     review.html          Review queue page (/review)
     analytics.html       old analytics page (/analytics)
     ui\                  React source (Vite, TypeScript, Tailwind v4)
@@ -567,6 +569,7 @@ All served by `app.py` on port 8000. `feed=1` includes incidents known only from
 | `GET /classic` | The original single-file dashboard |
 | `GET /data` | Data tables (incident reports, rejected posts, YouTube) |
 | `GET /news-channels` | TV news channel page |
+| `GET /nlp-test`, `POST /api/nlp-test` | Language tester for staff: what the word rules see in one sentence. Review key when set; no AI, nothing stored |
 | `GET /review` | Review queue page |
 | `GET /analytics` | Old analytics page |
 
@@ -1320,6 +1323,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_nlp_upgrade.py` | Abishek's language tools and each correction: language, minutes ago, category rules, place beside "near", MKB Nagar, Tanglish spellings, tester page |
 | `test_notices.py` | Official notice or reported problem, who ordered it, dates, alternatives, links to effects, an official's change |
 | `test_split.py` | One wrong report taken out (separate, move, set aside), undo, never joined again, support refused, blockade words, day lists |
 | `test_action.py` | Severity from damage and frequency, official changes against later fetches, proof, agency, quick or long-term, work steps |
@@ -1423,6 +1427,29 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part N1: Abishek's language tools, 31 Dec 2026 (on for new posts; no stored data changed)
+
+Abishek's work was on the branch `combined`. Single parts were taken and corrected; the branch was not merged.
+
+| From Abishek | Now | Why, and what was corrected |
+|---|---|---|
+| Language detection (`nlp_upgrade.py`) | used | Reads the comment, not the video title above it or the newspaper's name after a headline. "per", "sari", "oru" or "anga" alone are not Tanglish. "Not known language" means another script only, and is a label: it never drops a post |
+| Minutes ago | used when the AI gives no time | Only when the text says the time has passed ("20 mins ago", "munnadi", "முன்பு"). "இரவு 7 மணி வரை", "20min rain" and "every 20 minutes" no longer count. On the 1,193 stored posts it now finds nothing, so no wrong time either |
+| Category rules (`right_category`) | used | A lorry or car breakdown is not a bus breakdown; a full footpath is not overcrowding; a road closed by an accident is an accident only if the accident happened ("விபத்து அச்சம்" and "accident prone" are not) |
+| Place beside "near", "at", "kitta", "அருகே" | used last | Only when nothing the AI read can be found, never for a train or metro line, and `places.py` decides with its usual rules |
+| Tanglish spellings (`data/chennai_translit.json`) | used in `places.py` | Extra spellings of our own places, with the same rules as every other name. Five that are also other words or towns need a second clue |
+| Tester page `/nlp-test` | staff tool | Link on Data tables. Asks for the review key when one is set, stores nothing. The rough English made by word rules is shown only there |
+| Language column on Data tables | used | Also in the search and the CSV. The English text there is the incident summary already written by the AI, or nothing |
+| Cached tokens in the log | used | `groq ...: tokens in=... (cached=...)` shows whether Groq reuses the unchanged start of the prompt |
+| Bus stop list and `search_place` lookup | not used | It skips our safety rules ("Toll Plaza", "High Court"). `places.py` has the MTC stops. About 640 stop names that ours lacks wait for CUMTA's permission |
+| Relevance gate, abuse filter, foreign-language filter | not used | They would drop real incidents: the gate 7 and the abuse filter 70 of 134 accepted posts |
+| Same-meaning copy check | not used | Its large model is not installed, and B10 decides duplicates by facts |
+| System and user prompt split | not used | It would change the key of every saved AI answer |
+
+- **MKB Nagar:** two or more initials with "Nagar" are now a name in `places.py`. Its four bus stops lie within 1 km of their middle, so the incident gets the area, not an exact spot.
+- **Measured** on the 185 checked posts with saved AI answers, no new AI calls. Open part: real problems kept 70% -> 71%, kept wrongly 5 -> 5, right place 92% -> 93%. Hidden part: every number the same. The one post that changed is the MKB Nagar footpath. No other rule changed any of these posts, so the other rules are checked only by made-up posts in `test_nlp_upgrade.py`.
+- `train_nlp_models.py` and `NLP_TRAINING_REPORT.md` are kept to show how the spellings were made. The app does not run the script.
 
 ### Part B12: official notices and reported problems, 31 Dec 2026 (on; no stored data changed)
 

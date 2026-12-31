@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import action, severity, split, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, notices, planned, settings, dates, busspeed
+import action, severity, split, kept, same, trust, nlp_upgrade, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, notices, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -212,6 +212,23 @@ if os.path.isdir(os.path.join(UI_DIST, "assets")):
 def data_page():
     return FileResponse(os.path.join(HERE, "data.html"))
 
+# a staff tool: what the word rules see in one sentence. No AI, and nothing is stored
+@app.get("/nlp-test")
+def nlp_test_page():
+    return FileResponse(os.path.join(HERE, "nlp_test.html"))
+
+class NlpTest(BaseModel):
+    text: str
+    key: str = ""
+
+@app.post("/api/nlp-test")
+def api_nlp_test(t: NlpTest):
+    _check_key(t.key)
+    text = t.text.strip()
+    if not text or len(text) > 1000:
+        raise HTTPException(400, "Write a sentence of at most 1000 characters")
+    return {**nlp_upgrade.interpret_to_english(text, pipeline.GAZ), "words": nlp_upgrade.translit_mobility_words(text)}
+
 # News-video headlines are stored as source 'news' (a publisher) but people want to see them under YouTube.
 PLATFORM = "CASE WHEN source_id LIKE 'yt:%' THEN 'youtube' ELSE source END"
 PLATFORM_R = "CASE WHEN r.source_id LIKE 'yt:%' THEN 'youtube' ELSE r.source END"
@@ -224,12 +241,14 @@ def api_reports(limit: int = 1000):
         rows = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM_R + " AS platform, r.posted_at, r.text, r.url, r.image_url, r.analysis, r.relation, r.similarity, r.is_test, "
             "i.id AS incident_id, i.category, i.main_category, i.sub_category, i.place, i.lat, i.lon, i.severity, i.severity_band, "
-            "i.verification, i.verify_reason, i.authority, i.n_reports, i.n_sources, i.status, i.direction, i.cause, i.language "
-            "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id WHERE r.source != 'tomtom' "
+            "i.verification, i.verify_reason, i.authority, i.n_reports, i.n_sources, i.status, i.direction, i.cause, i.language, d.en AS english_summary "
+            "FROM incident_reports r JOIN incidents i ON i.id = r.incident_id LEFT JOIN incident_details d ON d.incident_id = i.id WHERE r.source != 'tomtom' "
             "ORDER BY r.posted_at DESC LIMIT ?", (limit,))]
         by_platform = [dict(r) for r in con.execute(
             "SELECT " + PLATFORM + " AS platform, count(*) AS collected, sum(processed) AS processed "
             "FROM raw_posts WHERE source != 'tomtom' GROUP BY platform ORDER BY collected DESC")]
+        for r in rows:
+            r["detected_language"] = pipeline.detect_language(r["text"]) if r["text"] else ""
         return {"reports": rows, "by_platform": by_platform}
     finally:
         con.close()
@@ -246,6 +265,8 @@ def api_rejected(limit: int = 500):
             "SELECT 1 FROM incident_reports ir WHERE ir.source=raw_posts.source AND ir.source_id=raw_posts.source_id) "
             + "".join(f"AND NOT EXISTS (SELECT 1 FROM {t} k WHERE k.source=raw_posts.source AND k.source_id=raw_posts.source_id) " for t in ("kept_posts", "updates")) +      # these have lists of their own
             "ORDER BY fetched_at DESC LIMIT ?", (limit,))]
+        for r in rows:
+            r["detected_language"] = pipeline.detect_language(r["text"]) if r["text"] else ""
         return {"rejected": rows}
     finally:
         con.close()

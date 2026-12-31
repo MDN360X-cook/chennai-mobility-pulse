@@ -237,7 +237,7 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
     sourceType: p.type,
     publishedAt: fmtTime(r.posted_at),
     sourceUrl: r.url || '',
-    language: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : 'Tanglish',
+    language: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : lang === 'not known language' ? 'Not known' : 'Tanglish',
     verificationStatus:
       r.source === 'railway'
         ? 'Rail data feed'
@@ -424,7 +424,7 @@ export function toIncident(inc: BackendIncident): Incident {
     fromYouTube: reports.some(isYouTube),
     aiInterpretation: {
       extractedComplaint: inc.summary?.replace(/^\[DEMO\]\s*/, '') || reports[0]?.text || '',
-      detectedLanguage: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : 'Tanglish / Mixed',
+      detectedLanguage: lang === 'tamil' ? 'Tamil' : lang === 'english' ? 'English' : lang === 'not known language' ? 'Not known' : 'Tanglish / Mixed',
       infrastructureSentiment: topSentiment ? topSentiment[0].toUpperCase() + topSentiment.slice(1) : 'Not stated',
       classification: `${pairLabel(type)}${inc.authority ? ` · routed to ${inc.authority}` : ''}`,
       locationExtraction: inc.lat != null && inc.lon != null ? `${inc.place} (${inc.lat.toFixed(4)}° N, ${inc.lon.toFixed(4)}° E)` : `${inc.place} (no single place, so no pin)`,

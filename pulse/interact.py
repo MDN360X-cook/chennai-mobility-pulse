@@ -49,7 +49,7 @@ FOLLOW = {
 
 
 def _lang(l):
-    return l if l in ("english", "tamil") else "tanglish"       # tanglish and mixed share one template
+    return l if l in ("english", "tamil") else "english" if l == "not known language" else "tanglish"       # tanglish and mixed share one template
 
 
 def missing_for_followup(inc):

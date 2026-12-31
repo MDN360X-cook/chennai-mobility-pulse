@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import action, kept, places, planned, publishers, reading, same, split, story, trust
+import action, kept, nlp_upgrade as nlp, places, planned, publishers, reading, same, split, story, trust
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -327,6 +327,11 @@ def known_spot(p, names, ext=None):
         text, names = f"{text} . {r['name']}", [*names, r["name"]]
     return places.find(text, names)
 
+def beside_place(p, ext=None):
+    """The place written beside "near", "at", "kitta" or "அருகே". Only asked when nothing the AI read can be found; places.py decides with its usual rules."""
+    names = nlp.near_names(p["text"])
+    return known_spot(p, names, ext) if names else None
+
 # ---------------------------------------------------------------- LLM
 def _gemini(prompt):
     key = os.getenv("GEMINI_API_KEY")
@@ -376,7 +381,10 @@ def _groq(prompt):
         if r.status_code in (400, 413):
             raise TooLong(model)
         r.raise_for_status()
-        answer = r.json()["choices"][0]
+        data = r.json()
+        answer = data["choices"][0]
+        if (used := nlp.groq_usage_summary(data)):       # shows how much of the unchanged start of the prompt Groq had cached
+            log.info("groq %s: %s", model, used)
         if answer.get("finish_reason") == "length":
             raise TooLong(model)
         return answer["message"]["content"]
@@ -522,23 +530,17 @@ Posts:
 NEW_PROMPT = reading.prompt(EXTRACT_PROMPT)
 
 TAMIL_RE = re.compile(r"[஀-௿]")
-TANGLISH_RE = re.compile(r"\b(romba|semma|varala|nikkudhu|nikkuthu|aayiduchu|aachu|irukku|illa|mosama|"
-                         r"vandi|thanni|pannunga|ennada|enna|inga|anga|sari|konjam)\b", re.I)
 RESOLVED_RE = re.compile(r"cleared|clear now|resolved|reopened|back to normal|moving now|normal now|clear aayiduchu", re.I)
 ONGOING_RE = re.compile(r"\bstill\b|ongoing|right now|currently|stuck|not moving|nikkudhu|nikkuthu", re.I)
 
-def detect_language(t):
-    if TAMIL_RE.search(t):
-        return "mixed" if re.search(r"[A-Za-z]{3,}", t) else "tamil"
-    return "tanglish" if TANGLISH_RE.search(t) else "english"
+detect_language = nlp.detect_language                     # only a label: it never decides whether a post is kept
 
 def normalize(ext, text):
     """Fill/repair the analysis fields so downstream code can rely on them (LLM output or rules)."""
     ext = dict(ext)
-    if ext.get("language") not in ("english", "tamil", "tanglish", "mixed"):
-        ext["language"] = detect_language(text)
-    elif ext["language"] == "tamil" and not TAMIL_RE.search(text):
-        ext["language"] = "tanglish"                # Tamil words in Latin letters are Tanglish, whatever the LLM says
+    ext["language"] = detect_language(text)          # by its letters and words: the AI also counted the video title above a comment
+    if ext.get("minutes_ago") is None:                  # the AI's answer comes first
+        ext["minutes_ago"] = nlp.extract_minutes_ago(text)
     if ext.get("status") not in ("ongoing", "resolved"):
         ext["status"] = "resolved" if RESOLVED_RE.search(text) else "ongoing" if ONGOING_RE.search(text) else "unknown"
     if ext.get("sentiment") not in ("urgent", "frustrated", "concerned", "neutral"):
@@ -580,6 +582,10 @@ def set_type(ext, text):
         sub = rule_extract(text)["sub_category"] or tx.NOWHERE
     ext["category_note"] = None
     if sub:
+        if (right := nlp.right_category(sub, text)) != sub:
+            if right == "accident":                     # the road is still closed, that is a fact of its own
+                ext["evidence"] = {**(ext.get("evidence") or {}), "road_blocked": True}
+            sub = right
         sub, ext["category_note"] = tx.settle(sub, text)
     if sub and not ext["category_note"]:
         by_words = tx.classify(text)[0]
@@ -2062,10 +2068,16 @@ def place_transit(con, p, ext):
     if main == "mtc_bus" and not place:
         place = known_spot(p, names, ext)
     if main == "mtc_bus" and not place and not tr.OTHER_CITY.search(text):
+        far = False
         for m in names:                                 # a bus stop our place list lacks
-            if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m) and (hit := search_place(con, [m], text, is_local(p))[0]):
-                place = {"name": m[:40], "lat": hit[0], "lon": hit[1], "radius_m": 800}
-                break
+            if not re.search(r"chennai|சென்னை|tamil|route|\bmtc\b|india|city", m, re.I) and re.search(r"[^\W\d]{4}", m):
+                hit, out = search_place(con, [m], text, is_local(p))
+                far = far or out
+                if hit:
+                    place = {"name": m[:40], "lat": hit[0], "lon": hit[1], "radius_m": 800}
+                    break
+        if not place and not far:
+            place = beside_place(p, ext)
     spot = tr.locate(text, main, place, is_local(p))
     if spot and spot["scope"] == "network" and main != "mtc_bus" and (said := tr.locate(str(ext.get("line") or ""), main)) and said["scope"] == "line" and said["from_stop"]:
         # the AI sees through a misspelt station, but it also names lines nobody mentioned: both ends must be in the text
@@ -2232,6 +2244,8 @@ def process_batch(con, limit=10):
             else:
                 spot = known_spot(p, [str(m) for m in ext.get("location_mentions") or [] if m], ext)
                 hit, outside = ((spot["lat"], spot["lon"], spot["name"]), False) if spot else search_place(con, [str(m) for m in ext.get("location_mentions") or [] if m], p["text"], is_local(p))
+                if not hit and not outside and (spot := beside_place(p, ext)):
+                    hit = (spot["lat"], spot["lon"], spot["name"])
                 if not hit:
                     reject(p, f"{cma.OUTSIDE if outside else 'No Chennai location found'} · {ext['category']}", ext)
                     continue                            # no location: keep the post, keep it off the map

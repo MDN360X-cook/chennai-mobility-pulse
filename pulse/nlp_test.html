@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Chennai Mobility Pulse - Language tester</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet">
+<style>
+h1,h2{font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-weight:800;letter-spacing:normal}
+body{letter-spacing:-.018em;margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 Inter,system-ui,Segoe UI,sans-serif}
+:root{--bg:#0f131a;--panel:#171c26;--line:#262d3a;--txt:#e8ebf0;--mut:#8b94a5;--ok:#3ecf6e;--warn:#f0a23b;--bad:#ef5350;--blue:#58c4ff}
+*{box-sizing:border-box}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header a{color:#6ab0ff;text-decoration:none;font-size:13px}
+.sub{color:var(--mut);font-size:12px}
+main{max-width:960px;margin:0 auto;padding:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+textarea{width:100%;min-height:92px;background:#0f131a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:12px;font:15px/1.45 Inter,system-ui,sans-serif;resize:vertical}
+textarea:focus{outline:none;border-color:var(--blue)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:9px 18px;font:600 14px Inter,sans-serif;cursor:pointer}
+button:hover{background:#1d4ed8}button:disabled{opacity:.6;cursor:wait}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{background:#101622;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12px;color:#cbd5e1;cursor:pointer}
+.chip:hover{border-color:#6ab0ff;color:#fff}
+.lang{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;text-transform:lowercase}
+.lang-tanglish{background:#3b2f16;color:#f5c56b}.lang-tamil{background:#1b3328;color:#6de09a}.lang-mixed{background:#2d2240;color:#c9a7ff}.lang-english{background:#182b40;color:#7cc0ff}.lang-unknown{background:#3d1b1b;color:#ff8a8a}
+.interp{margin-top:10px;padding:12px 14px;border-left:3px solid var(--blue);background:#101824;border-radius:0 8px 8px 0;font-size:16px;color:#e0f2fe}
+.interp-unknown{border-left-color:var(--bad);background:#241416;color:#ffb4b4}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+.stat{background:#0f131a;border:1px solid var(--line);border-radius:8px;padding:12px}
+.stat .k{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.stat .v{margin-top:4px;font-size:15px;font-weight:600;word-break:break-word}
+.gloss{margin-top:12px;display:flex;gap:6px;flex-wrap:wrap}
+.gtag{background:#0f131a;border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;color:#cbd5e1}
+.err{color:#ff8a8a;margin-top:8px;font-size:13px}
+</style></head><body>
+<header>
+  <h1>Chennai Mobility Pulse &middot; Language tester</h1>
+  <a href="/">&larr; Live map</a>
+  <a href="/data">Data table</a>
+  <span class="sub">For staff. Nothing typed here is stored.</span>
+</header>
+<main>
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:8px">Type a sentence in English, Tamil or Tanglish</div>
+    <textarea id="txt" placeholder="e.g. Velachery la mazhai thanni nikkudhu, 70V bus varala"></textarea>
+    <div class="row">
+      <button id="go">Analyze sentence</button>
+      <span class="sub">Word rules on this computer, no AI. The real reading of posts is done by the AI, so its answer can differ.</span>
+    </div>
+    <div class="chips" id="samples"></div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="out" style="display:none">
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span class="sub">Detected language:</span>
+        <span id="langBadge" class="lang"></span>
+        <span id="method" class="sub"></span>
+      </div>
+      <div id="interp" class="interp"></div>
+      <div class="sub" style="margin-top:6px">Rough English from word lists. It can be wrong and is shown only on this page.</div>
+      <div class="grid" id="facts"></div>
+      <div class="gloss" id="gloss"></div>
+    </div>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SAMPLES=[
+  'Velachery la mazhai thanni nikkudhu, bus varala',
+  'adaiyaaru bridge kitta 20 nimisham munnadi accident aachu',
+  '70V bus varala Koyambedu kitta, romba koottam',
+  'வேளச்சேரியில் மழை காரணமாக தண்ணீர் தேங்கி உள்ளது',
+  'இங்கு மிகுந்த போக்குவரத்து நெரிசல் உள்ளது',
+  'Intha road romba mosama irukku',
+  'Heavy traffic near Guindy flyover',
+  'यह सड़क बहुत खराब है और ट्रैफिक जाम है',
+  'போக்குவரத்து மாற்றம்',
+];
+$('samples').innerHTML=SAMPLES.map(s=>`<span class="chip">${esc(s)}</span>`).join('');
+$('samples').onclick=e=>{const c=e.target.closest('.chip');if(c){$('txt').value=c.textContent;run()}};
+$('txt').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')run()});
+$('go').onclick=run;
+
+async function run(){
+  const text=$('txt').value.trim();
+  $('err').textContent='';
+  if(!text){$('err').textContent='Type or pick a sentence first.';return}
+  $('go').disabled=true;
+  try{
+    const send=()=>fetch('/api/nlp-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,key:sessionStorage.reviewKey||''})});
+    let r=await send();
+    if(r.status===403){const k=prompt('Review key');if(k){sessionStorage.reviewKey=k;r=await send()}}
+    const i=await r.json();
+    if(!r.ok){$('err').textContent=typeof i.detail==='string'?i.detail:'Request failed';return}
+    const unk=i.language==='not known language';
+    $('langBadge').textContent=i.language;
+    $('langBadge').className='lang '+(unk?'lang-unknown':'lang-'+i.language.replace(/[^a-z]/g,''));
+    $('method').textContent='· method: '+(i.method||'');
+    $('interp').textContent=i.english;
+    $('interp').className='interp'+(unk?' interp-unknown':'');
+
+    $('facts').innerHTML=[['Place found',i.place||'None found'],['Issue words',(i.issues||[]).join(', ')||'None'],['Status',i.status],
+      ['Started',i.minutes_ago!=null?`about ${i.minutes_ago} min ago`:'Not stated'],['Bus route',i.route_no||'None'],['Tamil words in English letters',(i.words||[]).join(', ')||'None']]
+      .map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
+
+    const glossEntries=Object.entries(i.gloss||{});
+    $('gloss').innerHTML=glossEntries.length?'<span class="sub" style="align-self:center">Key terms:</span>'+glossEntries.map(([k,v])=>`<span class="gtag"><b>${esc(k)}</b> = ${esc(v)}</span>`).join(''):'';
+
+    $('out').style.display='';
+  }catch(e){
+    $('err').textContent='Error: '+e.message;
+  }finally{
+    $('go').disabled=false;
+  }
+}
+
+</script></body></html>

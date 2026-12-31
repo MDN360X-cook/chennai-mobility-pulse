@@ -55,7 +55,7 @@ export interface EvidenceRecord {
   publishedAt: string;
   retrievalDate?: string;
   sourceUrl: string;
-  language: 'Tamil' | 'English' | 'Tanglish';
+  language: 'Tamil' | 'English' | 'Tanglish' | 'Not known';
   verificationStatus: string;      // e.g. "Independent report", "Copy of an earlier post (92% similar)"
   imageUrl?: string;
   dataOrigin: DataOrigin;
@@ -180,7 +180,7 @@ export interface Incident {
   dataOrigin: DataOrigin;
   aiInterpretation: {
     extractedComplaint: string;
-    detectedLanguage: 'Tamil' | 'English' | 'Tanglish / Mixed';
+    detectedLanguage: 'Tamil' | 'English' | 'Tanglish / Mixed' | 'Not known';
     infrastructureSentiment: string;
     classification: string;
     locationExtraction: string;
