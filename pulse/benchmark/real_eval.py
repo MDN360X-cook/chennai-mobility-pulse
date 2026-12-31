@@ -144,6 +144,8 @@ def run(posts, llm=None, cache=CACHE, pause=45):
                 calls[0] += llm is not None or con.execute("SELECT count(*) FROM llm_cache").fetchone()[0] > before
                 keep_answers()
                 return out
+            if p._ai.get("too_long"):
+                return None                             # the pipeline asks again with half the posts
             if p._ai["until"] > time.time():
                 break
             time.sleep(pause)

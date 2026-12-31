@@ -340,6 +340,11 @@ def _gemini(prompt):
     r.raise_for_status()
     return r.json()["candidates"][0]["content"]["parts"][0]["text"]
 
+class TooLong(Exception):
+    """The posts and their answers do not fit into one free request."""
+
+FREE_TOKENS = 8000                                        # Groq's free limit for the question and the room for the answer together
+
 def _groq(prompt):
     key = os.getenv("GROQ_API_KEY")
     if not key:
@@ -352,6 +357,8 @@ def _groq(prompt):
     for n, model in enumerate(models):
         body = {"model": model, "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_object"}, "temperature": 0, "max_completion_tokens": 8000}
+        if n:                                             # the bigger model refuses a request whose answer might pass the limit: ask only for the room that is left
+            body["max_completion_tokens"] = max(1000, FREE_TOKENS - int(len(prompt) / 3.3) - 100)
         if "gpt-oss" in model:
             body["reasoning_effort"] = "low"          # reasoning models otherwise burn the token budget and cut the JSON
         r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=90,
@@ -359,14 +366,19 @@ def _groq(prompt):
         if r.status_code == 429 and n < len(models) - 1:
             log.info("groq %s rate-limited, trying %s", model, models[n + 1])
             continue
-        if r.status_code == 400:                          # mostly an answer that was not valid JSON: the same model would fail the same way again
+        if r.status_code in (400, 413):                   # mostly an answer that was not valid JSON (the same model would fail the same way again), or a prompt over the free size
             try: why = r.json()["error"]
             except (ValueError, KeyError, TypeError): why = {}
-            log.warning("groq %s refused: %s, %s", model, why.get("code"), str(why.get("message"))[:160])
+            log.warning("groq %s refused: %s, %s", model, why.get("code"), re.sub(r" in organization `\w+`", "", str(why.get("message")))[:260])
             if n < len(models) - 1:
                 continue
+        if r.status_code in (400, 413):
+            raise TooLong(model)
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"]
+        answer = r.json()["choices"][0]
+        if answer.get("finish_reason") == "length":
+            raise TooLong(model)
+        return answer["message"]["content"]
 
 _ai = {"until": 0.0}                                      # every model said "limit reached": reading posts waits until then
 
@@ -379,6 +391,7 @@ def _ai_limited(e):
 
 def llm_json(con, prompt):
     """Returns parsed JSON object, or None if every LLM is unavailable. Cached by prompt hash."""
+    _ai["too_long"] = False
     key = hashlib.sha256(prompt.encode()).hexdigest()
     row = con.execute("SELECT value FROM llm_cache WHERE key=?", (key,)).fetchone()
     if row:
@@ -402,6 +415,10 @@ def llm_json(con, prompt):
                 log.warning("%s failed: %s", fn.__name__, e)
                 if last and e.response is not None and e.response.status_code == 429:
                     _ai_limited(e)
+                break
+            except TooLong as e:
+                log.warning("%s: too long for one free request (%s)", fn.__name__, e)
+                _ai["too_long"] = last                    # _ask then sends the posts in two halves
                 break
             except Exception as e:
                 log.debug("%s unavailable: %s", fn.__name__, e); break
@@ -643,6 +660,11 @@ def _ask(con, posts, look=False):
     numbered = "\n".join(f"[{i}] {posted_note(p)}{reading.shown(con, p, look) if reading.ON else p['text'][:600]}" for i, p in enumerate(posts))
     con.commit()                                         # do not hold the write lock while waiting for the AI
     out = llm_json(con, (NEW_PROMPT if reading.ON else EXTRACT_PROMPT) % (tx.guide(), numbered))
+    if out is None and _ai.get("too_long") and len(posts) > 1:             # over the free size for one request: two halves
+        half = len(posts) // 2
+        log.info("extract: %d posts are too long for one request, asking in two halves", len(posts))
+        (a, x), (b, y) = _ask(con, posts[:half], look), _ask(con, posts[half:], look)
+        return {**a, **{i + half: r for i, r in b.items()}}, x or y
     results = {}
     if out and isinstance(out.get("results"), list):
         for r in out["results"]:

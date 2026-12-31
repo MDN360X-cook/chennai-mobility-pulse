@@ -34,9 +34,9 @@ def boom(code):
 
 def second_model():
     """The first Groq model answers 400 (its answer was not valid JSON): the second one is asked, once."""
-    real, post, asked = p._groq, p.requests.post, []
+    real, post, asked, room = p._groq, p.requests.post, [], []
     def fake(url, json=None, **k):
-        asked.append(json["model"])
+        asked.append(json["model"]); room.append(json["max_completion_tokens"])
         r = requests.Response(); r.status_code = 400 if len(asked) == 1 else 200
         r._content = b'{"error": {"code": "json_validate_failed", "message": "x"}}' if len(asked) == 1 else b'{"choices": [{"message": {"content": "{}"}}]}'
         return r
@@ -44,12 +44,34 @@ def second_model():
     p.requests.post = fake
     try:
         assert real("hello") == "{}" and asked == ["small", "big"], asked
+        assert room[0] == 8000 and room[1] + 5 / 3.3 <= 8000, room                   # the bigger model gets only the room that is left
     finally:
         p.requests.post = post
 
 
+def halves():
+    """Ten posts that are too long for one request are asked five and five, and each answer stays with its own post."""
+    p.DB = os.path.join(tempfile.mkdtemp(), "h.db")
+    con, real, sizes = p.db(), p._groq, []
+    def groq(prompt):
+        n = prompt.count("Pothole number")
+        sizes.append(n)
+        if n > 5:
+            raise p.TooLong("big")
+        nums = [int(x) for x in __import__("re").findall(r"Pothole number (\d+)", prompt)]
+        return __import__("json").dumps({"results": [{"i": i, "is_mobility": True, "sub_category": "pothole", "summary": f"Pothole number {k}", "location_mentions": []} for i, k in enumerate(nums)]})
+    p._groq = groq
+    os.environ.pop("GEMINI_API_KEY", None)
+    try:
+        got, ok = p._ask(con, [{"text": f"Pothole number {k} on our street", "source": "news", "source_id": str(k), "url": "", "posted_at": "2026-12-30T05:00:00+00:00"} for k in range(10)])
+    finally:
+        p._groq = real
+    assert ok and sizes == [10, 5, 5] and [got[i]["summary"] for i in range(10)] == [f"Pothole number {k}" for k in range(10)], (sizes, got)
+
+
 def demo():
     second_model()
+    halves()
     ok = lambda: '{"a": 1}'
     out, calls, _ = run(ok, ok, key=True)
     assert out == {"a": 1} and calls == ["groq"], calls                       # Groq answers: Gemini never called
