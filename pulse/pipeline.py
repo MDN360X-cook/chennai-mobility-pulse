@@ -359,6 +359,12 @@ def _groq(prompt):
         if r.status_code == 429 and n < len(models) - 1:
             log.info("groq %s rate-limited, trying %s", model, models[n + 1])
             continue
+        if r.status_code == 400:                          # mostly an answer that was not valid JSON: the same model would fail the same way again
+            try: why = r.json()["error"]
+            except (ValueError, KeyError, TypeError): why = {}
+            log.warning("groq %s refused: %s, %s", model, why.get("code"), str(why.get("message"))[:160])
+            if n < len(models) - 1:
+                continue
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
 

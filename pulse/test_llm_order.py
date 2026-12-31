@@ -32,7 +32,24 @@ def boom(code):
     return f
 
 
+def second_model():
+    """The first Groq model answers 400 (its answer was not valid JSON): the second one is asked, once."""
+    real, post, asked = p._groq, p.requests.post, []
+    def fake(url, json=None, **k):
+        asked.append(json["model"])
+        r = requests.Response(); r.status_code = 400 if len(asked) == 1 else 200
+        r._content = b'{"error": {"code": "json_validate_failed", "message": "x"}}' if len(asked) == 1 else b'{"choices": [{"message": {"content": "{}"}}]}'
+        return r
+    os.environ.update(GROQ_API_KEY="x", GROQ_MODEL="small", GROQ_FALLBACK_MODEL="big")
+    p.requests.post = fake
+    try:
+        assert real("hello") == "{}" and asked == ["small", "big"], asked
+    finally:
+        p.requests.post = post
+
+
 def demo():
+    second_model()
     ok = lambda: '{"a": 1}'
     out, calls, _ = run(ok, ok, key=True)
     assert out == {"a": 1} and calls == ["groq"], calls                       # Groq answers: Gemini never called
