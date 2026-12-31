@@ -784,7 +784,9 @@ def relation_to(post, rows):
         best = max(best, sim)
         if sim >= COPY_SIM or (post.get("image_url") and post["image_url"] == row["image_url"]):
             return "copy", best
-        if nlp is not None:
+        if nlp is not None and nlp.semantic_available():
+            # Only use semantic copy detection when real neural embeddings are installed;
+            # the concept-only fallback merges independent news outlets reporting the same event.
             sem_dup, sem_score = nlp.is_semantic_copy(post["text"], row["text"], GAZ)
             best = max(best, sem_score)
             if sem_dup:
