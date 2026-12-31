@@ -26,7 +26,7 @@ def part_of_day(hours):
 
 
 def groups(con, days=DAYS, upto=None):
-    import details, pipeline as p
+    import days as days_, details, pipeline as p
     upto = upto or dates.today().isoformat()
     start = (date.fromisoformat(upto) - timedelta(days=days)).isoformat()
     by = {}
@@ -34,7 +34,8 @@ def groups(con, days=DAYS, upto=None):
                          + " AND EXISTS (SELECT 1 FROM incident_days d WHERE d.incident_id=i.id AND d.date >= ? AND d.date <= ?)", (start, upto)).fetchall():
         inc = dict(r)
         reports = details.reports_of(con, inc["id"])
-        ds = [x[0] for x in con.execute("SELECT date FROM incident_days WHERE incident_id=? AND date <= ? ORDER BY date", (inc["id"], upto))]
+        counted = days_._counts(con, inc["id"])       # every day it went on, not only the days on which it was reported
+        ds = [d.isoformat() for d in days_.active_dates(inc, counted, min(date.fromisoformat(upto), p.report_today()))]
         if not reports or not ds:
             continue
         v = details.view(con, inc, reports)
@@ -55,7 +56,7 @@ def groups(con, days=DAYS, upto=None):
             continue
         rep = [r for *_, reports in items for r in reports]
         out.append({"where": where, "sub_category": sub, "label": p.tx.label(sub), "main_category": items[0][1]["main_category"], "days": n_days, "incidents": len(events), "dates": sorted(set(events)),
-                    "last": max(events), "time_of_day": part_of_day([p.parse_time(r["posted_at"]).astimezone(p.IST).hour for r in rep if r["posted_at"]]),
+                    "last": max(events), "listed": con.execute("SELECT max(date) FROM incident_days WHERE incident_id=? AND date <= ?", (items[-1][1]["id"], upto)).fetchone()[0], "time_of_day": part_of_day([p.parse_time(r["posted_at"]).astimezone(p.IST).hour for r in rep if r["posted_at"]]),
                     "sources": len({publishers.origin(r) for r in rep} - {None}), "ids": [i["id"] for _, i, _ in reversed(items)]})
     out.sort(key=lambda g: (-g["days"], -g["sources"], g["where"]))
     return {"since": since(con), "groups": out}

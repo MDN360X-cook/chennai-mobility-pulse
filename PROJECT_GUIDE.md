@@ -121,7 +121,7 @@ The short version for a jury: *a post is not a fact.* The system **reads** posts
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
 - **Four main categories with 33 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
-- **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and stays for 7 days after its latest report.
+- **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and is listed on the days it was reported (section B2b).
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
 ### All 33 subcategories
@@ -1413,6 +1413,20 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part B2b: a day shows only what was reported that day, 31 Dec 2026 (on; stored lists of 23 to 31 December changed)
+
+- This replaces the older rule, written in other places of this guide, that an incident is on every date it was active and a complaint for 7 days.
+- **Main list of a date:** incidents with at least one report posted between 6 AM that day and 6 AM the next. A comment under an old video is no new report, and later stories about a crash do not list it again. An incident told only before its start date stays on the day it was told.
+- **Labels:** New, "Continuing, day N" (only when reported again that day), Reopened or Cleared with the link of who said so. "Reported ..., happened ..." stays for events told later; they are listed on the day of the report only.
+- **Reopening of a closure:** one news publisher or one agency is enough when it was posted after the latest report of the closure. A comment, or one person, is not. From the next day it is gone from the list, the map and Still in force. A later report that it is closed again starts it as New.
+- **Still in force:** a closed box under the list (Overview, Incidents, AI Intelligence; `/api/in-force`), with its own count and not in the main numbers. It holds dated notices whose last day has not passed, also when a newspaper passed the notice on, and closures without an end date only when an agency announced them. Railway running records are not notices.
+- **Trials:** a trial or one-day closure ends on the day the text names (`dates.one_day`). When it names no day, no end date is set.
+- **Same rule everywhere:** list, maps, area clusters, the 3D map (the day lists of the chosen period), the classic page, the CSV export and the totals. Repeated problems still counts every day a closure went on.
+- **Stored lists:** `move_to_reported.py` changed 94 rows of the lists of 23 to 31 December after a yes: 25 counted entries taken out, #312 moved from 30 to 29 December, #36 marked Reopened on 30 December, the rest long-distance railway records that are never counted. No incident or report was changed. Every change is in `day_log`. Backups: `pulse_2026-12-31_before_partB2b.db` and `pulse_2026-12-31_125430_before_move_to_reported.db`.
+- Counted incidents per date, 23 to 31 December: 2, 2, 2, 6, 6, 15, 14, 18, 9 before; 2, 1, 1, 5, 4, 11, 12, 12, 2 after.
+- Tests: `test_day_rule.py` is new. Expectations in `test_days.py` and `test_closures.py` were changed on purpose, because the rule changed.
+- Not done: the PDF and Word reports do not exist yet (B7); they have to use the same lists.
 
 ### Part B11: verification CUMTA can trust, 31 Dec 2026 (on; stored incidents not checked again)
 

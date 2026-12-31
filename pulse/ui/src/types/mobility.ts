@@ -167,7 +167,9 @@ export interface Incident {
   /** the notice that announced it, when there was one */
   announced: { on: string; url: string | null; changes: string[] } | null;
   dayNote: string;                  // "Continuing, day 3" in the record of the chosen date
-  dayState?: 'new' | 'continuing' | 'resolved' | 'earlier';
+  dayState?: 'new' | 'continuing' | 'reopened' | 'cleared' | 'resolved' | 'earlier';
+  /** who said that it reopened or was cleared */
+  daySource?: { name: string; url: string } | null;
   dayNo?: number;
   linked: { id: number; role: 'cause' | 'effect' | 'same' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"

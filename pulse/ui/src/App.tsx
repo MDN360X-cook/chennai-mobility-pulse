@@ -244,7 +244,7 @@ function Dashboard() {
           )}
 
           {currentPage === 'incidents' && (
-            <IncidentManagementPage
+            <IncidentManagementPage onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)}
               all={all}
               incidents={incidents}
               selectedIncident={selectedIncident}
@@ -255,7 +255,7 @@ function Dashboard() {
           )}
 
           {currentPage === 'analytics' && <MobilityAnalyticsPage all={all} incidents={incidents} />}
-          {currentPage === 'ai' && <AIIntelligencePage incidents={all} onNavigateToIncident={openIncident} />}
+          {currentPage === 'ai' && <AIIntelligencePage onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)} incidents={all} onNavigateToIncident={openIncident} />}
           {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
           {currentPage === 'categories' && <CategoriesPage />}

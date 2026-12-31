@@ -24,7 +24,7 @@ fetched(1)
 shut = inc("road_blocked", ("Adyar flyover closed for metro work", 30, "ongoing"))
 assert st(shut) == "ongoing" and st(inc("road_blocked", ("அடையாறு மேம்பாலம் இன்று மூடல்", 30, None))) == "ongoing"
 assert st(shut, NOW + timedelta(days=5)) == "ongoing" and st(shut, NOW + timedelta(days=7)) == "needs_check"
-assert st(inc("road_blocked", ("Adyar flyover closed", 30, "ongoing"), ("Adyar flyover reopened", 2, "resolved"))) == "potentially_resolved"
+assert st(inc("road_blocked", ("Adyar flyover closed", 30, "ongoing"), ("Adyar flyover reopened", 2, "resolved"))) == "resolved"      # one publisher is enough for a reopening (B2b, changed on purpose 31 Dec 2026)
 assert st(inc("road_blocked", ("Adyar flyover closed", 30, "ongoing"), ("reopened", 3, "resolved"), ("open again", 2, "resolved"))) == "resolved"
 assert st(inc("road_blocked", ("Lorry stalled at Adyar", 30, "ongoing"))) == "potentially_resolved"          # not a closure
 last = (NOW + timedelta(days=2)).astimezone(dates.IST)

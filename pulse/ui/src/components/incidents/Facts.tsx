@@ -134,7 +134,7 @@ export const CopyButton: React.FC<{ text: () => string; label: string; className
 };
 
 // ---------------------------------------------------------------- repeated problems
-interface Group { where: string; sub_category: string; label: string; days: number; incidents: number; dates: string[]; last: string; time_of_day: string | null; sources: number; ids: number[] }
+interface Group { where: string; sub_category: string; label: string; days: number; incidents: number; dates: string[]; last: string; /** the last day list it is in */ listed?: string | null; time_of_day: string | null; sources: number; ids: number[] }
 
 export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => void }> = ({ onOpen }) => {
   const [r, setR] = useState<{ since: string | null; groups: Group[] } | null | 'failed'>(null);
@@ -161,7 +161,7 @@ export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => 
       <ul className="divide-y divide-[#EEF1F4]">
         {groups.slice(0, all ? undefined : 5).map((g) => (
           <li key={g.where + g.sub_category}>
-            <button onClick={() => onOpen(String(g.ids[0]), g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F3F5F8]">
+            <button onClick={() => onOpen(String(g.ids[0]), g.listed ?? g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F3F5F8]">
               <span className="text-center"><span className="block text-2xl leading-none font-bold text-[#14181F]">{g.days}</span><span className="text-[11px] text-[#5A6472]">days</span></span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-[#14181F]">{g.where} · {g.label}</span>

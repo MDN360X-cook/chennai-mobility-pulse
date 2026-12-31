@@ -376,8 +376,8 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           )}
           <span>·</span>
           <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            {incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong> · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>{incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong>{incident.daySource && <> (<a href={incident.daySource.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{incident.daySource.name}</a>)</>} · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}</span>
           </span>
           {incident.announced && (
             <>

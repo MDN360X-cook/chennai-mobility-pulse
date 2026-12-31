@@ -7,6 +7,7 @@ import { useBoundary } from '../api/boundary';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { ReportProblem } from '../components/incidents/ReportProblem';
+import { StillInForce } from '../components/incidents/StillInForce';
 import { UpcomingSection } from '../components/incidents/Upcoming';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -273,6 +274,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
+      <StillInForce onOpen={onOpenOther} />
       <UpcomingSection />
 
       {/* 4. What is changing */}

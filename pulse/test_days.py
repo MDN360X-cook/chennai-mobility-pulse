@@ -47,7 +47,7 @@ def sources(con, **posts):
         k = c.db(); add(k, text, at); k.close()
     return [(job(n, i), 1) for n, i in posts.items()]
 
-# ---- one row per incident per date; a closure stays until it reopens; reports are filed by when they were posted
+# ---- one row per incident per date with a report (B2b: before, a closure was on every date until it reopened); reports are filed by when they were posted
 con = fresh()
 clock(29, 12)
 add(con, "Adyar flyover closed for metro work", ist(29, 8))
@@ -56,15 +56,17 @@ read(con)
 assert set(rows(con, "2026-12-28")) == {"Porur"} and set(rows(con, "2026-12-29")) == {"Adyar"}
 assert rows(con, "2026-12-29")["Adyar"]["state"] == "new" and not rows(con, "2026-12-30")       # no future dates in advance
 clock(31, 10); read(con)
-adyar = [rows(con, f"2026-12-{d}")["Adyar"] for d in (29, 30, 31)]
-assert [(r["state"], r["day_no"], r["n_reports"]) for r in adyar] == [("new", 1, 1), ("continuing", 2, 0), ("continuing", 3, 0)], adyar
+assert not rows(con, "2026-12-30") and not rows(con, "2026-12-31")      # nobody reported it on those dates
+add(con, "Adyar flyover still closed, long queues", ist(31, 9)); read(con)
+adyar = [rows(con, f"2026-12-{d}")["Adyar"] for d in (29, 31)]
+assert [(r["state"], r["day_no"], r["n_reports"]) for r in adyar] == [("new", 1, 1), ("continuing", 3, 1)] and not rows(con, "2026-12-30"), adyar
 assert "Porur" not in rows(con, "2026-12-29")                       # an accident is on the day it was reported
 got = [x for x in a.incidents("2026-12-31")["incidents"]]
 assert [(x["place"], x["day"]["state"], x["day"]["day_no"]) for x in got] == [("Adyar", "continuing", 3)]
 i = got[0]["id"]
-con.execute("UPDATE incidents SET status='resolved', resolved_at=?, updated_at=? WHERE id=?", (ist(31, 9).astimezone(timezone.utc).isoformat(), p.now_iso(), i)); con.commit()
+con.execute("UPDATE incidents SET status='resolved', review_status='resolved', resolved_at=?, updated_at=? WHERE id=?", (ist(31, 9).astimezone(timezone.utc).isoformat(), p.now_iso(), i)); con.commit()
 days.update(con); clock(2, 10, month=1, year=2027); days.update(con)
-assert rows(con, "2026-12-31")["Adyar"]["state"] == "resolved" and not rows(con, "2027-01-01") and not rows(con, "2027-01-02")
+assert rows(con, "2026-12-31")["Adyar"]["state"] == "reopened" and not rows(con, "2027-01-01") and not rows(con, "2027-01-02")
 # 6 AM in Chennai is the border, not midnight: 5:59 belongs to the day before, 6:00 to the new day
 con = fresh(); clock(30, 5, 59); assert p.report_today().isoformat() == "2026-12-29"
 clock(30, 6); assert p.report_today().isoformat() == "2026-12-30"
@@ -106,9 +108,9 @@ clock(31, 6); c.JOBS = sources(con, poll_rss=posts + [("Accident at Velachery, t
 assert {k: v["n_reports"] for k, v in rows(con, "2026-12-30").items()} == {"Guindy": 1, "Velachery": 1} and set(rows(con, "2026-12-29")) == {"Porur"}
 assert con.execute("SELECT count(*) FROM raw_posts").fetchone()[0] == 3
 
-# ---- reported later than it happened: on its own day, and in the report of the day it arrived, never as new
+# ---- reported later than it happened: in the report of the day it arrived, never as new, with the day it happened beside it (B2b)
 con = fresh(); clock(30, 10); add(con, "Accident at Guindy on December 27, two hurt", ist(29, 10)); read(con)
-assert rows(con, "2026-12-27")["Guindy"]["state"] == "new" and rows(con, "2026-12-29")["Guindy"]["state"] == "earlier" and not rows(con, "2026-12-28")
+assert not rows(con, "2026-12-27") and rows(con, "2026-12-29")["Guindy"]["state"] == "earlier" and not rows(con, "2026-12-28")
 assert a.incidents("2026-12-29")["incidents"][0]["day"]["happened"] == "2026-12-27"
 
 # ---- the setting "publish only confirmed issues"
@@ -195,13 +197,13 @@ assert state(con, "2026-12-29") == "final"
 con = fresh(); clock(29, 12); add(con, "Adyar flyover closed for metro work", ist(29, 8)); add(con, "Accident at Guindy, two hurt", ist(29, 9)); read(con)
 clock(30, 12); add(con, "Accident at Porur, two hurt", ist(30, 9)); read(con)
 names = lambda d: sorted(x["place"] for x in a.incidents(d)["incidents"])
-assert names("2026-12-29") == ["Adyar", "Guindy"] and names("") == names("2026-12-30") == ["Adyar", "Porur"]
+assert names("2026-12-29") == ["Adyar", "Guindy"] and names("") == names("2026-12-30") == ["Porur"]
 assert sorted(x["place"] for x in a.api_map_points(date="2026-12-29")["points"]) == ["Adyar", "Guindy"]
 assert {x["place"] for x in a.api_localities(date="2026-12-29")["localities"]} == {"Adyar", "Guindy"}
 t = a.api_trend_series(days=3, date="2026-12-29")["days"]
 assert [(x["date"], x["incidents"]) for x in t] == [("2026-12-27", 0), ("2026-12-28", 0), ("2026-12-29", 2)] and not t[0]["recorded"]
 out = list(csv.DictReader(io.StringIO(a.api_export("2026-12-30").body.decode("utf-8-sig"))))
-assert sorted((r["place"], r["state"], r["day"]) for r in out) == [("Adyar", "continuing", "2"), ("Porur", "new", "1")]
+assert sorted((r["place"], r["state"], r["day"]) for r in out) == [("Porur", "new", "1")]
 for bad, code in (("yesterday", 400), ("2027-05-01", 404), ("2026-12-29'--", 400)):
     try: a.api_day(bad); raise SystemExit("accepted " + bad)
     except a.HTTPException as e: assert e.status_code == code

@@ -121,7 +121,13 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         rec = of_day.get(d["id"])
         d["day"] = rec and {"date": rec["date"], **{k: rec[k] for k in ("state", "day_no", "n_reports", "first_report", "last_report", "added_at")}}
         if rec and rec["state"] == "earlier":                # reported on this date, about something that happened before it
-            d["day"]["happened"] = con.execute("SELECT min(date) FROM incident_days WHERE incident_id=?", (d["id"],)).fetchone()[0]
+            when = days.happened(con, inc, days._counts(con, d["id"]), datetime.strptime(rec["date"], "%Y-%m-%d").date())
+            d["day"]["happened"] = when.isoformat() if when else d["end_date"] or rec["date"]
+        if rec and rec["state"] in ("reopened", "cleared"):    # who said so, with the link
+            d["status"], t = "resolved", pipeline.cleared(con, d["id"], pipeline._until(rec["date"]))
+            src = t and next((dict(r) for r in con.execute("SELECT source, text, url, posted_at FROM incident_reports WHERE incident_id=?", (d["id"],))
+                              if r["posted_at"] and pipeline.parse_time(r["posted_at"]) == t and (r["url"] or "").startswith("http")), None)
+            d["day"]["source"] = src and {"name": publishers.publisher(src) or pipeline.outlet(src) or src["source"], "url": src["url"], "at": src["posted_at"]}
         if past and rec:                                       # as it stood on that day
             d.update({k: rec[k] for k in ("severity", "severity_band", "verification", "verify_confidence", "status", "main_category", "sub_category", "place")})
         d["evidence"] = json.loads(d["evidence"] or "[]")
@@ -682,19 +688,18 @@ def api_trend_series(days: int = 14, feed: int = 0, subs: str = "", date: str = 
 
 @app.get("/api/map/heatmap")
 def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = ""):
-    on = _date(date)
+    on = _date(date) or pipeline.report_today().isoformat()
     return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on)})
 
 @app.get("/api/map/points")
 def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
-    """Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours` (up to the end of `date`)."""
-    until = pipeline._until(_date(date))
+    """Incident points for the 3D density map: where, how severe (peak), how many reports: the day lists of the last `hours` / 24 dates up to `date`."""
+    on = _date(date) or pipeline.report_today().isoformat()
     def run(c):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
-            "SELECT *, COALESCE(peak_severity, severity) AS peak FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' "
-            "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
-            ((until - timedelta(hours=hours_)).isoformat(), until.isoformat())).fetchall()
+            "SELECT *, COALESCE(peak_severity, severity) AS peak FROM incidents WHERE lat IS NOT NULL AND " + pipeline.in_lists(on, -(-hours_ // 24)) + " AND verification != 'rejected' "
+            "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE)).fetchall()
         points = []
         for r in rows:
             f = details.view(c, dict(r))
@@ -707,7 +712,7 @@ def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
 
 @app.get("/api/map/clusters")
 def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = "", date: str = ""):
-    on = _date(date)
+    on = _date(date) or pipeline.report_today().isoformat()
     return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed), _subs(subs), on)})
 
 @app.get("/api/trends")
@@ -974,6 +979,12 @@ def api_day(date: str):
     """One date's record: totals, what was read, what changed after it was closed, and its incidents."""
     on = _date(date)
     return _with_db(lambda c: {**days.one(c, on, JOB_NAMES), "incidents": incident_rows(c, on=on), "more_reports": kept.more(c, on or pipeline.report_today().isoformat())})
+
+@app.get("/api/in-force")
+def api_in_force(date: str = ""):
+    """Notices still valid on a date on which nobody reported them again. Not in the main list, not in its numbers."""
+    on = _date(date)
+    return _with_db(lambda c: {"items": days.still_in_force(c, on)})
 
 @app.get("/api/more")
 def api_more(date: str = ""):

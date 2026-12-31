@@ -1332,6 +1332,27 @@ def is_closure(con, inc_id):
     return bool(cat) and cat[0] == "road_blocked" and any(CLOSURE_RE.search(r[0] or "") for r in con.execute(
         "SELECT text FROM incident_reports WHERE incident_id=? AND source NOT IN ('tomtom','railway')", (inc_id,)))
 
+def cleared(con, inc_id, until=None):
+    """When it was over, as the reports say, up to `until`; None while it goes on. Two different people, an agency, or for a closure one news
+    publisher whose report was posted after the latest report of the closure. A comment alone is not enough. A later report that it is closed
+    again starts it again."""
+    stays, last_on, clear = is_closure(con, inc_id), None, []
+    for r in con.execute("SELECT source, author_hash, posted_at, analysis, text, url FROM incident_reports WHERE incident_id=? AND posted_at IS NOT NULL "
+                         "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at", (inc_id,)):
+        t, st = parse_time(r["posted_at"]), json.loads(r["analysis"] or "{}").get("status")
+        if until and t > until:
+            break
+        if st == "resolved":
+            clear.append((t, "typed" if r["source"] in TYPED else r["author_hash"], r["source"], story.is_comment(r["url"])))
+        elif st == "ongoing" or stays and not clear and CLOSURE_RE.search(r["text"] or "") and not story.is_comment(r["url"]):
+            last_on, clear = t, []
+    who = set()
+    for t, author, source, comment in clear:
+        who.add(author)
+        if len(who) >= 2 or source == "official" or stays and source == "news" and not comment:
+            return t
+    return None
+
 def incident_status(con, inc_id, now=None):
     """-> (status, note): planned | ongoing | potentially_resolved | resolved | needs_check | unknown, from what the reports say, in time order.
     One 'cleared' post is only 'potentially resolved'; two authors or an agency make it 'resolved'."""
@@ -1364,7 +1385,7 @@ def incident_status(con, inc_id, now=None):
         last_on = max((m[0] for m in marks if m[1] == "ongoing"), default=None)
         clear = [m for m in marks if m[1] == "resolved" and (last_on is None or m[0] > last_on)]
         who = len({m[2] for m in clear})
-        sure = who >= 2 or any(m[3] == "official" for m in clear)
+        sure = who >= 2 or any(m[3] == "official" for m in clear) or stays and cleared(con, inc_id, now) is not None      # one publisher is enough for a reopening
         return ("resolved" if sure else "potentially_resolved"), note or f"{who} report(s) say it has cleared"
     if service and seen:
         gap = now - max(seen)
@@ -1541,8 +1562,8 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None
     """Group nearby open incidents. A cluster is an area with several problems, NOT one event."""
     import details
     rows = con.execute("SELECT id, place, category, sub_category, lat, lon, n_reports, severity FROM incidents "
-                       "WHERE lat IS NOT NULL AND " + (days_on(on) + " AND ?=?" if on else OPEN_SQL) + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND (status != 'resolved' OR ?) "
-                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con) + " ORDER BY severity DESC", (1, 1, on != report_today().isoformat()) if on else (_since(hours=hours), 0)).fetchall()
+                       "WHERE lat IS NOT NULL AND " + (days_on(on) + " AND ?=?" if on else OPEN_SQL) + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged' AND (status != 'resolved' OR ?) "      # one that reopened today is on the map today and gone tomorrow
+                       + ("" if include_feed else PEOPLE) + _only(subs) + details.not_unplaced(con) + " ORDER BY severity DESC", (1, 1, True) if on else (_since(hours=hours), 0)).fetchall()
     groups = []
     for r in rows:
         for g in groups:
@@ -1564,7 +1585,9 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None
 
 def heat_points(con, days=7, category=None, include_feed=False, on=None):
     import details
-    q, args = "SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'", [(_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat()]
+    span = in_lists(on, days) if on else "first_seen > ? AND first_seen <= ?"
+    q, args = ("SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND " + span + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'",
+               [] if on else [(_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat()])
     if category:
         q += " AND category=?"
         args.append(category)
@@ -1603,6 +1626,11 @@ def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
     return {"days": [{"date": d, **per[d], "recorded": d in known or per[d]["reports"] > 0} for d in labels], "category_change": change,
             "sub_change": [{"category": c, "recent": recent_sub[c], "previous": prev_sub[c]} for c in sorted(set(recent_sub) | set(prev_sub))], "recent_window_days": half,
             "note": "Counts of reports and incidents, not measured traffic. A date runs from 6 AM to 6 AM, Chennai time; coverage depends on the sources collected."}
+
+def in_lists(on, n):
+    """SQL for the incidents in the day lists of the `n` dates up to `on` (which has been checked to be a date)."""
+    last = datetime.strptime(on, "%Y-%m-%d").date()
+    return f"id IN (SELECT incident_id FROM incident_days WHERE date > '{last - timedelta(days=n)}' AND date <= '{last}')"
 
 def days_on(on):
     import days

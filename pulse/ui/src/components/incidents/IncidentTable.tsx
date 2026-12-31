@@ -248,7 +248,8 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     <td className="py-3 px-4 text-[#5A6472] whitespace-nowrap text-xs">
                       {item.firstDetected}
                       {item.latestReport !== item.firstDetected && <div>latest {item.latestReport}</div>}
-                      {item.dayNote && <div className="text-[#14181F]">{item.dayNote.split(" · ").map((x) => <span key={x} className="block">{x}</span>)}</div>}
+                      {item.dayNote && <div className="text-[#14181F]">{item.dayNote.split(" · ").map((x) => <span key={x} className="block">{x}</span>)}
+                        {item.daySource && <a href={item.daySource.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline">{item.daySource.name}</a>}</div>}
                     </td>
 
                     {/* Reports */}

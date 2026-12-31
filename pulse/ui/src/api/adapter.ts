@@ -54,7 +54,7 @@ export interface BackendIncident {
   start_date?: string | null;
   end_date?: string | null;
   /** this incident in the record of the chosen date */
-  day?: { date: string; state: 'new' | 'continuing' | 'resolved' | 'earlier'; day_no: number; /** when it happened, if it was reported on a later date */ happened?: string; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
+  day?: { date: string; state: 'new' | 'continuing' | 'reopened' | 'cleared' | 'resolved' | 'earlier'; day_no: number; source?: { name: string; url: string } | null; /** when it happened, if it was reported on a later date */ happened?: string; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
   /** the notice that announced it beforehand */
   planned?: { start_date: string | null; end_date: string | null; announced_at: string; sources: { source: string; url: string; text: string | null }[]; history: { at: string; what: string }[] } | null;
   first_seen: string;
@@ -296,7 +296,7 @@ const dayNote = (inc: BackendIncident) => {
   const d = inc.day;
   if (!d) return '';
   if (d.state === 'earlier') return `Reported ${dmy(d.date)}, happened ${dmy(d.happened ?? d.date)}`;
-  const state = d.state === 'new' ? 'New' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
+  const state = d.state === 'new' ? 'New' : d.state === 'reopened' ? 'Reopened' : d.state === 'cleared' ? 'Cleared' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
   return state + (d.added_at ? ` · Added later, ${fmtTime(d.added_at)}` : '');
 };
 
@@ -348,6 +348,7 @@ export function toIncident(inc: BackendIncident): Incident {
     dayNote: dayNote(inc),
     announced: inc.planned ? { on: fmtTime(inc.planned.announced_at), url: inc.planned.sources.find((s) => s.url)?.url ?? null, changes: inc.planned.history.map((h) => h.what) } : null,
     dayState: inc.day?.state,
+    daySource: inc.day?.source,
     dayNo: inc.day?.day_no,
     linked: inc.related ?? [],
     categoryRaw: inc.category,

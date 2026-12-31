@@ -4,6 +4,7 @@ import { IncidentTable } from '../components/incidents/IncidentTable';
 import { ReportProblem } from '../components/incidents/ReportProblem';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
+import { StillInForce } from '../components/incidents/StillInForce';
 import { ListFilter, ListView, MoreReports, useMoreReports } from '../components/incidents/MoreReports';
 import { NOWHERE } from '../api/Categories';
 import { isSolid, VERIFICATION_LABEL } from '../api/adapter';
@@ -17,6 +18,7 @@ interface IncidentManagementPageProps {
   onSelectIncident: (incident: Incident) => void;
   /** opens the incident panel (the address changes to #/incident/<id>) */
   onOpen: (incident: Incident) => void;
+  onOpenOther: (id: string, date: string) => void;
   loading?: boolean;
 }
 
@@ -26,6 +28,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   selectedIncident,
   onSelectIncident,
   onOpen,
+  onOpenOther,
   loading = false,
 }) => {
   const [showReport, setShowReport] = useState(false);
@@ -149,6 +152,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         nothingToday={!incidents.length}
         emptyHint={<SourcesRead />}
       />}
+      {!view && <StillInForce onOpen={onOpenOther} />}
       <MoreReports view={view} items={more.items} loading={more.loading} failed={more.failed} filter={view ? filter : undefined} onOpen={(id) => { window.location.hash = `#/incident/${id}`; }} />
 
     </div>
