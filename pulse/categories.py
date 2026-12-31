@@ -15,7 +15,7 @@ MAX_SEARCHES = int(os.getenv("KEYWORD_SEARCHES") or 4)       # extra news search
 WORDS_PER_SEARCH = 6
 APPLY_MAX = 50                                               # stored posts one keyword may send back to the AI: 5 requests
 LANGS = ("english", "tamil", "tanglish")
-AGENCIES = ("MTC", "CMRL", "Southern Railway", "GCTP", "GCC", tx.NO_AGENCY)
+AGENCIES = ("MTC", "CMRL", "Southern Railway", "GCTP", "GCC", tx.PLANNING, tx.NO_AGENCY)
 KEYS = {"tax_mains": ("id", "label", "label_ta", "icon", "position", "hidden", "is_default"),
         "tax_subs": ("id", "main", "label", "label_ta", "authority", "position", "hidden", "is_default"),
         "tax_keywords": ("id", "sub", "word", "lang", "type", "enabled", "is_default", "added_at")}

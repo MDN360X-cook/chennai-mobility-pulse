@@ -19,16 +19,17 @@ AGENCY_OF = {"mtc_bus": "MTC", "metro": "CMRL", "suburban": "Southern Railway"}
 CONGESTION, WATER, DAMAGE, CLOSURE, HAZARD, TRANSIT = ("Traffic congestion", "Waterlogging & drainage", "Road damage", "Road closures",
                                                        "Accidents & hazards", "Public transport")          # the assessment groups in assess.py
 SR = "Southern Railway"
+PLANNING = "CUMTA planning"                               # frequency, stops, routes and connections are planned, not repaired
 
 # id, main, English, Tamil, base severity, authority, assessment group, icon, old category
 _ROWS = [
     ("bus_delay", "mtc_bus", "Delay / not arriving", "தாமதம் / வரவில்லை", 15, "MTC", TRANSIT, "bus", "bus_delay"),
-    ("bus_low_frequency", "mtc_bus", "Low frequency / not enough services", "குறைந்த சேவை / போதிய பேருந்துகள் இல்லை", 15, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_low_frequency", "mtc_bus", "Low frequency / not enough services", "குறைந்த சேவை / போதிய பேருந்துகள் இல்லை", 15, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_breakdown", "mtc_bus", "Breakdown", "பேருந்து பழுது", 20, "MTC", TRANSIT, "bus", "bus_breakdown"),
     ("bus_overcrowding", "mtc_bus", "Overcrowding", "கூட்ட நெரிசல்", 15, "MTC", TRANSIT, "bus", "overcrowding"),
-    ("bus_route_change", "mtc_bus", "Route change or cancelled", "வழித்தட மாற்றம் அல்லது ரத்து", 15, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_route_change", "mtc_bus", "Route change or cancelled", "வழித்தட மாற்றம் அல்லது ரத்து", 15, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_accident", "mtc_bus", "Bus accident", "பேருந்து விபத்து", 40, "MTC", HAZARD, "accident", "accident"),
-    ("bus_stop", "mtc_bus", "Bus stop / terminus problem", "பேருந்து நிறுத்தம் / நிலையப் பிரச்சினை", 10, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_stop", "mtc_bus", "Bus stop / terminus problem", "பேருந்து நிறுத்தம் / நிலையப் பிரச்சினை", 10, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_staff_fare", "mtc_bus", "Staff, fare or ticket problem", "பணியாளர், கட்டணம் அல்லது டிக்கெட் பிரச்சினை", 10, "MTC", TRANSIT, "bus", "bus_delay"),
 
     ("metro_delay", "metro", "Delay", "தாமதம்", 30, "CMRL", TRANSIT, "metro", "metro_disruption"),
@@ -53,6 +54,7 @@ _ROWS = [
     ("pothole", "general", "Pothole / road damage", "பள்ளம் / சாலை சேதம்", 15, "GCC", DAMAGE, "road", "road_damage"),
     ("waterlogging", "general", "Waterlogging", "மழைநீர் தேக்கம்", 30, "GCC", WATER, "water", "waterlogging"),
     ("road_closed", "general", "Road or flyover closed", "சாலை அல்லது மேம்பாலம் மூடல்", 40, "GCTP", CLOSURE, "closed", "road_blocked"),
+    ("road_blockade", "general", "Road blocked by a protest", "சாலை மறியல்", 40, "GCTP", CLOSURE, "closed", "road_blocked"),
     ("road_work", "general", "Road work / metro work diversion", "சாலைப் பணி / மெட்ரோ பணி மாற்றுப்பாதை", 40, "GCTP", CLOSURE, "work", "road_blocked"),
     ("signal_not_working", "general", "Signal not working", "சிக்னல் வேலை செய்யவில்லை", 25, "GCTP", CONGESTION, "signal", "congestion"),
     ("obstruction", "general", "Fallen tree or obstruction", "விழுந்த மரம் அல்லது தடை", 40, "GCTP", CLOSURE, "tree", "road_blocked"),
@@ -103,6 +105,7 @@ KEYWORDS = {
     "pothole": {"english": "pothole|plot hole|damaged road|road damage|crater|worst road", "tamil": "குண்டும் குழியும்|சாலை பள்ளம்", "tanglish": "kuzhi|pallam|road mosam"},
     "waterlogging": {"english": "waterlogging|waterlogged|flood|flooding|water stagnation|knee deep|inundated", "tamil": "வெள்ளம்|தண்ணீர்|நீர் தேங்கி", "tanglish": "thanni"},
     "road_closed": {"english": "road closed|road blocked|flyover closed|bridge closed|closure|blocked", "tamil": "சாலை மூடல்|பாலம் மூடல்"},
+    "road_blockade": {"english": "road blockade|road roko|rasta roko", "tamil": "சாலை மறியல்|மறியல்"},
     "road_work": {"english": "diversion|diverted|road work", "tamil": "மாற்று பாதை|போக்குவரத்து மாற்றம்"},
     "signal_not_working": {"english": "signal not working|signal failure|signal fault|signal off", "tamil": "சிக்னல் பழுது|சிக்னல் வேலை செய்யவில்லை", "tanglish": "signal work aagala"},
     "obstruction": {"english": "tree fell|fallen tree|uprooted tree|lorry overturned|truck stalled|vehicle breakdown", "tamil": "மரம் விழுந்தது|மரம் சாய்ந்து", "tanglish": "maram vizhund"},
@@ -215,7 +218,10 @@ ACCIDENT = _rx(r"accident|crash|collision|collid|விபத்து|\bhit by\
 DERAIL = _rx(r"derail|தடம் ?புர")
 SIGNAL = _rx(r"signals?|சிக்னல்")
 FAULT = _rx(r"not work|fail|fault|snag|glitch|broke|out of order|\boff\b|work (aagala|agala|aagale|illa)|dead|problem|disrupt|technical|பழுத|கோளாறு|வேலை செய்யவில்லை|இயங்கவில்லை|செயல்படவில்லை")
-WATER_RX = _rx(r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|சூழ்)|தேங்கி.{0,12}நீர்")
+WATER_RX = _rx(r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|தேக்க|சூழ்)|தேங்கி.{0,12}நீர்")
+PROTEST = re.compile(r"(?<!ரயில் )மறியல்|\b(?:road|rasta|street)[ -]?rokk?o\b|\broad blockade\b|\bblockade (?:of|on|at) (?:the )?[^.|]{0,40}\b(?:road|highway|bypass|nh)\b"
+                     r"|\b(?:residents|villagers|public|people|protest\w*|agitat\w*)\b[^.|]{0,40}\bblock(?:ed|ing|ade)?\b[^.|]{0,30}\b(?:road|highway|traffic|bypass|gst)\b", re.I)      # a road blocked by people, on purpose
+BLOCKADE = "road_blockade"                                # its own subcategory: the road is not closed by an authority
 CLOSED = _rx(r"road (is |was |are )?(block|clos|shut)|closure|\b(flyover|bridge|subway|underpass|road)\b.{0,40}\b(closed|shut|close)\b|\bclosed\b.{0,25}\b(flyover|bridge|subway|underpass|road)\b|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)")
 DIVERT = _rx(r"diversion|divert|road ?work|மாற்று ?(வழி|பாதை)|போக்குவரத்து மாற்ற")
 TREE = _rx(r"(tree|branch).{0,20}(fell|fallen|uproot)|(fell|fallen|uprooted) tree|maram vizhund|மரம்.{0,25}(விழு|சாய்|முறி)|(lorry|truck|vehicle|container|car).{0,25}(stalled|broke down|breakdown|overturn)")
@@ -326,6 +332,8 @@ def _rules(text):
         if "mtc_bus" in named and MTC.search(t) and not OTHER_BUS.search(t):
             return "bus_accident", False
         return ("suburban_derailment" if named == {"suburban"} else "accident"), False
+    if PROTEST.search(t):
+        return BLOCKADE, False                            # also when the protest is about water or sewage: the road is blocked by people
     if WATER_RX.search(t):
         return "waterlogging", False
     if SIGNAL.search(t) and FAULT.search(t):
@@ -367,6 +375,8 @@ def settle(sub, text):
         sub = "suburban_cancelled" if re.search(r"நிறுத்த|ரத்து|cancel|stopp?ed|suspend", t, re.I) else {
             "metro_station": "suburban_station", "metro_overcrowding": "suburban_overcrowding", "metro_low_frequency": "suburban_low_frequency"}.get(sub, "suburban_delay")
         main = "suburban"
+    if sub in ("road_closed", "road_work") and PROTEST.search(t):
+        return BLOCKADE, None                             # blocked by people, not closed by an agency
     if sub in ("accident", "bus_accident"):
         return ("bus_accident" if MTC.search(t) and BUS.search(t) and not OTHER_BUS.search(t) else "accident"), None
     if main == "mtc_bus" and OTHER_BUS.search(t) and not MTC.search(t):

@@ -2,16 +2,18 @@
 Daily records, like CCTV recordings: every date keeps its own list of incidents. The report of a date holds the posts published from
 6 AM that day to 6 AM the next (settings.DAY_START); the dates a report states for the event itself are calendar dates.
 
-incident_days holds one row per incident per date: the dates on which it was active, and the date on which it was reported when that is
-later (state 'earlier': "Reported 29/12, happened 27/12"). day_records says whether a date is open or final, when it was published, what
+incident_days holds one row per incident per date on which it was reported (31 Dec 2026; before, every date on which it was active). A notice
+that is still valid on a date without a new report is not in the list of that date but in still_in_force(). State 'earlier' is "Reported 29/12,
+happened 27/12". day_records says whether a date is open or final, when it was published, what
 was read for it and what could not be read. A date is filled while it is today, completed by the next 6 AM fetch, published at 9 AM and
 final when every post of it was read. A final date never changes silently: a late report is marked "Added later", a reviewer's correction
 is written to day_log.
 """
-import json, logging
+import json, logging, re
 import settings
 from datetime import date, datetime, timedelta, timezone
 import pipeline as p
+import dates
 import story
 import taxonomy as tx
 
@@ -36,6 +38,8 @@ def init(con):
     CREATE TABLE IF NOT EXISTS day_log(
         id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, incident_id INTEGER, at TEXT, what TEXT, note TEXT);
     """)
+    if "action_id" not in [r[1] for r in con.execute("PRAGMA table_info(day_log)")]:
+        con.execute("ALTER TABLE day_log ADD COLUMN action_id INTEGER")        # the reviewer's action a correction answers, so that each is applied once
     if "published_at" not in [r[1] for r in con.execute("PRAGMA table_info(day_records)")]:
         con.execute("ALTER TABLE day_records ADD COLUMN published_at TEXT")
 
@@ -100,6 +104,26 @@ def active_dates(inc, reports, today, event=None):
         days.add(event)
     return sorted(d for d in days if d <= today)
 
+def listed_dates(con, inc, reports, today):
+    """-> ([date, ...], {date: when it was over}). The dates of the main list: those with a report posted in their own 6 AM to 6 AM. A comment
+    under an old video is no new report, later stories about a crash do not repeat it, and before a notice starts it is a plan. After the day it
+    was reported reopened or cleared it is listed again only when a report says that it is back."""
+    dated = [r for r in reports if r["posted_at"]]
+    seen = sorted({p.report_day(r["posted_at"]) for r in dated if not story.is_comment(r["url"])}) or sorted({p.report_day(r["posted_at"]) for r in dated})[:1]
+    if inc["category"] == "accident":
+        seen = seen[:1]
+    if inc["start_date"]:                                # told only before its start, it stays on the day it was told
+        seen = [d for d in seen if d.isoformat() >= inc["start_date"]] or seen[-1:]
+    out, over = [], {}
+    for d in (d for d in seen if d <= today):
+        t = p.cleared(con, inc["id"], p._until(d.isoformat()))
+        if t and p.report_day(t.isoformat()) < d:
+            continue
+        if t:
+            over[d] = t
+        out.append(d)
+    return out, over
+
 def rows_for(con, inc, today):
     """What incident_days should hold for one incident."""
     if inc["verification"] == "rejected" or inc["review_status"] in ("rejected", "merged"):
@@ -107,25 +131,63 @@ def rows_for(con, inc, today):
     reports = _counts(con, inc["id"])
     arrived = [p.report_day(r["posted_at"]) for r in reports if r["posted_at"]]
     event = happened(con, inc, reports, min(arrived)) if arrived else None
-    days, out = active_dates(inc, reports, today, event), {}
+    (days, over), out = listed_dates(con, inc, reports, today), {}
     end = date.fromisoformat(inc["end_date"]) if inc["end_date"] else None
-    late = lambda d: event and d == min(x for x in days if x != event) or end and d > end      # listed because it was reported then, not because it happened then
-    solved = _solved(inc)
+    late = lambda d: event and d == days[0] or end and d > end      # listed because it was reported then, not because it happened then
+    solved = _solved(inc) if inc["review_status"] == "resolved" else None      # a reviewer closed it on a day on which it was reported
+    ended = "reopened" if inc["stays"] else "cleared"
+    first = days[0] if days else None
     for d in days:
         mine = [r["posted_at"] for r in reports if r["posted_at"] and p.report_day(r["posted_at"]) == d]
         now = d == today
-        status = inc["status"] if now or d == days[-1] else "ongoing"
+        done = d in over or solved == d
+        status = "resolved" if done else inc["status"] if now or d == days[-1] else "ongoing"
+        if any(first <= x < d for x in over):             # closed again after it had reopened: a new start
+            first = d
         out[d.isoformat()] = dict(
             first_report=min(mine, key=p.parse_time) if mine else None, last_report=max(mine, key=p.parse_time) if mine else None, n_reports=len(mine),
-            state="earlier" if late(d) else "resolved" if solved == d and status == "resolved" else "new" if d == days[0] else "continuing", day_no=(d - days[0]).days + 1,
+            state=ended if done and d != first else "earlier" if late(d) else ended if done else "new" if d == first else "continuing", day_no=(d - first).days + 1,
             severity=inc["severity"] if now else max(inc["severity"] or 0, inc["peak_severity"] or 0),
             severity_band=inc["severity_band"] if now else p.band(max(inc["severity"] or 0, inc["peak_severity"] or 0)),
             verification=inc["verification"], verify_confidence=inc["verify_confidence"], status=status,
             main_category=inc["main_category"], sub_category=inc["sub_category"], place=inc["place"])
     return out
 
-def _log(con, d, inc_id, what, note):
-    con.execute("INSERT INTO day_log(date, incident_id, at, what, note) VALUES(?,?,?,?,?)", (d, inc_id, p.now_iso(), what, note))
+# an agency said it itself, or the report names the agency that did
+AGENCY = re.compile(r"(?:police|GCTP|CMRL|Southern Railway|MTC|corporation|GCC|highways|collector|காவல் ?துறை|போலீஸ்|தெற்கு ரயில்வே|மாநகராட்சி)[^.|]{0,60}(?:announc|issued|advis|notif|order|அறிவி)", re.I)
+
+def still_in_force(con, on=None):
+    """Dated notices that are valid on a date without a report of that date: "Valid till 3 Jan, last reported 28 Dec". Not in the main list and
+    not in its numbers. A closure without an end date is here only when an agency announced it. Railway running records are not notices."""
+    import planned
+    today = p.report_today().isoformat()
+    on, out = on or today, []
+    until, day = p._until(on), date.fromisoformat(on)
+    rows = con.execute("SELECT * FROM incidents i WHERE first_seen <= ? AND verification != 'rejected' AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
+                       "AND id NOT IN (SELECT incident_id FROM incident_days WHERE date=?) AND EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id "
+                       "AND r.source IN ('news', 'official')) ORDER BY id", (until.isoformat(), on)).fetchall()
+    for inc in rows:
+        reports = [r for r in _counts(con, inc["id"]) if r["posted_at"] and p.parse_time(r["posted_at"]) <= until]
+        told = [r for r in reports if r["source"] in ("news", "official") and not story.is_comment(r["url"])]
+        if not told or inc["review_status"] == "resolved" and (inc["resolved_at"] or "") <= until.isoformat() or p.cleared(con, inc["id"], until):
+            continue
+        spans = [(inc["start_date"], inc["end_date"])] if inc["end_date"] and inc["sub_category"] in planned.CAN else []
+        for r in told:
+            if r["source"] == "official":                # a notice carries its own dates, also when it is one of several about the same line
+                a, b = dates.stated_range(r["text"], p.parse_time(r["posted_at"]), weekdays=False)
+                spans += [(a and a.isoformat(), b.isoformat())] if b else []
+        ends = [b for a, b in spans if (a or "") <= on <= b]
+        official = any(r["source"] == "official" or AGENCY.search(r["text"] or "") for r in told)
+        if not ends and not (inc["stays"] and not inc["end_date"] and (inc["start_date"] or "") <= on and official):
+            continue
+        last = max(p.report_day(r["posted_at"]) for r in told)
+        src = max(told, key=lambda r: p.parse_time(r["posted_at"]))
+        out.append({"id": inc["id"], "main_category": inc["main_category"], "sub_category": inc["sub_category"], "place": inc["place"], "valid_till": max(ends) if ends else None,
+                    "last_reported": last.isoformat(), "title": re.split(r"\n| - (?=[^-]{2,40}$)", (src["text"] or "").strip())[0][:160], "url": src["url"] if (src["url"] or "").startswith("http") else None})
+    return sorted(out, key=lambda x: (x["valid_till"] or "9", x["id"]))
+
+def _log(con, d, inc_id, what, note, action_id=None):
+    con.execute("INSERT INTO day_log(date, incident_id, at, what, note, action_id) VALUES(?,?,?,?,?,?)", (d, inc_id, p.now_iso(), what, note, action_id))
 
 def _put(con, inc_id, d, row, added_at=None):
     cols = list(row)
@@ -133,8 +195,19 @@ def _put(con, inc_id, d, row, added_at=None):
                 (inc_id, d, *row.values(), added_at))
 
 def _reviewed_after(con, inc_id, closed_at):
-    return con.execute("SELECT actor, action, details FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
+    return con.execute("SELECT id, actor, action, details, at FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
                        (inc_id, closed_at or "")).fetchone()
+
+def _severity_then(con, inc, d, old, split):
+    """The severity of a closed date after a split: from what was reported by then, not from what came later. A report that moved in is like one
+    that arrived late: the date keeps the level it was closed with."""
+    import action, severity
+    if split.get("mode") == "move" and split.get("went_to") == inc["id"] and old["sub_category"] == inc["sub_category"]:
+        return {k: old[k] for k in ("severity", "severity_band")}
+    if action.level(con, inc["id"]):                      # an official set it
+        return {}
+    score = severity.work_out(con, inc, p._until(d).isoformat())["score"]
+    return {"severity": score, "severity_band": p.band(score)}
 
 def update_incident(con, inc_id, today=None):
     """Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave
@@ -157,7 +230,20 @@ def update_incident(con, inc_id, today=None):
             touched.add(d)
             continue
         act = _reviewed_after(con, inc_id, final[d])
-        if old is None and new:
+        said = act and {"split": "a report was taken out or moved here", "undo_split": "a report was put back", "not_support": "outside evidence did not support it"}.get(act["action"])
+        if said and old and not con.execute("SELECT 1 FROM day_log WHERE date=? AND incident_id=? AND what='correction' AND (action_id=? OR action_id IS NULL AND at > ? AND note LIKE ?)",
+                                            (d, inc_id, act["id"], act["at"], f"{act['actor']}: {said}%")).fetchone():
+            # a reviewer took a report out or put it back: this date is worked out again, once, and the log says so
+            if new:
+                new.update(_severity_then(con, inc, d, old, json.loads(act["details"] or "{}")))
+            if new is None:
+                con.execute("DELETE FROM incident_days WHERE incident_id=? AND date=?", (inc_id, d))
+            elif any(old[k] != v for k, v in new.items()):
+                _put(con, inc_id, d, new, old["added_at"])
+            else:
+                continue
+            _log(con, d, inc_id, "correction", f"{act['actor']}: {said}" + ("" if new else "; nothing else was reported that day"), act["id"])
+        elif old is None and new:
             _put(con, inc_id, d, new, p.now_iso())
             _log(con, d, inc_id, "added_later", f"{tx.label(new['sub_category'])}, {new['place']}")
         elif old and new and new["n_reports"] > old["n_reports"]:
@@ -172,6 +258,9 @@ def update_incident(con, inc_id, today=None):
         elif old and new and act and act["action"] == "correct" and any(old[k] != new[k] for k in ("sub_category", "place")):
             _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("main_category", "sub_category", "place")}}, old["added_at"])
             _log(con, d, inc_id, "correction", f"{act['actor']}: {tx.label(old['sub_category'])}, {old['place']} -> {tx.label(new['sub_category'])}, {new['place']}")
+        elif old and new and act and act["action"] == "set_priority" and old["severity_band"] != new["severity_band"]:
+            _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("severity", "severity_band")}}, old["added_at"])
+            _log(con, d, inc_id, "correction", f"{act['actor']}: priority {old['severity_band']} -> {new['severity_band']}")
         else:
             continue
         touched.add(d)

@@ -45,7 +45,32 @@ def stated_end(text, posted_at):
             d = month and day_near(month, day, y, posted)
             if d:
                 return d
+    return one_day(text, posted_at)
+
+
+# "closed for one day on 29 December", "yesterday, as a one-day trial": the day it names is also the last one
+_ONE_DAY = re.compile(r"\btrial (?:run|basis|closure|diversion)\b|\bon a trial\b|\b(?:one|single|1)[- ]day\b(?! (?:after|before|later|ago|earlier))|\bfor (?:a|one) day\b|ஒரு ?நாள்(?! (?:கழித்து|முன்))|சோதனை ?முயற்சி", re.I)
+
+
+def one_day(text, posted_at):
+    """The single day of a trial or a one-day closure, when the text names that day. Else None: it is never guessed."""
+    t, posted = text or "", posted_at.astimezone(IST).date()
+    if not _ONE_DAY.search(t):
+        return None
+    days = {d for rx, day_first in _LIST for m in rx.finditer(t) for d in [_single(m, day_first, posted)] if d}
+    if days:
+        return days.pop() if len(days) == 1 else None
+    for back, rx in ((1, r"\byesterday\b|நேற்று"), (0, r"\btoday\b|இன்று"), (-1, r"\btomorrow\b|நாளை")):
+        if re.search(rx, t, re.I):
+            return posted - timedelta(days=back)
     return None
+
+
+def _single(m, day_first, posted):
+    a, b, y = m.groups()
+    mon, ds = (month_no(b), a) if day_first else (month_no(a), b)
+    ds = re.findall(r"\d+", ds)
+    return day_near(mon, int(ds[0]), y, posted) if mon and len(ds) == 1 else None
 
 
 _DAY = r"\d{1,2}(?!\d)(?:st|nd|rd|th)?"
@@ -63,6 +88,8 @@ def stated_range(text, posted_at, weekdays=True):
     from_today = re.search(r"from today|starting today|இன்று ?முதல்", t, re.I)
     end = stated_end(t, posted_at)
     if end:
+        if end == one_day(t, posted_at):
+            return end, end
         first = posted if from_today else None
         if not first:                                     # "December 29 to January 3": the first date written
             for rx, day_first in _LIST:

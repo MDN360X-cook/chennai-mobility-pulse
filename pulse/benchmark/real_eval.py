@@ -102,6 +102,14 @@ def answers_of(con, keys):
                         "label": next((k[0] for k in con.execute("SELECT state FROM kept_posts WHERE source=? AND source_id=? UNION ALL SELECT 'Updates' FROM updates WHERE source=? AND source_id=?", (source, sid) * 2)), None)}
     return out
 
+def staff_pairs(con):
+    """Pairs of reports that staff marked as different events ("Not this incident"): how many are saved, and which are in one incident again."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='different_events'").fetchone():
+        return 0, []
+    pairs = {tuple(sorted(((r[0], r[1]), (r[2], r[3])))) for r in con.execute("SELECT source, source_id, other_source, other_id FROM different_events")}
+    where = lambda k: {r[0] for r in con.execute("SELECT incident_id FROM incident_reports WHERE source=? AND source_id=?", k)}
+    return len(pairs), [x for x in sorted(pairs) if where(x[0]) & where(x[1])]
+
 CACHE = os.path.join(HERE, "run_cache.db")             # AI answers of earlier runs: an interrupted run goes on without asking twice (*.db is not in git)
 
 def run(posts, llm=None, cache=CACHE, pause=45):
@@ -204,6 +212,10 @@ def main(args):
         print(f"## {part.title()} part\n\n{table(cols)}\n")
         if part == "open" or "--final" in args:
             print("\n".join(wrong(xs, runs[-1][1])), "\n")
+    import settings
+    if os.path.exists(settings.DB):
+        con = sqlite3.connect(f"file:{settings.DB}?mode=ro", uri=True); n, joined = staff_pairs(con); con.close()
+        print(f"Pairs that staff marked as different events: {n}, joined again: {len(joined)}" + "".join(f"\n  JOINED AGAIN {a} {b}" for a, b in joined))
     if len(ready) == len(posts):
         json.dump(out, open(os.path.join(HERE, "real_scores.json"), "w", encoding="utf8"), indent=1)
 

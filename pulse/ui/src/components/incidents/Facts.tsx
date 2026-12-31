@@ -66,18 +66,18 @@ export const FactsBlock: React.FC<{ facts: IncidentFacts; place: string }> = ({ 
 /** Two or three sentences made only from the reports, in English and Tamil. */
 export const Description: React.FC<{ facts?: IncidentFacts | null }> = ({ facts }) => {
   const [tamil, setTamil] = useState(false);
-  if (!facts?.en || !facts.ta) return null;
+  if (!facts?.en) return null;
   return (
     <div className="mt-2 text-sm text-[#14181F] leading-relaxed">
-      <p lang={tamil ? 'ta' : 'en'}>{tamil ? facts.ta : facts.en}</p>
-      <div className="mt-1 flex gap-1 text-xs" role="group" aria-label="Language of the description">
+      <p lang={tamil ? 'ta' : 'en'}>{tamil && facts.ta ? facts.ta : facts.en}</p>
+      {facts.ta && <div className="mt-1 flex gap-1 text-xs" role="group" aria-label="Language of the description">
         {([['English', false], ['தமிழ்', true]] as const).map(([name, t]) => (
           <button key={name} onClick={() => setTamil(t)} aria-pressed={tamil === t}
             className={`px-2 py-0.5 rounded-sm font-semibold ${tamil === t ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`}>
             {name}
           </button>
         ))}
-      </div>
+      </div>}
     </div>
   );
 };
@@ -134,7 +134,7 @@ export const CopyButton: React.FC<{ text: () => string; label: string; className
 };
 
 // ---------------------------------------------------------------- repeated problems
-interface Group { where: string; sub_category: string; label: string; days: number; incidents: number; dates: string[]; last: string; time_of_day: string | null; sources: number; ids: number[] }
+interface Group { where: string; sub_category: string; label: string; days: number; incidents: number; dates: string[]; last: string; /** the last day list it is in */ listed?: string | null; time_of_day: string | null; sources: number; ids: number[] }
 
 export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => void }> = ({ onOpen }) => {
   const [r, setR] = useState<{ since: string | null; groups: Group[] } | null | 'failed'>(null);
@@ -161,7 +161,7 @@ export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => 
       <ul className="divide-y divide-[#EEF1F4]">
         {groups.slice(0, all ? undefined : 5).map((g) => (
           <li key={g.where + g.sub_category}>
-            <button onClick={() => onOpen(String(g.ids[0]), g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F3F5F8]">
+            <button onClick={() => onOpen(String(g.ids[0]), g.listed ?? g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F3F5F8]">
               <span className="text-center"><span className="block text-2xl leading-none font-bold text-[#14181F]">{g.days}</span><span className="text-[11px] text-[#5A6472]">days</span></span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-[#14181F]">{g.where} · {g.label}</span>

@@ -2,14 +2,22 @@ export type DataOrigin = 'REAL DATA' | 'SIMULATED DATA' | 'UNVERIFIED CLAIM';
 
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
-// The backend's five verification statuses (see the verification engine), not a simplified verified/unverified pair.
+// How far an incident can be trusted, counted by the backend (trust.py): Confirmed, Strong, Likely, One report, and four other states.
 export type VerificationStatus =
   | 'AGENCY_CONFIRMED'
-  | 'CORROBORATED'
-  | 'UNVERIFIED'
+  | 'CORROBORATED' // Strong
+  | 'LIKELY'
+  | 'UNVERIFIED' // One report
+  | 'OLD_NEWS'
   | 'PENDING'
   | 'CONFLICTING'
   | 'REJECTED';
+
+export interface TrustPart {
+  name: 'What' | 'Where' | 'When' | 'Cause';
+  state: 'confirmed' | 'one source' | 'disputed' | 'not stated';
+  note: string;
+}
 
 export type LifecycleStatus = 'Active' | 'Investigating' | 'Remediating' | 'Escalated' | 'Closed';
 
@@ -35,6 +43,8 @@ export type SourcePlatform =
   | 'Demo history';
 
 export interface EvidenceRecord {
+  source?: string;
+  sourceId?: string;
   id: string;
   sourceText: string;
   sourceName: string;
@@ -106,8 +116,44 @@ export interface RelatedIncidentSummary {
   locality: string;
   distanceMeters: number | null;   // null when one of the two has no position
   severity: SeverityLevel;
-  /** the system linked them: this one probably caused, or was caused by, the open incident */
-  link?: 'cause' | 'effect';
+  /** the system linked them: this one probably caused, or was caused by, the open incident, or may be the same event */
+  link?: 'cause' | 'effect' | 'same';
+}
+
+/** What an official decided about an incident, with the suggestion where nothing was decided. */
+export interface OfficialAction {
+  agency: string;
+  agency_note: string | null;
+  agency_why: string;
+  agency_suggested: string;
+  agency_set: boolean;
+  term: 'quick' | 'long';
+  term_why: string;
+  term_set: boolean;
+  step: string;
+  changes: Partial<Record<'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'nature' | 'spot', { label: string; value: string | null; original: string | null; actor: string; at: string; reason: string | null }>>;
+}
+
+/** A report a reviewer took out of an incident ("Not this incident"). */
+export interface TakenOutReport {
+  id: number;
+  mode: 'separate' | 'move' | 'not_mobility';
+  was_in: number;
+  went_to: number | null;
+  actor: string;
+  at: string;
+  reason: string | null;
+  undone_at: string | null;
+  text: string;
+  url: string | null;
+}
+
+/** what the sources say about a notice; null or empty where they do not say */
+export interface NoticeFacts {
+  ordered_by?: string | null;
+  start?: string | null;
+  end?: string | null;
+  alternatives?: { text: string; url: string | null }[];
 }
 
 export interface Incident {
@@ -120,6 +166,11 @@ export interface Incident {
   coordinates: [number, number] | null; // [lat, lng]; null when the problem is on a line, a route or the whole network
   severity: SeverityLevel;
   priorityScore: number; // 0 - 100
+  /** "High: road closed, 9 days, 12 reports": damage and frequency, never how sure we are */
+  severityWhy?: string;
+  subCategory?: string | null;
+  action?: OfficialAction | null;
+  takenOut: TakenOutReport[];
   confidenceScore: number; // 0 - 100
   verificationStatus: VerificationStatus;
   lifecycleStatus: LifecycleStatus;
@@ -140,6 +191,8 @@ export interface Incident {
   relatedIncidents: RelatedIncidentSummary[];
   officialCommitmentId?: string;
   // ---- real data from the verification engine ----
+  /** what is confirmed of what, where, when and cause */
+  trustParts: TrustPart[];
   rawId: number;                    // numeric id in the backend
   main: string | null;              // main category ID, null when a person still has to decide
   sub: string | null;               // subcategory ID
@@ -154,12 +207,16 @@ export interface Incident {
   toStop?: string | null;
   startDate?: string | null;        // YYYY-MM-DD, Chennai date, when a notice gives one
   endDate?: string | null;
+  /** planned by somebody (official notice) or a problem that was reported, with the reason */
+  notice: (NoticeFacts & { nature: 'notice' | 'problem'; label: string; why: string }) | null;
   /** the notice that announced it, when there was one */
   announced: { on: string; url: string | null; changes: string[] } | null;
   dayNote: string;                  // "Continuing, day 3" in the record of the chosen date
-  dayState?: 'new' | 'continuing' | 'resolved' | 'earlier';
+  dayState?: 'new' | 'continuing' | 'reopened' | 'cleared' | 'resolved' | 'earlier';
+  /** who said that it reopened or was cleared */
+  daySource?: { name: string; url: string } | null;
   dayNo?: number;
-  linked: { id: number; role: 'cause' | 'effect' }[];
+  linked: { id: number; role: 'cause' | 'effect' | 'same' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"
   firstDetectedAt: string;          // ISO
   lastSeenAt: string;               // ISO

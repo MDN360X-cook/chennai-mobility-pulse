@@ -3,7 +3,7 @@ Evidence-based severity assessment, one engine per dashboard category group.
 
 Each engine is a list of factors (name, weight, score 0-100 or None). A factor with no data is None ("unknown"), never 0:
 it is left out of the score and lowers `coverage`, and with it the confidence. Level 1-5 comes from the weighted score of the
-KNOWN factors. Weights and thresholds are proposals that have not been calibrated against real Chennai incidents.
+KNOWN factors. Whether anybody confirmed the problem is not a factor: that is the verification level, shown beside it. Weights and thresholds are proposals that have not been calibrated against real Chennai incidents.
 This sits beside the incident's stored severity (the one on the map); it does not replace it.
 """
 import pipeline, weather
@@ -20,12 +20,12 @@ WEIGHTS = {
                                 ("Road importance", 10), ("Reports from different sources", 5)],
     "Road damage": [("Size and depth of damage", 30), ("Accident linked to the damage", 20), ("Road importance", 20),
                     ("Repeated complaints", 20), ("Duration", 10)],
-    "Road closures": [("Official confirmation", 25), ("Road blocked", 25), ("Traffic impact (speed drop)", 20),
-                      ("Road importance", 15), ("Duration", 10), ("Alternative routes", 5)],
-    "Accidents & hazards": [("Injuries or deaths", 40), ("Road obstruction", 20), ("Official or emergency confirmation", 15),
-                            ("Vehicles stuck", 10), ("Reports from different sources", 10), ("Duration", 5)],
-    "Public transport": [("Service affected and officially confirmed", 30), ("Delay length", 25), ("Overcrowding or service impact", 20),
-                         ("Reports from different sources", 15), ("Duration", 10)],
+    "Road closures": [("Road blocked", 35), ("Traffic impact (speed drop)", 20), ("Duration", 20),
+                      ("Road importance", 15), ("Reports from different sources", 5), ("Alternative routes", 5)],
+    "Accidents & hazards": [("Injuries or deaths", 40), ("Road obstruction", 25),
+                            ("Vehicles stuck", 10), ("Reports from different sources", 15), ("Duration", 10)],
+    "Public transport": [("Overcrowding or service impact", 35), ("Delay length", 25),
+                         ("Reports from different sources", 20), ("Duration", 20)],
 }
 
 def level_of(score):
@@ -37,8 +37,6 @@ def _f(name, score, note, source):
 def factors_for(group, inc, ctx):
     """ctx: minutes (active), flow (dict|None), rain (dict|None), delay_s (TomTom reported delay|None), independent (int), reports (int)."""
     fl, rain, fg = ctx.get("flow"), ctx.get("rain"), inc.get("flags") or {}
-    status = inc.get("verification")
-    official = bool(fg.get("official_source")) or status == "agency_confirmed"
     mins, indep = ctx.get("minutes", 0), ctx.get("independent", 0)
 
     drop = None if not fl or not fl["free"] else max(0, 1 - fl["current"] / fl["free"])
@@ -74,15 +72,11 @@ def factors_for(group, inc, ctx):
         "Size and depth of damage": unknown("Size and depth of damage", "Needs a photo and image analysis, which is not built"),
         "Accident linked to the damage": _f("Accident linked to the damage", 100 if fg.get("injury") else None, "Injury mentioned" if fg.get("injury") else "Nothing reported", "Reports"),
         "Repeated complaints": _f("Repeated complaints", ctx.get("reports", 0) * 20, f"{ctx.get('reports', 0)} report(s) (full marks at 5)", "Our reports"),
-        "Official confirmation": _f("Official confirmation", 100 if official else None, "An official source confirms" if official else "No official source yet", "Official sources"),
         "Traffic impact (speed drop)": _f("Traffic impact (speed drop)", None if drop is None else drop * 100, speed["note"], "TomTom Flow"),
         "Alternative routes": unknown("Alternative routes", "No routing data connected"),
         "Injuries or deaths": _f("Injuries or deaths", 100 if fg.get("injury") else None,
                                  "Injury mentioned in reports (not confirmed by police)" if fg.get("injury") else "Unknown. We never assume none, and never infer it from tone", "Reports"),
         "Road obstruction": block_or_stuck("Road obstruction"),
-        "Official or emergency confirmation": _f("Official or emergency confirmation", 100 if official else None, "An official source confirms" if official else "No official source yet", "Official sources"),
-        "Service affected and officially confirmed": _f("Service affected and officially confirmed", 100 if official else None,
-                                                        "An official source confirms" if official else "No operator confirmation yet", "Official sources"),
         "Delay length": unknown("Delay length", "No operator delay data connected"),
         "Overcrowding or service impact": _f("Overcrowding or service impact", 70 if hit else None,
                                              "Service impact reported" if hit else "Not reported", "Reports"),

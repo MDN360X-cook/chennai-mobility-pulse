@@ -10,7 +10,7 @@ const T = {
     title: 'Report a problem', about: 'What is it about?', what: 'What is wrong?', choose: 'Choose…', route: 'Bus route, for example 21G', line: 'Line',
     stop: 'Bus stop or area', station: 'Station (optional)', place: 'Place', minutes: 'Minutes waited (optional)', note: 'Short note (optional)', send: 'Send', sending: 'Sending…',
     needWhat: 'Choose what is wrong.', needWhere: 'Write the bus route or the stop.', needPlace: 'Write the place.', needLine: 'Choose the line.',
-    sent: 'Thank you. It is stored as unverified until another source says the same.', failed: 'Could not send the report. Is the server running?',
+    sent: 'Thank you. It is stored as one report until another source says the same.', failed: 'Could not send the report. Is the server running?',
     privacy: 'No name, phone number or address is stored. Please do not write any in the note.', close: 'Close',
   },
   ta: {

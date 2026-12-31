@@ -34,9 +34,9 @@ interface Point {
 type Metric = 'heat' | 'count' | 'reports';
 
 const METRICS: { id: Metric; label: string; note: string }[] = [
-  { id: 'heat', label: 'Severity-weighted', note: 'Each incident counts by its severity (0 to 1), so one critical incident outweighs a minor one.' },
-  { id: 'count', label: 'Incidents', note: 'Number of separate incidents in the area.' },
-  { id: 'reports', label: 'Reports', note: 'Number of public reports behind those incidents.' },
+  { id: 'heat', label: 'By severity', note: 'Each incident counts by its severity (0 to 1), so one critical incident outweighs a minor one.' },
+  { id: 'count', label: 'By incidents', note: 'Number of separate incidents in the area.' },
+  { id: 'reports', label: 'By reports', note: 'Number of public reports behind those incidents.' },
 ];
 
 const WINDOWS: { hours: number; label: string }[] = [
@@ -517,7 +517,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
       )}
       <LiveTrafficLabel className="absolute bottom-8 right-4 z-10 max-w-[260px]" />
 
-      <div className="absolute top-4 left-4 w-72 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">
+      <div className="absolute top-4 left-4 w-72 z-10 max-sm:z-20 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">
         <div>
           <p className="text-[#14181F] leading-snug">Taller, darker columns mean more is happening in that area. The pulsing red ones are the hottest.</p>
         </div>

@@ -16,7 +16,9 @@ interface AnalyticsChartsProps {
 const STATUS_COLORS: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: '#1D6FE0',
   CORROBORATED: '#0F8F47',
+  LIKELY: '#7CC49A',
   UNVERIFIED: '#9AA4B2',
+  OLD_NEWS: '#5A6472',
   PENDING: '#C9D0D9',
   CONFLICTING: '#C77700',
   REJECTED: '#D12B1F',
@@ -234,7 +236,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             ))}
             {byStatus.length === 0 && <p className="text-xs text-[#5A6472]">No active incidents.</p>}
           </div>
-          <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Corroborated means other sources support the claim.</p>
+          <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Strong: 3 or more sources agree, or 2 and measured data. Likely: 2 sources, or several people on different days.</p>
         </div>
 
         <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">

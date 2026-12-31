@@ -12,10 +12,6 @@ const SOURCE_NAME: Record<string, string> = {
   railway: 'Indian Railways (via RailRadar)', weather: 'Weather model (Open-Meteo)', bus: 'MTC bus speeds, via reclaim.city', reddit: 'Reddit', news: 'News', youtube: 'YouTube',
   mastodon: 'Mastodon', official: 'Official notice', citizen: 'Dashboard report', collected_posts: 'Other platforms',
 };
-const VERIF: Record<string, string> = {
-  agency_confirmed: 'Confirmed by an agency', corroborated: 'Verified by other sources', unverified: 'Not yet verified',
-  conflicting: 'Sources disagree', pending: 'Not checked yet',
-};
 const LEVEL_COLOUR = ['', '#0F8F47', '#5A7D00', '#C77700', '#D9480F', '#D12B1F'];
 const BAND: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
 
@@ -31,7 +27,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
 
   const checked = pin.claims.length;
   const done = pin.claims.filter((c) => c.status === 'supported').length;
-  const verified = pin.verification === 'corroborated' || pin.verification === 'agency_confirmed';
+  const verified = ['likely', 'strong', 'confirmed'].includes(pin.trust.level);
   const col = BAND[pin.band] ?? '#14181F';
   const a = pin.assessment;
   const sourcesOf = (c: PinCard['claims'][number]) => {
@@ -59,7 +55,8 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         <div className={`mx-5 mt-4 px-4 py-3 rounded-sm flex items-center gap-3 ${verified ? 'bg-[#E6F4EC]' : 'bg-[#FFF4E0]'}`}>
           <ShieldCheck className={`w-6 h-6 shrink-0 ${verified ? 'text-[#0F8F47]' : 'text-[#C77700]'}`} />
           <div>
-            <p className="font-bold">{VERIF[pin.verification] ?? pin.verification}{pin.confidence != null && verified && ` · ${Math.round(pin.confidence * 100)}% confidence`}</p>
+            <p className="font-bold">{pin.trust.label}</p>
+            <p className="text-xs text-[#14181F]">{pin.trust.why}</p>
             <p className="text-xs text-[#5A6472]">{checked ? `${done} of ${checked} claims confirmed by something other than the report itself.` : 'No claims were checked yet.'}</p>
             <Publishers list={pin.publishers} />
             <ReachLine reach={pin.reach} />

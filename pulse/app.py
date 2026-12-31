@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import kept, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import action, severity, split, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, notices, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -121,19 +121,29 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         rec = of_day.get(d["id"])
         d["day"] = rec and {"date": rec["date"], **{k: rec[k] for k in ("state", "day_no", "n_reports", "first_report", "last_report", "added_at")}}
         if rec and rec["state"] == "earlier":                # reported on this date, about something that happened before it
-            d["day"]["happened"] = con.execute("SELECT min(date) FROM incident_days WHERE incident_id=?", (d["id"],)).fetchone()[0]
+            when = days.happened(con, inc, days._counts(con, d["id"]), datetime.strptime(rec["date"], "%Y-%m-%d").date())
+            d["day"]["happened"] = when.isoformat() if when else d["end_date"] or rec["date"]
+        if rec and rec["state"] in ("reopened", "cleared"):    # who said so, with the link
+            d["status"], t = "resolved", pipeline.cleared(con, d["id"], pipeline._until(rec["date"]))
+            src = t and next((dict(r) for r in con.execute("SELECT source, text, url, posted_at FROM incident_reports WHERE incident_id=?", (d["id"],))
+                              if r["posted_at"] and pipeline.parse_time(r["posted_at"]) == t and (r["url"] or "").startswith("http")), None)
+            d["day"]["source"] = src and {"name": publishers.publisher(src) or pipeline.outlet(src) or src["source"], "url": src["url"], "at": src["posted_at"]}
         if past and rec:                                       # as it stood on that day
             d.update({k: rec[k] for k in ("severity", "severity_band", "verification", "verify_confidence", "status", "main_category", "sub_category", "place")})
         d["evidence"] = json.loads(d["evidence"] or "[]")
         d["flags"] = json.loads(d["flags"] or "{}")
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
-            "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
+            "SELECT source, source_id, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
             "AND source != 'tomtom' AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at DESC LIMIT 20", (inc["id"], until))]
         d["publishers"] = publishers.listed(dict(r) for r in con.execute(
             "SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at", (inc["id"], until)))
+        d["taken_out"] = split.view(con, inc["id"])            # reports a reviewer took out of it, or that came to it
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
+        d["maybe_same"] = same.waiting(con, inc["id"])
+        d["related"] += [{**dict(con.execute("SELECT id, place, sub_category FROM incidents WHERE id=?", (m["id"],)).fetchone()), "role": "same"} for m in d["maybe_same"]
+                         if m["id"] not in [r["id"] for r in d["related"]]]
         d["facts"] = details.view(con, d)
         if d["facts"]["unplaced"]:                             # only a long road is named: no pin in the middle of it
             d["lat"] = d["lon"] = None
@@ -142,6 +152,9 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
             d["lat"], d["lon"] = d["facts"]["lat"], d["facts"]["lon"]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
+        told = d["reports"] if d["n_reports"] <= 20 else notices._reports(con, d["id"], until)
+        d["notice"] = notices.view(con, {**dict(inc), "sub_category": d["sub_category"]}, told)      # planned by somebody, or a problem that was reported
+        d["related"] = notices.linked(con, d["id"], d["related"])
         d["timetable"] = places.timetable(d["route_no"]) if d["main_category"] == "mtc_bus" and d["route_no"] else None      # the MTC route line and how often it should run
         d["reach"] = people.reach(con, d["id"])                # different people, shares and publishers, counted apart
         d["work_planned"] = kept.work_for(con, d, projects)    # shown in the report of the incident, not on the main page
@@ -151,12 +164,24 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
                         "contradicting": json.loads(r["contradicting"] or "[]")} for r in con.execute(
             "SELECT claim, claimed, status, confidence, note, supporting, contradicting FROM claim_checks "
             "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
+        d["trust"] = trust.judge(con, inc, until if past else None, d["claims"])      # Confirmed, Strong, Likely, One report ... with the reason
         d["evidence_log"] = [dict(r) for r in con.execute(
             "SELECT at, n_reports, n_independent, verification, confidence FROM evidence_log "
             "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
         d["freshness"] = pipeline.freshness(inc["last_seen"])
         d["duration_min"] = max(0, int((pipeline.parse_time(inc["last_seen"]) -
                                         pipeline.parse_time(inc["first_seen"])).total_seconds() / 60))
+        safe_where = None
+        try: safe_where = roads.for_incident(con, d, d["facts"])
+        except Exception: pass
+        d["action"] = action.view(con, inc, safe_where)       # who should act, quick or long-term, how far the work is, what an official changed
+        d["authority"] = d["action"]["agency"]
+        known = d["authority"] != action.NOT_KNOWN
+        d["facts"]["agency"] = " · ".join(x for x in (d["authority"], d["action"]["agency_note"]) if x) if known else None
+        d["facts"]["missing"] = [m for m in d["facts"]["missing"] if m != "Responsible agency not known"] + ([] if known else ["Responsible agency not known"])
+        d["priority_set"] = "priority" in d["action"]["changes"]
+        w = severity.work_out(con, inc, until if past else None)
+        d["severity_why"] = {k: w[k] for k in ("text", "band", "damage", "frequency")}
         d["impact"] = pipeline.impact_of(d["flags"], inc["sub_category"] or inc["category"], d["claims"])
         d["trend"] = None if d["feed_only"] else pipeline.trend(con, inc["id"])
         d["recurrence"] = None if d["feed_only"] else pipeline.recurrence(con, inc)
@@ -525,6 +550,133 @@ def api_review_action(inc_id: int, a: ReviewAction):
     finally:
         con.close()
 
+class OfficialChange(BaseModel):
+    actor: str
+    field: str                                          # priority, category, place, description, agency, term or spot
+    value: str = ""                                     # empty: give it back to the program
+    reason: str = ""
+    key: str = ""
+
+class Proof(BaseModel):
+    actor: str
+    note: str = ""
+    photos: list[str] = []                              # base64
+    lat: float | None = None
+    lon: float | None = None
+    key: str = ""
+
+class WorkStep(BaseModel):
+    actor: str
+    step: str
+    note: str = ""
+    key: str = ""
+
+def _official(inc_id, key, run):
+    _check_key(key)
+    con = pipeline.db()
+    try:
+        run(con)
+        days.update_incident(con, inc_id)                     # a change to a closed date is written to its log
+        con.commit()
+        return action.full(con, inc_id)
+    except (action.ActionError, review.ReviewError) as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.get("/api/incidents/{inc_id}/action")
+def api_action(inc_id: int):
+    out = _with_db(lambda c: action.full(c, inc_id))
+    if not out:
+        raise HTTPException(404, "No such incident")
+    return out
+
+@app.post("/api/incidents/{inc_id}/change")
+def api_change(inc_id: int, a: OfficialChange):
+    return _official(inc_id, a.key, lambda c: action.change(c, inc_id, a.field, a.value, a.actor, a.reason))
+
+@app.post("/api/incidents/{inc_id}/proof")
+def api_proof(inc_id: int, a: Proof):
+    return _official(inc_id, a.key, lambda c: action.add_proof(c, inc_id, a.actor, a.note, a.photos, a.lat, a.lon))
+
+@app.post("/api/incidents/{inc_id}/step")
+def api_step(inc_id: int, a: WorkStep):
+    return _official(inc_id, a.key, lambda c: action.set_step(c, inc_id, a.step, a.actor, a.note))
+
+@app.get("/api/proof/{name}")
+def api_proof_photo(name: str):
+    path = _with_db(lambda c: action.photo(c, name))
+    if not path:
+        raise HTTPException(404, "No such photo")
+    return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
+class TakeOut(BaseModel):
+    actor: str
+    source: str
+    source_id: str
+    mode: str = "separate"                              # separate, move or not_mobility
+    to: int | None = None
+    reason: str = ""
+    key: str = ""
+
+class UndoSplit(BaseModel):
+    actor: str
+    reason: str = ""
+    key: str = ""
+
+class NotSupport(BaseModel):
+    actor: str
+    url: str
+    reason: str = ""
+    key: str = ""
+
+def _split(key, run):
+    """`run` -> (answer, the incidents whose dates may have changed)"""
+    _check_key(key)
+    con = pipeline.db()
+    try:
+        out, ids = run(con)
+        for i in ids:
+            if i:
+                days.update_incident(con, i)
+        con.commit()
+        return out
+    except (split.SplitError, review.ReviewError) as e:
+        con.rollback()
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.get("/api/incidents/{inc_id}/nearby")
+def api_nearby(inc_id: int):
+    """Where a report could belong instead: incidents on the same dates, nearest first."""
+    return {"nearby": _with_db(lambda c: split.nearby(c, inc_id))}
+
+@app.get("/api/incidents/{inc_id}/days")
+def api_incident_days(inc_id: int):
+    """The dates this incident is listed on, latest first, so the page can follow it when a split moves it to another date."""
+    return {"dates": _with_db(lambda c: [r[0] for r in c.execute("SELECT date FROM incident_days WHERE incident_id=? ORDER BY date DESC", (inc_id,))])}
+
+@app.post("/api/incidents/{inc_id}/take-out")
+def api_take_out(inc_id: int, a: TakeOut):
+    """"Not this incident": one report becomes its own incident, moves to another, or is set aside."""
+    def run(c):
+        out = split.take_out(c, inc_id, a.source, a.source_id, a.mode, a.actor, a.reason, a.to)
+        return out, (inc_id, out["went_to"])
+    return _split(a.key, run)
+
+@app.post("/api/taken-out/{taken_id}/undo")
+def api_undo_take_out(taken_id: int, a: UndoSplit):
+    def run(c):
+        ids = split.undo(c, taken_id, a.actor, a.reason)
+        return {"changed": ids}, ids
+    return _split(a.key, run)
+
+@app.post("/api/incidents/{inc_id}/not-support")
+def api_not_support(inc_id: int, a: NotSupport):
+    """"Doesn't support this": an outside item is not used for this incident again."""
+    return _split(a.key, lambda c: (split.not_support(c, inc_id, a.url, a.actor, a.reason) or {"id": inc_id}, (inc_id,)))
+
 class PlannedAction(BaseModel):
     actor: str
     action: str                                         # set_dates, cancel or dismiss
@@ -735,20 +887,20 @@ def api_trend_series(days: int = 14, feed: int = 0, subs: str = "", date: str = 
     return _with_db(run)
 
 @app.get("/api/map/heatmap")
-def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = ""):
-    on = _date(date)
-    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on)})
+def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = "", by: str = "severity"):
+    """`by`: severity, or reports (how many were made)."""
+    on = _date(date) or pipeline.report_today().isoformat()
+    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on, "reports" if by == "reports" else "severity")})
 
 @app.get("/api/map/points")
 def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
-    """Incident points for the 3D density map: where, how severe (peak), how many reports, over the last `hours` (up to the end of `date`)."""
-    until = pipeline._until(_date(date))
+    """Incident points for the 3D density map: where, how severe (peak), how many reports: the day lists of the last `hours` / 24 dates up to `date`."""
+    on = _date(date) or pipeline.report_today().isoformat()
     def run(c):
         hours_ = min(max(hours, 1), 2160)
         rows = c.execute(
-            "SELECT *, COALESCE(peak_severity, severity) AS peak FROM incidents WHERE lat IS NOT NULL AND first_seen > ? AND first_seen <= ? AND verification != 'rejected' "
-            "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE),
-            ((until - timedelta(hours=hours_)).isoformat(), until.isoformat())).fetchall()
+            "SELECT *, COALESCE(peak_severity, severity) AS peak FROM incidents WHERE lat IS NOT NULL AND " + pipeline.in_lists(on, -(-hours_ // 24)) + " AND verification != 'rejected' "
+            "AND COALESCE(review_status, 'pending') != 'merged' " + ("" if feed else pipeline.PEOPLE)).fetchall()
         points = []
         for r in rows:
             f = details.view(c, dict(r))
@@ -761,7 +913,7 @@ def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):
 
 @app.get("/api/map/clusters")
 def api_clusters(hours: int = 6, radius: int = 1500, feed: int = 0, subs: str = "", date: str = ""):
-    on = _date(date)
+    on = _date(date) or pipeline.report_today().isoformat()
     return _with_db(lambda c: {"clusters": pipeline.clusters(c, min(max(hours, 1), 72), min(max(radius, 200), 5000), bool(feed), _subs(subs), on)})
 
 @app.get("/api/trends")
@@ -926,7 +1078,7 @@ def _pin_card(inc):
         supported = sum(c["status"] == "supported" for c in claims)
         kinds = {x["kind"] for x in reports if x["kind"] != "Demonstration report"} | {x["source"] for x in outside}
         return {"id": d["id"], "category": d["category"], "sub_category": d["sub_category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
-                "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
+                "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "trust": trust.judge(con, d, None, claims), "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
                 "publishers": publishers.listed(dict(r) for r in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') ORDER BY posted_at", (d["id"],))),
                 "facts": details.view(con, d), "work_planned": kept.work_for(con, d), "reach": people.reach(con, d["id"]), "claims": claims, "outside": outside[:6], "all_reports": reports[:12],
@@ -1028,6 +1180,12 @@ def api_day(date: str):
     """One date's record: totals, what was read, what changed after it was closed, and its incidents."""
     on = _date(date)
     return _with_db(lambda c: {**days.one(c, on, JOB_NAMES), "incidents": incident_rows(c, on=on), "more_reports": kept.more(c, on or pipeline.report_today().isoformat())})
+
+@app.get("/api/in-force")
+def api_in_force(date: str = ""):
+    """Notices still valid on a date on which nobody reported them again. Not in the main list, not in its numbers."""
+    on = _date(date)
+    return _with_db(lambda c: {"items": [{**i, "notice": notices.by_id(c, i["id"], pipeline._until(on).isoformat())} for i in days.still_in_force(c, on)]})
 
 @app.get("/api/more")
 def api_more(date: str = ""):

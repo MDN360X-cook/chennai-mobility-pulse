@@ -8,7 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
-import planned, story
+import action as official, planned, publishers, same, split, story, trust
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -39,6 +39,9 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
 
     if action == "confirm":
         new = "confirmed"
+        trust.remember(con, inc_id, "real", actor)
+        if official.step_of(con, inc) in ("New", "Closed"):
+            official._put_step(con, inc_id, "Confirmed", actor, reason)
         con.execute("UPDATE incidents SET category_note=NULL WHERE id=?", (inc_id,))
     elif action == "keep_pending":
         new = "pending"
@@ -46,10 +49,12 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         if not reason:
             raise ReviewError("A reason is required to reject an incident.")
         new = "rejected"
+        trust.remember(con, inc_id, "not real", actor)
         con.execute("UPDATE incidents SET verification='rejected' WHERE id=?", (inc_id,))
         planned.follow(con, inc_id)
     elif action == "resolve":
         new = "resolved"
+        official._put_step(con, inc_id, "Closed", actor, reason)
         con.execute("INSERT INTO status_log VALUES(?,?,?,?,?)",
                     (inc_id, now, inc["status"], "resolved", f"closed by reviewer {actor}"))
         con.execute("UPDATE incidents SET status='resolved', status_note=?, resolved_at=? WHERE id=?",
@@ -69,10 +74,13 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             if not sub:
                 raise ReviewError(f"Unknown category '{category}'.")
             details["category"] = [inc["sub_category"] or inc["category"], sub]
+            was = {k: inc[k] for k in official.CATEGORY_COLS}
             s = tx.SUBS[sub]
             con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, kind=?, "
                         "long_distance=CASE WHEN ?='suburban' THEN long_distance ELSE 0 END WHERE id=?",
                         (s["old"], s["main"], sub, p.authority_of(sub, inc["lat"], inc["lon"]), "service_issue" if sub.endswith("_low_frequency") else "incident", s["main"], inc_id))
+            row = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+            official.record(con, inc_id, "category", details["category"][0], sub, {k: row[k] for k in was}, was, actor, reason)      # a later fetch never changes it back
         if place:
             g = p.GAZ.match(place)
             if not g:
@@ -80,6 +88,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             details["place"] = [inc["place"], g["name"]]
             con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, scope='point', line_id=NULL, from_stop=NULL, to_stop=NULL WHERE id=?",
                         (g["name"], g["lat"], g["lon"], g["radius_m"], inc_id))
+            row = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+            official.record(con, inc_id, "place", inc["place"], g["name"], {k: row[k] for k in official.PLACE_COLS}, {k: inc[k] for k in official.PLACE_COLS}, actor, reason)
             sub = con.execute("SELECT sub_category FROM incidents WHERE id=?", (inc_id,)).fetchone()[0]
             if sub:
                 con.execute("UPDATE incidents SET authority=? WHERE id=?", (p.authority_of(sub, g["lat"], g["lon"]), inc_id))
@@ -89,6 +99,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         new = old                                     # a correction is not a verdict
     elif action == "merge":
         new = "merged"
+        if merge_into:
+            split.together(con, inc_id, merge_into)     # a person's later word stands
         details = _merge(con, inc, merge_into)
         planned.follow(con, inc_id, merge_into)
 
@@ -98,6 +110,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
     else:
         con.execute("UPDATE incidents SET review_status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? "
                     "WHERE id=?", (new, actor, now, reason or None, now, inc_id))
+        if action == "confirm" and old == "resolved":  # confirmed again after it was closed: it is open as far as the reports say
+            p.refresh_status(con, inc_id)
         p.rescore(con, inc_id)
     p.link_related(con, inc_id)
     _log(con, inc_id, actor, action, old, new, reason, details)
@@ -105,8 +119,11 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
     return {"id": inc_id, "action": action, "review_status": new, "reviewed_by": actor}
 
 
+KEPT = ("first_seen", "last_seen", "flags", "direction", "cause", "start_date", "end_date", "stays")      # what a join changes and an undo gives back
+
 def _merge(con, src, dst_id):
-    """Fold incident `src` into `dst_id`: its reports move over and the survivor is re-scored and re-verified."""
+    """Fold incident `src` into `dst_id`: its reports move over, and who is independent, the counts, the dates, the severity and the verdict are
+    worked out again. What it was before is kept in the log, so the join can be undone."""
     if not dst_id or dst_id == src["id"]:
         raise ReviewError("Choose a different incident to merge into.")
     dst = con.execute("SELECT * FROM incidents WHERE id=?", (dst_id,)).fetchone()
@@ -114,21 +131,80 @@ def _merge(con, src, dst_id):
         raise ReviewError(f"Incident #{dst_id} not found.")
     if dst["review_status"] in ("merged", "rejected"):
         raise ReviewError(f"Incident #{dst_id} was already {dst['review_status']}; pick another.")
+    undo = {"reports": [[r["source"], r["source_id"]] for r in con.execute("SELECT source, source_id FROM incident_reports WHERE incident_id=?", (src["id"],))],
+            "before": {k: dst[k] for k in KEPT}, "review_status": src["review_status"], "place": [dst["place"], src["place"]]}
     moved = con.execute("UPDATE incident_reports SET incident_id=? WHERE incident_id=?", (dst_id, src["id"])).rowcount
+    crash = same.family(src["sub_category"]) == same.family(dst["sub_category"]) == "crash"      # it is over long before the news of it is
+    dates = [f([x for x in (src[k], dst[k]) if x] or [None]) for k, f in (("start_date", min), ("end_date", max))]
     flags = json.loads(dst["flags"] or "{}")
     for k, v in json.loads(src["flags"] or "{}").items():
         flags[k] = flags.get(k) or bool(v)
     con.execute("UPDATE incidents SET first_seen=min(first_seen, ?), last_seen=max(last_seen, ?), flags=?, "
                 "direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), verification='pending', verified_n=NULL, verified_at=NULL, "
                 "updated_at=? WHERE id=?",
-                (src["first_seen"], src["last_seen"], json.dumps(flags), src["direction"], src["cause"], p.now_iso(), dst_id))
+                (src["first_seen"], dst["last_seen"] if crash else src["last_seen"], json.dumps(flags), src["direction"], src["cause"], p.now_iso(), dst_id))
+    con.execute("UPDATE incidents SET start_date=?, end_date=?, stays=max(COALESCE(stays, 0), ?) WHERE id=?", (*dates, src["stays"] or 0, dst_id))
+    if crash and src["sub_category"] != dst["sub_category"]:
+        same.crash_kind(con, dst_id)
+    relate(con, dst_id)
     p.recount(con, dst_id)
     for i in (src["id"], dst_id):
         con.execute("DELETE FROM claim_checks WHERE incident_id=?", (i,))
     p.refresh_status(con, dst_id)
     p.rescore(con, dst_id)
     p.log_evidence(con, dst_id)
-    return {"merged_into": dst_id, "reports_moved": moved}
+    return {"merged_into": dst_id, "reports_moved": moved, "undo": undo}
+
+
+def relate(con, inc_id):
+    """Work out again which reports of an incident are original, a copy or an update, oldest first, as if they had come in one by one."""
+    seen = []
+    for r in con.execute("SELECT rowid, source, source_id, author_hash, text, image_url, url FROM incident_reports WHERE incident_id=? ORDER BY posted_at, rowid", (inc_id,)).fetchall():
+        relation, sim = p.relation_to(dict(r), seen)
+        con.execute("UPDATE incident_reports SET relation=?, similarity=? WHERE rowid=?", (relation, round(sim, 1), r["rowid"]))
+        seen.append(r)
+
+
+def join(con, src_id, dst_id, actor, reason):
+    """Join two incidents that are the same event. `undo_join` takes them apart again."""
+    src = con.execute("SELECT * FROM incidents WHERE id=?", (src_id,)).fetchone()
+    if not src or src["review_status"] == "merged":
+        raise ReviewError(f"Incident #{src_id} is not there or was merged already.")
+    details = _merge(con, src, dst_id)
+    planned.follow(con, src_id, dst_id)
+    con.execute("UPDATE incidents SET review_status='merged', merged_into=?, updated_at=? WHERE id=?", (dst_id, p.now_iso(), src_id))
+    p.link_related(con, src_id); p.link_related(con, dst_id)
+    _log(con, src_id, actor, "merge", src["review_status"] or "pending", "merged", reason, details)
+    return details
+
+
+def undo_join(con, src_id, actor, reason=""):
+    """Take a joined incident out again: its reports go back, and both are counted and judged again. Reports that came later stay where they are."""
+    src = con.execute("SELECT * FROM incidents WHERE id=?", (src_id,)).fetchone()
+    if not src or src["review_status"] != "merged":
+        raise ReviewError(f"Incident #{src_id} is not merged.")
+    row = con.execute("SELECT at, details FROM review_actions WHERE incident_id=? AND action='merge' ORDER BY id DESC LIMIT 1", (src_id,)).fetchone()
+    undo = json.loads(row["details"] or "{}").get("undo") if row else None
+    if not undo:
+        raise ReviewError(f"Incident #{src_id} was merged before joins could be undone.")
+    dst_id = src["merged_into"]
+    if con.execute("SELECT review_status FROM incidents WHERE id=?", (dst_id,)).fetchone()[0] == "merged":
+        raise ReviewError(f"#{dst_id} was itself merged later: undo that first.")
+    con.executemany("UPDATE incident_reports SET incident_id=? WHERE incident_id=? AND source=? AND source_id=?", [(src_id, dst_id, *k) for k in undo["reports"]])
+    con.execute(f"UPDATE incidents SET {', '.join(k + '=?' for k in KEPT)} WHERE id=?", (*(undo["before"][k] for k in KEPT), dst_id))
+    late = con.execute("SELECT max(r.posted_at) FROM incident_reports r JOIN raw_posts w ON w.source=r.source AND w.source_id=r.source_id WHERE r.incident_id=? AND w.fetched_at > ?", (dst_id, row["at"])).fetchone()[0]
+    if late:
+        con.execute("UPDATE incidents SET last_seen=max(last_seen, ?) WHERE id=?", (late, dst_id))
+    con.execute("UPDATE incidents SET review_status=?, merged_into=NULL WHERE id=?", (undo["review_status"] or "pending", src_id))
+    for i in (src_id, dst_id):
+        con.execute("UPDATE incidents SET verification='pending', verified_n=NULL, verified_at=NULL, updated_at=? WHERE id=?", (p.now_iso(), i))
+        con.execute("DELETE FROM claim_checks WHERE incident_id=?", (i,))
+        relate(con, i); p.recount(con, i); p.refresh_status(con, i); p.rescore(con, i); p.log_evidence(con, i); p.link_related(con, i)
+    a, b = sorted((src_id, dst_id))
+    con.execute("INSERT INTO maybe_same(a, b, answer, facts, at) VALUES(?,?,'different',?,?) ON CONFLICT(a, b) DO UPDATE SET answer='different', facts=excluded.facts",
+                (a, b, f"{actor} took them apart", p.now_iso()))      # the machine does not join them again
+    _log(con, src_id, actor, "undo_merge", "merged", undo["review_status"] or "pending", reason, {"was_in": dst_id})
+    return dst_id
 
 
 def _one_voice(con, inc_id):
@@ -161,6 +237,8 @@ def join_duplicates(con):
         for k in () if i["feed"] else kept:
             d, radius = p.haversine_m(i["lat"], i["lon"], k["lat"], k["lon"]), max(p.MIN_RADIUS_M, i["radius_m"], k["radius_m"])
             hours = abs((p.parse_time(i["first_seen"]) - p.parse_time(k["first_seen"])).total_seconds()) / 3600
+            if con.execute("SELECT 1 FROM maybe_same WHERE a=? AND b=? AND answer='different'", tuple(sorted((i["id"], k["id"])))).fetchone() or split.apart(con, split.keys_of(con, i["id"]), k["id"]):
+                continue                                 # a person took them apart
             texts, mine = ([r["text"] for r in x["reports"] if r["text"] and r["source"] != "tomtom" and not story.is_comment(r["url"])] for x in (k, i))
             if i["only_comments"] and i["videos"] & k["videos"] and d <= radius:
                 reason = "Comments under a video that this incident already holds"
@@ -189,9 +267,11 @@ def join_duplicates(con):
 
 def why(d):
     """Why this incident is in the queue (d is an incident row as built by app.incident_rows)."""
-    out = []
+    out = [f"Possibly the same as #{m['id']}: {m['why']}" for m in d.get("maybe_same") or []]
+    if (d.get("trust") or {}).get("level") not in (None, "confirmed", "rejected") and len(d.get("publishers") or []) >= trust.MANY:
+        out.append(f"Warning: reported by {len(d['publishers'])} publishers and still not confirmed by an agency or a CUMTA official")
     if d["verification"] == "conflicting":
-        out.append("Claims conflict between sources")
+        out.append("Claims conflict between sources" if (d.get("trust") or {}).get("level") in (None, "conflicting") else "Sources give different times or causes")
     if d["verification"] in ("unverified", "pending") and (d.get("severity") or 0) >= 55:
         out.append("High severity but not verified")
     if "disagree" in (d.get("status_note") or ""):
@@ -210,9 +290,16 @@ def why(d):
 def queue_ids(con, hours=24):
     """Incidents a person should look at: reported by people, recent, and not yet decided."""
     since = p._since(hours=hours)
-    return [r["id"] for r in con.execute(
+    out = [r["id"] for r in con.execute(
         "SELECT id FROM incidents WHERE (" + p.OPEN_SQL + " OR category_note IS NOT NULL) AND COALESCE(review_status, 'pending') = 'pending' "
         "AND verification != 'rejected' " + p.PEOPLE, (since,))]
+    # whatever its age: many publishers tell it and nobody official has confirmed it
+    for r in con.execute("SELECT * FROM incidents WHERE COALESCE(review_status, 'pending') = 'pending' AND verification != 'rejected' AND (SELECT count(*) FROM incident_reports r "
+                         "WHERE r.incident_id=incidents.id AND r.source IN ('news', 'youtube')) >= ? " + p.PEOPLE, (trust.MANY,)).fetchall():
+        said = publishers.listed(dict(x) for x in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube')", (r["id"],)))
+        if r["id"] not in out and len(said) >= trust.MANY and trust.judge(con, r)["level"] != "confirmed":
+            out.append(r["id"])
+    return out
 
 
 def history(con, inc_id=None, limit=100):

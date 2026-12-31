@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Hotspot, Incident, SourceHealth } from '../types/mobility';
+import { Hotspot, Incident, NoticeFacts, SourceHealth } from '../types/mobility';
 import { useCategories } from './Categories';
 import { useDay } from './Day';
 import { BackendCluster, BackendIncident, toHotspots, toIncident, withRelated } from './adapter';
@@ -66,7 +66,20 @@ export interface PlannedEvent {
   summary: string;
   sources: { source: string; url: string; posted_at: string; says: string; text: string | null }[];
   history: { at: string; what: string }[];
+  notice?: NoticeFacts;
 }
+/** A notice that is still valid on a date on which nobody reported it again */
+export interface InForce {
+  id: number;
+  sub_category: string | null;
+  place: string;
+  valid_till: string | null;
+  last_reported: string;
+  notice?: NoticeFacts;
+  title: string;
+  url: string | null;
+}
+
 export interface Upcoming {
   events: PlannedEvent[];
   waiting_for_review: number;
@@ -96,6 +109,8 @@ interface LiveData {
   sourcesRead: SourceRead[];
   /** null until it has been read */
   upcoming: Upcoming | null;
+  /** not in the main list and not in its numbers */
+  inForce: InForce[];
   /** true once the first /incidents request has finished (successfully or not); until then pages show placeholders */
   loaded: boolean;
   /** the last /incidents request failed */
@@ -120,6 +135,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [upcoming, setUpcoming] = useState<Upcoming | null>(null);
+  const [inForce, setInForce] = useState<InForce[]>([]);
   const [postsTotal, setPostsTotal] = useState(0);
   const [postsPending, setPostsPending] = useState(0);
   const [demoData, setDemoData] = useState(false);
@@ -154,13 +170,14 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [date, dayQuery]);
 
   const loadSecondary = useCallback(async () => {
-    const [c, l, s, t, i, u] = await Promise.allSettled([
+    const [c, l, s, t, i, u, f] = await Promise.allSettled([
       getJSON<{ clusters: BackendCluster[] }>(`/api/map/clusters?hours=24${query}${dayQuery}`),
       getJSON<{ localities: LocalityStat[] }>(`/api/analytics/localities?days=30${dayQuery}`),
       getJSON<{ sources: SourceHealth[] }>('/api/sources'),
       getJSON<TrendsResponse>(`/api/analytics/trends?days=14${query}${dayQuery}`),
       getJSON<InsightsResponse>(`/api/trends${dayQuery.replace('&', '?')}`),
       getJSON<Upcoming>(`/api/planned${dayQuery.replace('&', '?')}`),
+      getJSON<{ items: InForce[] }>(`/api/in-force${dayQuery.replace('&', '?')}`),
     ]);
     if (!alive.current || wanted.current !== date) return;
     if (c.status === 'fulfilled') setClusters(c.value.clusters);
@@ -172,6 +189,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     if (i.status === 'fulfilled') setInsights(i.value);
     if (u.status === 'fulfilled') setUpcoming(u.value);
+    if (f.status === 'fulfilled') setInForce(f.value.items);
   }, [query, date, dayQuery]);
 
   const refresh = useCallback(() => {
@@ -186,6 +204,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setRaw(new Map());
     setClusters([]);
     setUpcoming(null);
+    setInForce([]);
   }, [date]);
 
   // on arrival, when the date changes, and every minute for today. A past date is a recording: it is read once and does not update live
@@ -275,6 +294,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     allowSimulated,
     demoData,
     upcoming,
+    inForce,
     sourcesRead: isToday ? sourcesRead : (record?.sources ?? []),
     loaded,
     failed,

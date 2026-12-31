@@ -4,9 +4,10 @@ import { IncidentTable } from '../components/incidents/IncidentTable';
 import { ReportProblem } from '../components/incidents/ReportProblem';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
+import { OfficialNotices } from '../components/incidents/OfficialNotices';
 import { ListFilter, ListView, MoreReports, useMoreReports } from '../components/incidents/MoreReports';
 import { NOWHERE } from '../api/Categories';
-import { VERIFICATION_LABEL } from '../api/adapter';
+import { isSolid, VERIFICATION_LABEL } from '../api/adapter';
 import { useDay } from '../api/Day';
 
 interface IncidentManagementPageProps {
@@ -17,6 +18,7 @@ interface IncidentManagementPageProps {
   onSelectIncident: (incident: Incident) => void;
   /** opens the incident panel (the address changes to #/incident/<id>) */
   onOpen: (incident: Incident) => void;
+  onOpenOther: (id: string, date: string) => void;
   loading?: boolean;
 }
 
@@ -26,6 +28,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   selectedIncident,
   onSelectIncident,
   onOpen,
+  onOpenOther,
   loading = false,
 }) => {
   const [showReport, setShowReport] = useState(false);
@@ -33,7 +36,12 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   const [view, setView] = useState<ListView>('');
   const more = useMoreReports();
   // a problem that fits no category waits under "More reports" until somebody files it
-  const incidents = useMemo(() => listed.filter((i) => i.sub !== NOWHERE), [listed]);
+  const everything = useMemo(() => listed.filter((i) => i.sub !== NOWHERE), [listed]);
+  // planned by somebody, or a problem that was reported. Each has its own numbers; "All" is both
+  const [nature, setNature] = useState<'' | 'problem' | 'notice'>('');
+  const is = (i: Incident, n: string) => !n || (i.notice?.nature === 'notice') === (n === 'notice');
+  const incidents = useMemo(() => everything.filter((i) => is(i, nature)), [everything, nature]);
+  const many = (n: string) => everything.filter((i) => is(i, n) && !(i.feedOnly && i.longDistance)).length;
   const filter = <ListFilter value={view} onChange={setView} main={incidents.length} items={more.items} states={more.states} />;
 
   // railway records of long-distance trains can be listed, but are never counted
@@ -42,7 +50,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   const complaints = counted.filter((i) => i.kind === 'service_issue').length;
   const critical = counted.filter((i) => i.severity === 'CRITICAL').length;
   const unverified = counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
-  const solid = counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length;
+  const solid = counted.filter((i) => isSolid(i.verificationStatus)).length;
 
   // nothing was read for this date, so nothing can be counted
   const shown = (n: number) => (!total && unknown() ? '–' : n);
@@ -69,11 +77,11 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
 
   const exportCsv = () => {
     if (view) return exportMore();
-    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance', 'RecordDate', 'DayState', 'DayNumber'];
+    const headers = ['ID', 'Title', 'Category', 'MainCategoryID', 'SubcategoryID', 'Severity', 'Place', 'FirstDetected', 'Priority', 'ConfidencePercent', 'Verification', 'Reports', 'Status', 'DataOrigin', 'Kind', 'Scope', 'Route', 'From', 'To', 'StartDate', 'EndDate', 'RailwayRecordOnly', 'LongDistance', 'RecordDate', 'DayState', 'DayNumber', 'Nature', 'OrderedBy'];
     const rows = incidents.map((inc) => [
       inc.id, inc.title, inc.category, inc.main, inc.sub, inc.severity, inc.locality, inc.firstDetectedAt, inc.priorityScore, inc.confidenceScore,
       VERIFICATION_LABEL[inc.verificationStatus], inc.relatedReportCount, inc.statusLabel, inc.dataOrigin,
-      inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no', date, inc.dayState, inc.dayNo,
+      inc.kind === 'service_issue' ? 'Service complaint' : 'Incident', inc.scope, inc.routeNo, inc.fromStop, inc.toStop, inc.startDate, inc.endDate, inc.feedOnly ? 'yes' : 'no', inc.longDistance ? 'yes' : 'no', date, inc.dayState, inc.dayNo, inc.notice?.label, inc.notice?.ordered_by,
     ]);
     save(`chennai_incidents_${date}.csv`, headers, rows);
   };
@@ -108,6 +116,17 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
 
       {showReport && <ReportProblem onClose={() => setShowReport(false)} />}
 
+      {!view && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Problems or notices">
+          {([['', 'All'], ['problem', 'Reported problems'], ['notice', 'Official notices']] as const).map(([n, label]) => (
+            <button key={n} onClick={() => setNature(n)} aria-pressed={nature === n}
+              className={`px-3 py-1.5 rounded-sm border text-xs font-semibold text-[#14181F] ${nature === n ? 'bg-[#FFC20E] border-[#FFC20E]' : 'bg-[#FFFFFF] border-[#DDE2E8] hover:bg-[#F3F5F8]'}`}>
+              {label} ({many(n)})
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
@@ -125,14 +144,14 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-[#C77700] font-medium block">Unverified</span>
+            <span className="text-xs text-[#C77700] font-medium block">One report</span>
             <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{shown(unverified)}</span>
           </div>
           <span className="text-[10px] text-[#C77700] text-right font-medium">No other source<br />yet</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-[#0F8F47] font-medium block">Corroborated or confirmed</span>
+            <span className="text-xs text-[#0F8F47] font-medium block">Likely, strong or confirmed</span>
             <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{shown(solid)}</span>
           </div>
           <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by<br />other sources</span>
@@ -149,6 +168,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         nothingToday={!incidents.length}
         emptyHint={<SourcesRead />}
       />}
+      {!view && nature !== 'problem' && <OfficialNotices onOpen={onOpenOther} />}
       <MoreReports view={view} items={more.items} loading={more.loading} failed={more.failed} filter={view ? filter : undefined} onOpen={(id) => { window.location.hash = `#/incident/${id}`; }} />
 
     </div>

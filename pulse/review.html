@@ -23,7 +23,7 @@ button.ok{border-color:var(--ok);color:var(--ok)}button.bad{border-color:var(--b
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
 .extra{display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 .msg{color:var(--bad);font-size:12px;margin-top:6px}
-table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mut);font-size:12px;padding:6px;border-bottom:1px solid var(--line)}td{padding:6px;border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mut);font-size:12px;padding:6px;border-bottom:1px solid var(--line)}td{padding:6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 </style></head><body>
 <header>
   <h1>Chennai Mobility Pulse &middot; Authority review</h1>
@@ -63,12 +63,15 @@ function card(i) {
   return `<div class="card" id="c${i.id}">
     <div class="row"><b>${esc(i.category_label)} — ${esc(i.place)}</b>
       <span class="pill">${esc(label(i.status || 'unknown'))}</span>
-      <span class="pill">${esc(label(i.verification))}${i.verify_confidence ? ' ' + Math.round(i.verify_confidence * 100) + '%' : ''}</span>
+      <span class="pill">${esc(i.trust.label)}</span>
       <span class="pill">severity ${i.severity}</span><span class="mut">priority ${i.rank} · #${i.id}</span></div>
     ${i.why.map(w => `<div class="why">⚑ ${esc(w)}</div>`).join('')}
     <div class="mut">${i.n_reports} report(s) → ${i.n_independent || 0} independent · first reported ${when(i.first_seen)} · latest ${when(i.last_seen)} · impact ${esc(i.impact ? i.impact.level : 'low')}${i.status_note ? ' · ' + esc(i.status_note) : ''}</div>
+    <div class="mut">${esc(i.trust.why)} ${i.trust.parts.map(t => esc(t.name + ': ' + t.state)).join(' · ')}</div>
     <div class="claims">Claims: ${claims || 'none checked yet'}</div>
-    ${(i.reports || []).slice(0, 3).map(r => `<div class="rep"><b>${esc(r.source)}</b> · ${esc(r.relation || '')} — ${esc(r.text)}</div>`).join('')}
+    ${(i.reports || []).slice(0, i.showAll ? 20 : 3).map((r, k) => `<div class="rep"><b>${esc(r.source)}</b> · ${esc(r.relation || '')} — ${esc(r.text)} ${i.n_reports > 1 ? `<button onclick="notThis(${i.id}, ${k})">Not this incident</button>` : ''}</div><div class="extra" id="n${i.id}_${k}"></div>`).join('')}
+    ${(i.reports || []).length > 3 && !i.showAll ? `<button onclick="showAll(${i.id})">Show all ${i.reports.length} reports</button>` : ''}
+    ${(i.taken_out || []).filter(t => !t.undone_at).map(t => `<div class="mut">${t.was_in === i.id ? 'Taken out' : 'Came from #' + t.was_in}: “${esc(t.text)}”${t.was_in === i.id && t.went_to ? ', now #' + t.went_to : ''}, ${esc(t.actor)} <button onclick="undoOut(${i.id}, ${t.id})">Undo</button></div>`).join('')}
     <div class="actions">
       <input id="r${i.id}" placeholder="reason (required to reject)" style="flex:1;min-width:200px">
       <button class="ok" onclick="act(${i.id}, 'confirm')">Confirm</button>
@@ -87,6 +90,27 @@ function card(i) {
       <button onclick="act(${i.id}, 'correct', {category: $('ec${i.id}').value || null, place: $('ep${i.id}').value || null})">Apply correction</button></div></div>
     <div class="msg" id="msg${i.id}"></div></div>`;
 }
+function showAll(id) { const i = Q.find(x => x.id === id); i.showAll = true; $('c' + id).outerHTML = card(i); }
+async function notThis(id, k) {
+  const e = $(`n${id}_${k}`);
+  if (e.style.display === 'block') { e.style.display = 'none'; return; }
+  const near = (await (await fetch(`/api/incidents/${id}/nearby`)).json()).nearby, n = `${id}_${k}`;
+  e.innerHTML = `<div class="row"><select id="nm${n}" onchange="$('nt${n}').style.display = this.value === 'move' ? '' : 'none'">
+      <option value="separate">Make it a separate incident</option><option value="move">Move it to another incident</option><option value="not_mobility">Not a mobility problem (set aside)</option></select>
+    <input id="nt${n}" list="nl${n}" placeholder="incident number" style="display:none;width:150px"><datalist id="nl${n}">${near.map(x => `<option value="${x.id}">${esc(x.label)}${x.km != null ? ', ' + x.km + ' km' : ''}</option>`).join('')}</datalist>
+    <input id="nr${n}" placeholder="reason (optional)"><button class="ok" onclick="takeOut(${id}, ${k})">Take it out</button></div>`;
+  e.style.display = 'block';
+}
+async function change(id, url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({actor: $('actor').value.trim(), key: $('key').value, ...body})});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); $('msg' + id).textContent = typeof j.detail === 'string' ? j.detail : 'Error ' + r.status; return; }
+  load();
+}
+function takeOut(id, k) {
+  const r = Q.find(x => x.id === id).reports[k], n = `${id}_${k}`;
+  change(id, `/api/incidents/${id}/take-out`, {source: r.source, source_id: r.source_id, mode: $('nm' + n).value, to: Number($('nt' + n).value) || null, reason: $('nr' + n).value.trim()});
+}
+const undoOut = (id, t) => change(id, `/api/taken-out/${t}/undo`, {});
 async function draft(id, kind) {
   const body = {incident_id: id, kind, actor: $('actor').value.trim(), key: $('key').value};
   const r = await fetch('/api/interactions/draft', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});

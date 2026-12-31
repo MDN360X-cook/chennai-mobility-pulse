@@ -272,6 +272,8 @@ def _full(con, ev, until):
         "WHERE s.event_id=? AND s.posted_at <= ? ORDER BY s.posted_at", (ev["id"], until))]
     ev["history"] = [dict(r) for r in con.execute("SELECT at, what, start_date, end_date, status, actor FROM planned_history WHERE event_id=? AND at <= ? ORDER BY at, id", (ev["id"], until))]
     ev["category_label"] = tx.label(ev["sub_category"])
+    import notices
+    ev["notice"] = notices.details(con, ev["sources"], ev["start_date"], ev["end_date"])      # who ordered it and what to do instead
     return ev
 
 

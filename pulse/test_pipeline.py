@@ -58,13 +58,15 @@ def demo():
     inc = make_inc(two[:1]); p.verify(con, inc)                   # one report, nothing to compare
     assert verdict(inc["id"]) == "unverified"
 
+    # the AI is asked only when the reports leave something open, so one of them now really says the opposite (B11, changed on purpose 31 Dec 2026)
+    denied = [two[0], ("mastodon", "b", "Velachery road cleared, water gone", {"summary": "clear", "claims": {}})]
     p.llm_json = lambda c, pr: {"claims": {"issue": {"status": "contradicted", "confidence": 0.9,
-                                "supporting": [], "contradicting": ["R2"], "quote": "thanni nikkudhu", "note": "cleared"}}}
-    inc = make_inc(two); p.verify(con, inc)                       # one source says otherwise: a person decides (rule changed on purpose, 30 Dec 2026)
+                                "supporting": [], "contradicting": ["R2"], "quote": "Velachery road cleared", "note": "cleared"}}}
+    inc = make_inc(denied); p.verify(con, inc)                       # one source says otherwise: a person decides (rule changed on purpose, 30 Dec 2026)
     assert verdict(inc["id"]) == "conflicting"
     p.llm_json = lambda c, pr: {"claims": {"issue": {"status": "contradicted", "confidence": 0.9,
-                                "supporting": [], "contradicting": ["R2", "R3"], "quote": "thanni nikkudhu", "note": "cleared"}}}
-    inc = make_inc(two + [("bluesky", "c", "Velachery all clear now", {"summary": "clear", "claims": {}})]); p.verify(con, inc)
+                                "supporting": [], "contradicting": ["R2", "R3"], "quotes": {"R2": "Velachery road cleared", "R3": "all clear now"}, "note": "cleared"}}}
+    inc = make_inc(denied + [("bluesky", "c", "Velachery all clear now", {"summary": "clear", "claims": {}})]); p.verify(con, inc)
     assert verdict(inc["id"]) == "rejected"                       # two different sources do
 
     class Official(p.EvidenceSource):
@@ -394,10 +396,12 @@ def demo():
     real = weather.rain
     try:
         weather.rain = lambda la, lo, at=None: {"mm_3h": 0.4, "mm_6h": 1.1, "level": "rain"}
+        assert src.search(None, inc) == []                               # 1.1 mm in 6 hours is too little to flood a road (B11: 2.5 mm, changed on purpose)
+        weather.rain = lambda la, lo, at=None: {"mm_3h": 0.4, "mm_6h": 3.1, "level": "rain"}
         assert src.search(None, inc)[0]["source"] == "weather"
         assert src.search(None, {**inc, "cause": "accident", "category": "congestion"}) == []              # not a rain or water claim
         asked = []
-        weather.rain = lambda la, lo, at=None: asked.append(at) or {"mm_3h": 0.4, "mm_6h": 1.1, "level": "rain", "to": at}
+        weather.rain = lambda la, lo, at=None: asked.append(at) or {"mm_3h": 0.4, "mm_6h": 3.1, "level": "rain", "to": at}
         assert src.search(None, {**inc, "first_seen": "2026-12-29T02:42:00+00:00"})[0]["time"] == "2026-12-29T02:42:00+00:00" == asked[0]    # not "now"
         weather.rain = lambda la, lo, at=None: {"mm_3h": 0, "mm_6h": 0, "level": "none"}
         assert src.search(None, inc) == []                                                                  # a dry model never contradicts a person

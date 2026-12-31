@@ -10,11 +10,14 @@ import {
   Incident,
   IncidentFacts,
   IncidentTimelineEvent,
+  TrustPart,
   LifecycleStatus,
   RelatedIncidentSummary,
   SeverityLevel,
   SourcePlatform,
   VerificationStatus,
+  OfficialAction,
+  TakenOutReport,
   PlannedWork,
   Reach,
   Timetable,
@@ -24,6 +27,7 @@ import { mainOf, pairLabel, shortLabel } from './Categories';
 // ---------------------------------------------------------------- backend shapes (only the fields we read)
 export interface BackendReport {
   source: string;
+  source_id?: string;
   text: string;
   url?: string;
   posted_at?: string;
@@ -40,7 +44,7 @@ export interface BackendIncident {
   sub_category?: string | null;
   category_note?: string | null;
   long_distance?: number;
-  related?: { id: number; role: 'cause' | 'effect' }[];
+  related?: { id: number; role: 'cause' | 'effect' | 'same' }[];
   place: string;
   lat: number | null;
   lon: number | null;
@@ -53,8 +57,9 @@ export interface BackendIncident {
   start_date?: string | null;
   end_date?: string | null;
   /** this incident in the record of the chosen date */
-  day?: { date: string; state: 'new' | 'continuing' | 'resolved' | 'earlier'; day_no: number; /** when it happened, if it was reported on a later date */ happened?: string; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
+  day?: { date: string; state: 'new' | 'continuing' | 'reopened' | 'cleared' | 'resolved' | 'earlier'; day_no: number; source?: { name: string; url: string } | null; /** when it happened, if it was reported on a later date */ happened?: string; n_reports: number; first_report: string | null; last_report: string | null; added_at: string | null } | null;
   /** the notice that announced it beforehand */
+  notice?: Incident['notice'];
   planned?: { start_date: string | null; end_date: string | null; announced_at: string; sources: { source: string; url: string; text: string | null }[]; history: { at: string; what: string }[] } | null;
   first_seen: string;
   last_seen: string;
@@ -71,6 +76,7 @@ export interface BackendIncident {
   severity_band: string;
   authority?: string;
   verification: string;
+  trust?: { level: string; label: string; why: string; parts: TrustPart[]; voices: number };
   verify_reason?: string | null;
   verify_confidence?: number | null;
   completeness?: number | null;
@@ -100,6 +106,10 @@ export interface BackendIncident {
   trend?: { label: string } | null;
   impact?: { level: string; factors: string[] };
   rank?: number;
+  taken_out?: TakenOutReport[];
+  severity_why?: { text: string; band: string } | null;
+  priority_set?: boolean;
+  action?: OfficialAction | null;
 }
 
 // ---------------------------------------------------------------- small maps and formatters
@@ -121,18 +131,22 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
 const SEVERITY: Record<string, SeverityLevel> = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH', critical: 'CRITICAL' };
 
 const VERIFICATION: Record<string, VerificationStatus> = {
-  agency_confirmed: 'AGENCY_CONFIRMED',
-  corroborated: 'CORROBORATED',
-  unverified: 'UNVERIFIED',
+  confirmed: 'AGENCY_CONFIRMED',
+  strong: 'CORROBORATED',
+  likely: 'LIKELY',
+  one: 'UNVERIFIED',
+  old: 'OLD_NEWS',
   conflicting: 'CONFLICTING',
   rejected: 'REJECTED',
   pending: 'PENDING',
 };
 
 export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
-  AGENCY_CONFIRMED: 'Agency confirmed',
-  CORROBORATED: 'Corroborated',
-  UNVERIFIED: 'Unverified',
+  AGENCY_CONFIRMED: 'Confirmed',
+  CORROBORATED: 'Strong',
+  LIKELY: 'Likely',
+  UNVERIFIED: 'One report',
+  OLD_NEWS: 'Old news',
   PENDING: 'Not checked yet',
   CONFLICTING: 'Conflicting',
   REJECTED: 'Rejected',
@@ -142,7 +156,9 @@ export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
 export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: 'text-[#1D6FE0] bg-[#1D6FE0]/10',
   CORROBORATED: 'text-[#0F8F47] bg-[#0F8F47]/10',
+  LIKELY: 'text-[#0F8F47] bg-[#FFFFFF] border border-[#0F8F47]/40',
   UNVERIFIED: 'text-[#5A6472] bg-[#E8ECF1]',
+  OLD_NEWS: 'text-[#5A6472] bg-[#E8ECF1]',
   PENDING: 'text-[#5A6472] bg-[#FFFFFF] border border-[#C9D0D9]',
   CONFLICTING: 'text-[#C77700] bg-[#C77700]/10',
   REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',
@@ -158,7 +174,7 @@ export const sourceName = (raw: string) => {
 // null, not only undefined: an incident has no reason yet during the seconds before its first verification
 export const noIndependent = (t?: string | null): string => (t ?? '').replace(/\bindependent\s+/gi, '');
 
-export const isSolid = (v: VerificationStatus) => v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
+export const isSolid = (v: VerificationStatus) => v === 'LIKELY' || v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
 
 export const fmtTime = (iso?: string | null) =>
   iso
@@ -208,6 +224,8 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
   const copy = r.relation && r.relation !== 'original';
   return {
     id: `${inc.id}-${idx}`,
+    source: r.source,
+    sourceId: r.source_id,
     sourceText: r.text,
     sourceName:
       isYouTube(r) && r.source === 'news'
@@ -266,10 +284,25 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
       },
     });
   });
+  (inc.taken_out ?? []).forEach((t) => {
+    const out = t.was_in === inc.id;
+    const where = t.mode === 'not_mobility' ? 'set aside, not a mobility problem' : out ? `now in #${t.went_to}` : `it was in #${t.was_in}`;
+    const said = (event: string, at: string) => ev.push({ at, item: { timestamp: fmtTime(at), event, actor: t.actor, type: 'action' } });
+    said(`${out ? 'Report taken out' : 'Report moved here'}: "${t.text}" (${where})${t.reason ? `. ${t.reason}` : ''}`, t.at);
+    if (t.undone_at) said(`Undone: "${t.text}" was put back in #${t.was_in}`, t.undone_at);
+  });
   if (inc.status_note) {
     ev.push({ at: inc.last_seen, item: { timestamp: fmtTime(inc.last_seen), event: inc.status_note, actor: 'Status tracker', type: 'action' } });
   }
   return ev.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()).map((x) => x.item);
+}
+
+/** The reason for the level in words. A closed day keeps the level it was closed with, so the two can differ: then both are said. */
+function whySevere(inc: BackendIncident): string | undefined {
+  const w = inc.severity_why;
+  if (!w) return undefined;
+  if (inc.priority_set) return `${inc.severity_band}, set by an official. Worked out: ${w.text}`;
+  return w.band === inc.severity_band ? w.text : `${inc.severity_band} is what was recorded for this day. By the present rule it would be ${w.text}`;
 }
 
 /** "at Saidapet, route 21G", or ", Beach – Tambaram" and ", Whole network" for a problem without one place */
@@ -288,7 +321,7 @@ const dayNote = (inc: BackendIncident) => {
   const d = inc.day;
   if (!d) return '';
   if (d.state === 'earlier') return `Reported ${dmy(d.date)}, happened ${dmy(d.happened ?? d.date)}`;
-  const state = d.state === 'new' ? 'New' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
+  const state = d.state === 'new' ? 'New' : d.state === 'reopened' ? 'Reopened' : d.state === 'cleared' ? 'Cleared' : d.state === 'resolved' ? 'Resolved' : `Continuing, day ${d.day_no}`;
   return state + (d.added_at ? ` · Added later, ${fmtTime(d.added_at)}` : '');
 };
 
@@ -297,7 +330,7 @@ export function toIncident(inc: BackendIncident): Incident {
   const type = inc.sub_category ?? inc.category;
   const reports = inc.reports ?? [];
   const lang = (inc.language ?? reports[0]?.analysis?.language ?? 'english').toLowerCase();
-  const verification = VERIFICATION[inc.verification] ?? 'UNVERIFIED';
+  const verification = VERIFICATION[inc.trust?.level ?? inc.verification] ?? 'UNVERIFIED';
   const sentiments = reports.map((r) => r.analysis?.sentiment).filter(Boolean) as string[];
   const topSentiment = sentiments.length
     ? Object.entries(sentiments.reduce<Record<string, number>>((a, s) => ({ ...a, [s]: (a[s] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0][0]
@@ -338,16 +371,22 @@ export function toIncident(inc: BackendIncident): Incident {
     startDate: inc.start_date,
     endDate: inc.end_date,
     dayNote: dayNote(inc),
+    notice: inc.notice ?? null,
     announced: inc.planned ? { on: fmtTime(inc.planned.announced_at), url: inc.planned.sources.find((s) => s.url)?.url ?? null, changes: inc.planned.history.map((h) => h.what) } : null,
     dayState: inc.day?.state,
+    daySource: inc.day?.source,
     dayNo: inc.day?.day_no,
     linked: inc.related ?? [],
     categoryRaw: inc.category,
     location: inc.place,
     locality: inc.place,
-    zone: inc.authority ? `Routed to ${inc.authority}` : '',
+    zone: inc.authority === 'Not known yet' ? 'Agency not known yet' : inc.authority ? `Routed to ${inc.authority}` : '',
     coordinates: inc.lat != null && inc.lon != null ? [inc.lat, inc.lon] : null,
     severity: SEVERITY[(inc.severity_band ?? '').toLowerCase()] ?? 'LOW',
+    severityWhy: whySevere(inc),
+    subCategory: inc.sub_category,
+    action: inc.action ?? null,
+    takenOut: inc.taken_out ?? [],
     priorityScore: Math.max(0, Math.min(100, Math.round(inc.rank ?? inc.severity ?? 0))),
     confidenceScore: Math.round((inc.verify_confidence ?? 0) * 100),
     verificationStatus: verification,
@@ -370,7 +409,8 @@ export function toIncident(inc: BackendIncident): Incident {
     authority: inc.authority,
     direction: inc.direction,
     cause: inc.cause,
-    verifyReason: noIndependent(inc.verify_reason),
+    verifyReason: inc.trust?.why || noIndependent(inc.verify_reason),
+    trustParts: inc.trust?.parts ?? [],
     completeness: inc.completeness ?? undefined,
     claims,
     impact: inc.impact,

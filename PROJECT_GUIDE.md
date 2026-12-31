@@ -84,7 +84,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 - **One event, one incident:** later news of the same crash and comments under a video join the incident they are about.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
-- **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 33 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
+- **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 34 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
 - **Lines and routes:** a bus, metro or suburban problem can belong to a stop, a line, a route or the whole network. A problem without one place gets no pin.
 - **Daily records:** a date bar on every page; each date runs from 6 AM to 6 AM, is published the next morning at 9 AM and changes later only with a trace.
 - **Upcoming:** announced closures and cancellations, kept apart from incidents until a report of the day confirms them.
@@ -106,7 +106,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Web routes | 52 (pages and API) |
 | Database tables | 21 |
 | Known places | 142 |
-| Problem categories | 4 main, 33 subcategories |
+| Problem categories | 4 main, 34 subcategories |
 | Verification statuses | 5 |
 | Tests | 30 test scripts |
 
@@ -120,11 +120,11 @@ The short version for a jury: *a post is not a fact.* The system **reads** posts
 
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
-- **Four main categories with 33 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
-- **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and stays for 7 days after its latest report.
+- **Four main categories with 34 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
+- **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and is listed on the days it was reported (section B2b).
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
-### All 33 subcategories
+### All 34 subcategories
 | Main category | ID | Name | Base severity | Goes to |
 |---|---|---|---|---|
 | Bus | `bus_delay` | Delay / not arriving | 15 | MTC |
@@ -155,6 +155,7 @@ What it handles:
 | Road | `pothole` | Pothole / road damage | 15 | GCC |
 | Road | `waterlogging` | Waterlogging | 30 | GCC |
 | Road | `road_closed` | Road or flyover closed | 40 | GCTP |
+| Road | `road_blockade` | Road blocked by a protest | 40 | GCTP |
 | Road | `road_work` | Road work / metro work diversion | 40 | GCTP |
 | Road | `signal_not_working` | Signal not working | 25 | GCTP |
 | Road | `obstruction` | Fallen tree or obstruction | 40 | GCTP |
@@ -281,7 +282,7 @@ chennai-mobility-pulse\
     import_reclaim.py    monthly refresh of those files
     reading.py           what is added to a post before the AI reads it, and the checks on its answer (B9, NEW_READING=1)
     categories.py        categories and keywords in the database: staff changes, undo, test, apply, keyword searches
-    taxonomy.py          the default 4 main categories and 33 subcategories, with labels, severity, authority and icons
+    taxonomy.py          the default 4 main categories and 34 subcategories, with labels, severity, authority and icons
     story.py             are two reports about the same crash? which video does a comment belong to?
     transit.py           bus routes, metro and suburban lines and stations; what two reports must share
     dates.py             dates in English and Tamil text, counted from the posting day
@@ -424,20 +425,21 @@ Adding a new evidence source: subclass `EvidenceSource`, implement `search(con, 
 ## 8. Severity: two systems
 
 ### 8.1 The stored severity (drives the map colour and the ranking)
-`rescore()` computes a 0 to 100 score:
+`severity.work_out()` gives a 0 to 100 score from **damage and frequency**, and the reason in words ("High: road closed, 9 days, 12 reports"). `rescore()` stores it. **How sure we are is not part of it**: that is the verification level, shown beside it.
 
 ```
 score = BASE[subcategory]
-      + 10 * log2(1 + independent reports)
-      + 15 if road blocked + 15 if injury + 5 if vehicles stuck
-      + 20 if corroborated, or 25 if agency confirmed
-      - 15 if conflicting, or 30 if rejected
+damage:     + 15 if somebody was hurt or killed, + 15 more if a death is stated
+            + 15 if the road is blocked, + 5 if vehicles are stuck, + 5 for a stretch of line or a whole network
+            + 4 * log2(days it lasted), at most 15        (not for a crash: a week of news is not a week of crash)
+frequency:  + 10 * log2(1 + different people or publishers), at most 35
+            + 3 for each further day with a report, at most 10        (not for a crash)
 clamp to 0..100  (this value is remembered as peak_severity)
 minus 40 if resolved, minus 15 if potentially resolved
 ```
 Base values are in `taxonomy.py`, for example: accident, bus accident, derailment, closure and road works 40; waterlogging, stopped metro, cancelled or late trains 30; congestion 25; bus delay, pothole, low frequency 15; footpath, ticket and station faults 10.
-Bands: **Critical** 75 and above, **High** 55, **Medium** 30, **Low** below 30.
-Weakness: this formula is driven mostly by the category and by how many reports there are, not by measured conditions.
+Bands: **Critical** 75 and above, **High** 55, **Medium** 30, **Low** below 30. A priority set by an official stands above the worked-out band.
+Weakness: the points are a proposal, not calibrated against real incidents. How many people are affected is almost never stated in a post, so it only enters through the flags above.
 
 ### 8.2 The evidence-based assessment (`assess.py`, shown beside it)
 Six engines, one per dashboard category group. Each is a list of weighted factors scored 0 to 100. **A factor with no data is "Unknown", is left out of the score, and lowers the confidence. It is never counted as zero.** Level 1 to 5 comes from the score: 0-19 Low, 20-39 Moderate, 40-59 High, 60-79 Severe, 80-100 Critical.
@@ -447,9 +449,9 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 | Traffic congestion | Speed drop 35, TomTom reported delay 15, Duration 15, Road importance 15, Reports from different sources 10, Road blocked or vehicles stuck 10 |
 | Waterlogging & drainage | Water depth 30 (unknown), Road accessibility 25, Rainfall 15, Duration 15, Road importance 10, Reports 5 |
 | Road damage | Size and depth 30 (unknown), Accident linked 20, Road importance 20, Repeated complaints 20, Duration 10 |
-| Road closures | Official confirmation 25, Road blocked 25, Traffic impact (speed drop) 20, Road importance 15, Duration 10, Alternative routes 5 (unknown) |
-| Accidents & hazards | Injuries or deaths 40, Road obstruction 20, Official confirmation 15, Vehicles stuck 10, Reports 10, Duration 5 |
-| Public transport | Service affected and officially confirmed 30, Delay length 25 (unknown), Overcrowding or impact 20, Reports 15, Duration 10 |
+| Road closures | Road blocked 35, Traffic impact (speed drop) 20, Duration 20, Road importance 15, Reports 5, Alternative routes 5 (unknown) |
+| Accidents & hazards | Injuries or deaths 40, Road obstruction 25, Reports 15, Vehicles stuck 10, Duration 10 |
+| Public transport | Overcrowding or service impact 35, Delay length 25 (unknown), Reports 20, Duration 20 |
 
 - Inputs: Open-Meteo (rain), the incident's flags, its age, and its count of separate reports. Live TomTom speed is shown beside the assessment but never enters it, so the speed, delay and road-class factors are "Unknown".
 - **Confidence** is separate: `0.6 * verification confidence + 0.4 * share of evidence available`.
@@ -467,7 +469,7 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 - **Recurrence** (`recurrence`): the same issue at the same place on different days in 30 days.
 - **Recirculated** (`recirculated`): same wording as an incident that already expired nearby (possible old news going round again).
 - **Impact** (`impact_of`): low, moderate or high, from flags (road blocked, injury, vehicles stuck, service affected).
-- **Priority rank** (`rank_score`): `0.35 * severity + 0.25 * freshness + 0.25 * verification confidence + 0.15 * impact`, plus 0.10 if a reviewer confirmed it; multiplied by 0.3 if resolved and 0.7 if potentially resolved.
+- **Priority rank** (`rank_score`): `0.35 * severity + 0.25 * freshness + 0.25 * verification confidence + 0.15 * impact`, plus 0.10 if a reviewer confirmed it; multiplied by 0.3 if resolved and 0.7 if potentially resolved. When an official set the priority, the rank is that level's severity.
 - **Analytics:** `locality_stats` (hotspot = 3 or more incidents, or seen on 2 or more different days), `clusters` (nearby open incidents grouped; a cluster is an area, not one event), `heat_points`, `trends_over_time`.
 - **Feed-only** incidents (known only from a railway record): suburban trains are shown and counted; long-distance trains only on request.
 - Honest note: analytics counts reports and incidents, not traffic. A rise in posts is not a measured rise in congestion.
@@ -611,6 +613,11 @@ All served by `app.py` on port 8000. `feed=1` includes incidents known only from
 | Route | Purpose |
 |---|---|
 | `GET /api/incidents/{id}/assessment` | Evidence-based severity assessment |
+| `GET /api/incidents/{id}/action` | Work steps with dates, changes, proof, and the lists to choose from |
+| `POST /api/incidents/{id}/change`, `/proof`, `/step` | An official's change (name and reason required), site-visit proof, next work step |
+| `POST /api/incidents/{id}/take-out`, `/not-support`, `POST /api/taken-out/{id}/undo` | "Not this incident", "Doesn't support this", and Undo (name required) |
+| `GET /api/incidents/{id}/nearby`, `/days` | Where a report could belong instead; the dates an incident is listed on |
+| `GET /api/proof/{file}` | A stored site-visit photo |
 | `GET /api/incidents/{id}/rain` | Rain check |
 | `GET /api/incidents/{id}/location` | Ward, zone, road |
 | `POST /api/incidents/{id}/pin` `{pinned, key}` | Pin or unpin |
@@ -768,7 +775,7 @@ _Chennai Mobility Pulse - API + live map._
 | 491 | `sources_read(con)` | How each source's latest fetch went: [{name, state, at}]. Empty when no fetch has recorded it yet, which is not the same as failed. |
 | 501 | `api_transit()` `GET /api/transit` | The metro and suburban lines with their stations and shapes (OpenStreetMap), for the map highlight and the report form. |
 | 507 | `api_boundary()` `GET /api/boundary` | The Chennai Metropolitan Area, from data/cma_boundary.geojson: the same shape that decides which reports are accepted. |
-| 512 | `api_taxonomy()` `GET /api/taxonomy` | The 4 main categories and 33 subcategories with labels, severity, authority and icons. |
+| 512 | `api_taxonomy()` `GET /api/taxonomy` | The 4 main categories and 34 subcategories with labels, severity, authority and icons. |
 | 516 | `_subs(text)` | 'waterlogging,metro_delay' -> the list to keep, or None for no filter. |
 | 521 | `api_localities(days, feed, subs, date)` `GET /api/analytics/localities` |  |
 | 526 | `api_trend_series(days, feed, subs, date)` `GET /api/analytics/trends` |  |
@@ -1090,7 +1097,7 @@ _Chennai Mobility Pulse - intelligence pipeline._
 | 1178 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
 | 1204 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
 | 1212 | `recirculated(con, post, lat, lon, place)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
-| 1222 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
+| 1222 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity). |
 | 1244 | `_since(days, hours)` |  |
 | 1247 | `_until(on)` | The last moment of a Chennai date, or now. Statistics for a past date look back from there. |
 | 1252 | `_only(subs)` | SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query. |
@@ -1261,7 +1268,7 @@ _Are two reports about the same accident? News of one crash keeps coming for a d
 
 ### `taxonomy.py`  (242 lines)
 
-_The one list of problem types: 4 main categories and 33 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI_
+_The one list of problem types: 4 main categories and 34 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI_
 
 | Line | Function | What it does |
 |---|---|---|
@@ -1313,6 +1320,9 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_notices.py` | Official notice or reported problem, who ordered it, dates, alternatives, links to effects, an official's change |
+| `test_split.py` | One wrong report taken out (separate, move, set aside), undo, never joined again, support refused, blockade words, day lists |
+| `test_action.py` | Severity from damage and frequency, official changes against later fetches, proof, agency, quick or long-term, work steps |
 | `test_assess.py` | Severity engines, unknown handling, weights sum to 100 |
 | `test_commitments.py` | Deadline reading |
 | `test_crosscheck.py` | Time windows, the time claim, outlets, links and quotes in verification |
@@ -1330,7 +1340,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_reports.py` | Typed reports are citizens' words, never confirm each other, limits |
 | `test_closures.py` | Closures stay open, end dates, last-fetch time |
 | `test_live_traffic.py` | TomTom is never stored; the clean-up; YouTube's 30 days |
-| `test_taxonomy.py` | The 33 subcategories, the sorting rules, headline tests |
+| `test_taxonomy.py` | The 34 subcategories, the sorting rules, headline tests |
 | `test_transit.py` | Lines, routes, dates, service complaints, merging, the form |
 | `test_events.py` | One crash told for days stays one incident, comments follow their video, mixed-up AI answers, a fetch that must count as done |
 | `test_days.py` | Daily records, closing, late reports, catch-up with a fake clock, Sync now |
@@ -1413,6 +1423,91 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part B12: official notices and reported problems, 31 Dec 2026 (on; no stored data changed)
+
+- **Planned or not planned** (`notices.py`), worked out when a page is opened, without AI. A road closed by a flood is a problem; a road closed for metro work is a notice. It is a notice only when a report shows a plan: an official notice, planned work or an event as the reason, dates given beforehand, or an agency that announced it. Otherwise it is a reported problem.
+- **Nothing leaves a day's list.** The Incidents page has "All / Reported problems / Official notices" with separate counts; the Overview gives both numbers. The category filter works on all of them.
+- **"Official notices" box** (Overview, Incidents, Briefing): reported on this date, Still in force, and Upcoming, which moved here.
+- **Who ordered it, dates, alternatives** are copied from the reports and from article parts already read. What they do not say is "Not stated in the source". The name of an agency alone ("for metro rail work") is not an order.
+- **Links:** a notice and an effect are linked only when a report says so. Links between two problems are unchanged.
+- **An official can change it:** "Planned or not" in the Action block, with name and reason, and it can be taken back.
+- The CSV has two new last columns, `Nature` and `OrderedBy`. Railway running records do not say why a train was cancelled, so they stay reported problems.
+
+### Part B10b: one wrong report taken out of an incident, 31 Dec 2026 (on; four stored reports moved after approval)
+
+Real case: #372 "Waterlogging at Tiruvallur" held a second report about a road blockade (`சாலை மறியல்`) that the AI had read as a diversion.
+
+- **Why it was joined:** the 6 AM fetch joined them before the B10 rules went in that day. The B10 repair looked only for incidents to join, not for reports to take out. The present rules keep them apart.
+- **"Not this incident"** (`split.py`; Evidence tab and `/review`): make it a separate incident, move it to another one, or set it aside as not a mobility problem. A name is required. The last report cannot be taken out; use Reject.
+- **Both incidents are worked out again** from the reports they hold: dates, day lists, counts, publishers, severity, cause, place, title and flags at once. The "When, where, why" details, descriptions and verification are cleared and written again by the next background AI pass; until then the panel says "Not checked yet" and an agency that depends on the ward is "not known yet".
+- **Undo** puts it back. Both steps are in the review history and the timeline. The panel follows the incident to a date it still belongs to.
+- **Never joined again:** the pair is kept in `different_events` by the reports' own keys, and joins, repairs and re-reads respect it. `benchmark/real_eval.py` prints how many such pairs are saved and which are joined again. The pairs do not change the scores of the 185 checked posts.
+- **"Doesn't support this"** (`not_support`): an outside item is not used for that incident again, and the level is counted again without AI. Rain-only news no longer supports a sewage report.
+- **Reading:** `மறியல்` is a blockade, `போராட்டம்` a protest, `கழிவு நீர்` sewage. Only the road and the demand are recorded, never the people. A blockade has its own subcategory, "Road blocked by a protest" (`road_blockade`, Traffic Police, base severity 40), approved on 31 Dec.
+- **Joining:** a blockade and a waterlogging or sewage report are different events, also in the same town on the same day.
+- `repair_duplicates.py` (dry run) now ends with "Reports that may be in the wrong incident". It is a list to check by hand, and some lines are false alarms.
+- **Stored data:** after approval, the blockade report left #372 as its own incident, two metro project items left #337 for Set aside, and one AC-train report moved from #331 to #351. #394 and #335 mix several railway notices and wait for a decision.
+- New tables: `taken_out`, `different_events`, `not_support`. Tests: `test_split.py` is new.
+
+### Part B4: severity, priority and who should act, 31 Dec 2026 (on; stored severity worked out again)
+
+- **Severity** is damage and frequency, with the reason in words in the incident panel (section 8.1). Trust was taken out of the stored score and of the assessment beside it. The Priority number (0 to 100) still counts how sure we are; that is ranking, not severity.
+- **Stored incidents:** `rescore_severity.py` gave 56 incidents another number and 6 another level: #36 Medium to High, #331 Medium to Low, #345 Low to Medium, #382 Critical to High, and #160 and #243, which are rejected and not listed. Closed days keep the level they were closed with; the panel says so when the two differ.
+- **The official has the last word** (`action.py`, block "Action" in the incident panel): priority, category, place, description, agency, kind of work. Name and reason are required. `official_changes` keeps the original, who, when and why, and each change can be taken back. `action.hold` puts the official's values back at the end of every automatic update. Corrections made on the review page are held the same way. A changed category or place is checked again.
+- **Proof** (`proof` table, files in `pulse/proof/`, ignored by git): up to 5 photos, a note, and the exact point, entered or read from the photo. The point replaces the estimated one everywhere. Photos are drawn again, so no hidden data stays. A photo taken outside the metropolitan area does not move the incident. The photos are not in the database backups and not in the demo package.
+- **Send to:** MTC (driver, conductor and fares "for enquiry"), CUMTA planning (frequency, stops, routes), CMRL, Southern Railway, Traffic Police with the police area when the exact spot is known, GCC, the local body from the ward map, State Highways or NHAI when the reports name them. Otherwise "Not known yet". Three bus categories moved from MTC to CUMTA planning.
+- **Quick fix or long-term:** suggested, set by the official. **Work steps:** New, Confirmed, Site visited, Solution planned, Closed, each with date and name. Confirmed and Closed are the same decisions as Confirm and Mark resolved. Adding proof marks Site visited.
+- **Heat map:** "By severity" and "By reports" on the 3D map, and a choice beside the heat map of the classic page.
+- New dependency: `pillow`. Tests: `test_action.py` is new.
+- Not done: how many people are affected is not read from the posts. HEIC photos (iPhone default) are refused with a message. An undone site-visit point keeps its photo.
+
+### Part B2b: a day shows only what was reported that day, 31 Dec 2026 (on; stored lists of 23 to 31 December changed)
+
+- This replaces the older rule, written in other places of this guide, that an incident is on every date it was active and a complaint for 7 days.
+- **Main list of a date:** incidents with at least one report posted between 6 AM that day and 6 AM the next. A comment under an old video is no new report, and later stories about a crash do not list it again. An incident told only before its start date stays on the day it was told.
+- **Labels:** New, "Continuing, day N" (only when reported again that day), Reopened or Cleared with the link of who said so. "Reported ..., happened ..." stays for events told later; they are listed on the day of the report only.
+- **Reopening of a closure:** one news publisher or one agency is enough when it was posted after the latest report of the closure. A comment, or one person, is not. From the next day it is gone from the list, the map and Still in force. A later report that it is closed again starts it as New.
+- **Still in force:** a closed box under the list (Overview, Incidents, AI Intelligence; `/api/in-force`), with its own count and not in the main numbers. It holds dated notices whose last day has not passed, also when a newspaper passed the notice on, and closures without an end date only when an agency announced them. Railway running records are not notices.
+- **Trials:** a trial or one-day closure ends on the day the text names (`dates.one_day`). When it names no day, no end date is set.
+- **Same rule everywhere:** list, maps, area clusters, the 3D map (the day lists of the chosen period), the classic page, the CSV export and the totals. Repeated problems still counts every day a closure went on.
+- **Stored lists:** `move_to_reported.py` changed 94 rows of the lists of 23 to 31 December after a yes: 25 counted entries taken out, #312 moved from 30 to 29 December, #36 marked Reopened on 30 December, the rest long-distance railway records that are never counted. No incident or report was changed. Every change is in `day_log`. Backups: `pulse_2026-12-31_before_partB2b.db` and `pulse_2026-12-31_125430_before_move_to_reported.db`.
+- Counted incidents per date, 23 to 31 December: 2, 2, 2, 6, 6, 15, 14, 18, 9 before; 2, 1, 1, 5, 4, 11, 12, 12, 2 after.
+- Tests: `test_day_rule.py` is new. Expectations in `test_days.py` and `test_closures.py` were changed on purpose, because the rule changed.
+- Not done: the PDF and Word reports do not exist yet (B7); they have to use the same lists.
+
+### Part B11: verification CUMTA can trust, 31 Dec 2026 (on; stored incidents not checked again)
+
+- `pulse/trust.py` works out the level in code each time an incident is shown. The AI has no say in it.
+  - **Confirmed:** the agency or police said it, or a reviewer confirmed it (a site visit is written in the reviewer's note; it has no button of its own).
+  - **Strong:** 3 or more separate publishers or people agree on what and where, or 2 and measured data (bus speeds, rain, train running status).
+  - **Likely:** 2 separate sources, or for a lasting complaint 3 or more people on different days.
+  - **One report**, and also Conflicting, Old news, Not checked yet, Rejected.
+- Beside the level: what is confirmed of what, where, when and cause. A disagreement about the hour or the cause shows there and no longer turns the whole incident into "Conflicting".
+- A report that was filed under an incident only because of its place does not count as a source. Real case: two videos about the Parandur metro under the waterlogging at Poonamallee (#337).
+- Evidence rules in code: never from the publisher, channel or person that reported it; other cities dropped first; it must name the same place, road, route, line or train; its own quote and link for each item; a planned notice supports only "it was planned".
+- Agreement is counted before the AI is asked. The AI is asked only when the facts leave something open or a source says the opposite.
+- Rain counts from 2.5 mm in 6 hours, and never for sewage or a burst pipe.
+- News search: two or three short questions (the event sentence, the place with the kind of problem, Tamil) on the event's days. Accidents and derailments from the news are looked up over the 10 days before; a match more than 2 days older is "Old news".
+- A reviewer's decision is final. It is saved in the new table `review_examples` (keys only, no post text). The accuracy check does not read that table yet.
+- 5 or more publishers and not Confirmed: in the review queue with a warning, whatever its age.
+- Also at the AI limit, new incidents are compared by their facts; only the AI's part waits.
+- **Not measured:** the accuracy check runs without outside sources, so its "right verdict" line (open 10%, hidden 33%, the same before and after) says nothing about these levels. The other lines did not change.
+- Three test expectations were changed on purpose: rain of 1.1 mm no longer counts, an item without its own quote is dropped, and the AI is not asked when two sources agree and nobody disagrees.
+- The old pages `/data` and `/classic` still show the earlier status words.
+
+### Part B10: duplicates, 31 Dec 2026 (on for new reports; stored incidents unchanged)
+
+- `pulse/same.py` decides from facts whether two reports are one event: kind of problem, place, road or line, time (48 hours for accidents, the active days for closures, 6 hours for jams), vehicle and train number, deaths, injured, cause, operator. Similar wording is a small bonus. From 4 points they join, from 2.5 they are "Possibly the same", and a clashing fact (other train number, other vehicles, clearly other death toll) keeps them apart.
+- A long road such as GST Road is a line: two reports that name only the road are not taken for one place.
+- A crash told once under Road and once under Bus is one incident. It stays under Bus only when a report names MTC.
+- A cause and its effect are linked, not joined. Before, a jam near an accident went into the accident.
+- "Possibly the same" pairs show in the review queue and on the Related tab. The AI is asked once per pair, within the existing limit of extra requests, and never overrules a reviewer.
+- Publishers are counted, not posts: a paper's feed, its Google News entry and its video are one, an aggregator is nobody, one agency story in several papers is one independent source.
+- After every join the original/copy labels, counts, dates, severity and verdict are worked out again. A join can be undone: `python repair_duplicates.py --undo ID`. Joins made before this step cannot.
+- `python repair_duplicates.py` lists stored pairs without changing anything; `--apply KEEP+JOINS` joins them.
+- Measured on the 185 real test posts with saved AI answers (0 AI calls), before -> after. Open part: posts of the same event joined 62% -> 97%, joined posts that belong together 92% -> 90%. Hidden part: 67% -> 67% and 100% -> 100%. Everything else in the table stayed the same or within a point or two. The question to the AI was not part of this measurement.
+- Groq's free limit is 200,000 tokens a day for each model, which runs out before the 100 requests. Requests to the second model are now fitted to 8,000 tokens and long batches are split in two.
 
 ### Map logos for every incident on the map, 31 Dec 2026
 

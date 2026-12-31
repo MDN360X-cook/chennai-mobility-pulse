@@ -2,7 +2,7 @@
 import json, os, tempfile
 from datetime import datetime, timedelta, timezone
 os.environ["NO_COLLECTORS"] = "1"
-import cma, collectors as c, dates, days, pipeline as p, planned, retention, review, story
+import cma, collectors as c, dates, days, pipeline as p, planned, retention, review, same, story
 
 def fresh():
     p.DB = c.DB = os.path.join(tempfile.mkdtemp(), "t.db"); c.db().close(); return p.db()
@@ -52,10 +52,10 @@ assert d() == [28] and d(category="waterlogging") == [28, 29]
 
 # ---- stored duplicates are joined once, and never those a reviewer has touched
 con = fresh(); n = 100
-real, p._same_video, near = p._same_video, lambda *a: None, story.near; story.near = lambda *a: False      # as it was before
+real, p._same_video, near, find = p._same_video, lambda *a: None, story.near, same.find; story.near = lambda *a: False; same.find = lambda *a: (None, [])      # as it was before
 ids = [put("Three killed, 34 injured as two buses collide near Sriperumbudur", 40 - 3 * k, "Sriperumbudur") for k in range(3)]
 wet = [put("Marina beach road flooded", 30, "Marina", "waterlogging", url=V), put(T + "mazhai", 20, "Marina", "waterlogging", "youtube", V + "&lc=1")]
-p._same_video, story.near = real, near
+p._same_video, story.near, same.find = real, near, find
 assert len(set(ids + wet)) == 5
 con.execute("UPDATE incidents SET review_status='confirmed', reviewed_by='R' WHERE id=?", (ids[2],))
 assert review.join_duplicates(con) == 2 and review.join_duplicates(con) == 0

@@ -1,8 +1,8 @@
 """The one list of categories, the classification rules, merging, "Related" links and reclassifying. No network, no real AI."""
 import collections, os, sys, tempfile
 import pipeline as p, taxonomy as tx
-assert len(tx.SUBS) == 34 and [m["id"] for m in tx.mains()] == ["general", "mtc_bus", "metro", "suburban", "uncategorised"]
-assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 10, "uncategorised": 1}
+assert len(tx.SUBS) == 35 and [m["id"] for m in tx.mains()] == ["general", "mtc_bus", "metro", "suburban", "uncategorised"]
+assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 11, "uncategorised": 1}
 import assess
 for s in tx.SUBS.values():
     assert s["label"] and s["label_ta"] and p.TAMIL_RE.search(s["label_ta"]) and s["group"] in assess.WEIGHTS and s["icon"] in tx.ICONS and s["old"] in tx.OLD and s["severity"] > 0, s
@@ -54,6 +54,7 @@ assert tx.classify("Nice sunset at the beach") == (None, False)
 
 # the same rules correct the AI's choice
 S = tx.settle
+assert S("road_work", "திருவள்ளூர் டு திருத்தணி சாலை மறியல்") == ("road_blockade", None) and S("road_closed", "Adyar flyover closed") == ("road_closed", None)
 assert S("metro_stopped", "Adyar flyover closed for metro work") == ("road_closed", None)
 assert S("metro_stopped", "Metro services stopped, metro work at Adyar") == ("metro_stopped", None)
 assert S("bus_accident", "Omni bus accident at Koyambedu") == ("accident", None) and S("accident", "MTC bus accident") == ("bus_accident", None)
@@ -66,6 +67,7 @@ assert tx.long_distance("Guruvayur Express derailed") and not tx.long_distance("
 # ---------------------------------------------------------------- through the pipeline
 p.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); p.db().close()          # twice: the schema step repeats safely
 p.SOURCES.clear()
+p.reading._news = lambda *a: []                          # no live search for older news of the same event
 n = 0
 def run(text, sub, place="Tambaram", **more):
     """One news item, the AI stubbed to answer `sub`. -> its incident row"""
@@ -81,7 +83,7 @@ assert (d["main_category"], d["sub_category"], d["category"], d["authority"], d[
 j = run("Heavy traffic jam at Tambaram", "congestion")
 assert j["id"] != d["id"] and j["main_category"] == "general", "different main categories never merge"
 a = run("Two cars crash at Tambaram", "accident")
-assert a["id"] == j["id"], "within General the old merge rules stay"
+assert a["id"] != j["id"] and (a["id"], j["id"]) in [tuple(r) for r in con.execute("SELECT cause_id, effect_id FROM related")], "a cause and its effect are linked, not merged (changed on purpose, B10)"
 b = run("MTC bus varala at Tambaram, waiting 40 min", "bus_delay")
 assert b["id"] not in (d["id"], j["id"]) and b["authority"] == "MTC"
 links = [tuple(r) for r in con.execute("SELECT cause_id, effect_id FROM related")]
@@ -126,5 +128,5 @@ rows = app.incident_rows(con)
 assert tt not in [r["id"] for r in rows] and one in [r["id"] for r in rows]
 assert any(l["role"] == "cause" for r in rows if r["id"] == b["id"] for l in r["related"])
 body = app.api_taxonomy()
-assert sum(len(m["subs"]) for m in body["mains"]) == 34
-print("taxonomy: 33 subcategories and Uncategorised, rules, merging, related links, reclassifying OK")
+assert sum(len(m["subs"]) for m in body["mains"]) == 35
+print("taxonomy: 34 subcategories and Uncategorised, rules, merging, related links, reclassifying OK")

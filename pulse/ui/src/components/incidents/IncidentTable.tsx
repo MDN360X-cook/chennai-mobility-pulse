@@ -143,11 +143,13 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
             className="px-2.5 py-1.5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[#FFC20E]"
           >
             <option value="ALL">All statuses</option>
-            <option value="AGENCY_CONFIRMED">Agency confirmed</option>
-            <option value="CORROBORATED">Corroborated</option>
-            <option value="UNVERIFIED">Unverified</option>
+            <option value="AGENCY_CONFIRMED">Confirmed</option>
+            <option value="CORROBORATED">Strong</option>
+            <option value="LIKELY">Likely</option>
+            <option value="UNVERIFIED">One report</option>
             <option value="PENDING">Not checked yet</option>
             <option value="CONFLICTING">Conflicting</option>
+            <option value="OLD_NEWS">Old news</option>
           </select>
 
           {(searchTerm || severityFilter !== 'ALL' || statusFilter !== 'ALL') && (
@@ -232,7 +234,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                       <div className="font-semibold text-sm text-[#14181F] group-hover:text-[#14181F] transition-colors truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#5A6472] truncate"><CategoryMark sub={item.sub ?? item.categoryRaw} main={item.main} />{[item.category, item.kind === 'service_issue' && 'Service complaint', item.feedOnly && 'Railway record via RailRadar', item.longDistance && 'Long-distance train', dateRange(item.startDate, item.endDate)].filter(Boolean).join(' · ')}</div>
+                      <div className="text-xs text-[#5A6472] truncate"><CategoryMark sub={item.sub ?? item.categoryRaw} main={item.main} />{[item.notice?.nature === 'notice' && 'Official notice', item.category, item.kind === 'service_issue' && 'Service complaint', item.feedOnly && 'Railway record via RailRadar', item.longDistance && 'Long-distance train', dateRange(item.startDate, item.endDate)].filter(Boolean).join(' · ')}</div>
                     </td>
 
                     {/* Location */}
@@ -246,7 +248,8 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
                     <td className="py-3 px-4 text-[#5A6472] whitespace-nowrap text-xs">
                       {item.firstDetected}
                       {item.latestReport !== item.firstDetected && <div>latest {item.latestReport}</div>}
-                      {item.dayNote && <div className="text-[#14181F]">{item.dayNote.split(" · ").map((x) => <span key={x} className="block">{x}</span>)}</div>}
+                      {item.dayNote && <div className="text-[#14181F]">{item.dayNote.split(" · ").map((x) => <span key={x} className="block">{x}</span>)}
+                        {item.daySource && <a href={item.daySource.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline">{item.daySource.name}</a>}</div>}
                     </td>
 
                     {/* Reports */}
@@ -256,7 +259,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
 
                     {/* Priority */}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <span
+                      <span title={item.severityWhy}
                         className={`text-xs font-bold px-2 py-0.5 rounded-sm ${
                           isCritical
                             ? 'text-[#D12B1F] bg-[#D12B1F]/10'

@@ -10,7 +10,7 @@ import type { IncidentFacts, PlannedWork, Reach } from '../../types/mobility';
 
 export interface PinCard {
   n: number; id: number; category: string; sub_category?: string | null; place: string; lat: number | null; lon: number | null; severity: number; band: string;
-  verification: string; reports: number; summary: string | null; n_sources: number;
+  verification: string; trust: { level: string; label: string; why: string }; reports: number; summary: string | null; n_sources: number;
   sources: { kind: string; name: string; title: string; url: string | null }[];
   rain: { mm_3h: number; mm_6h: number; level: 'rain' | 'light' | 'none'; url?: string } | null;
   road: Where | null;
@@ -31,10 +31,6 @@ export interface PinCard {
 }
 
 export const BAND_COLOUR: Record<string, string> = { Low: '#0F8F47', Medium: '#C77700', High: '#E0540F', Critical: '#D12B1F' };
-const VERIF: Record<string, string> = {
-  agency_confirmed: 'Confirmed by an agency', corroborated: 'Backed by other sources', unverified: 'Not yet verified',
-  conflicting: 'Sources disagree', pending: 'Not checked yet',
-};
 
 /** Loads the pinned incidents and keeps them fresh. Pins are permanent: they are not part of the 3-hour active window. */
 export const usePins = () => {
@@ -90,7 +86,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                       {shortLabel(p.sub_category ?? p.category)} · {p.place}
                       {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#FFC20E] text-[10px] font-bold normal-case"><Star className="w-3 h-3" />Best evidence</span>}
                     </span>
-                    <span className="block text-[#5A6472] truncate">{VERIF[p.verification] ?? p.verification} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>
+                    <span className="block text-[#5A6472] truncate">{p.trust.label} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>
                     <span className="block text-[#5A6472] truncate">First reported {fmtTime(p.timeline.first_seen)}</span>
                   </span>
                   <span className="shrink-0 font-bold" style={{ color: col }}>{p.band} {p.severity}</span>

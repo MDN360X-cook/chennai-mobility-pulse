@@ -24,6 +24,9 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
+import { ActionBlock } from './ActionBlock';
+import { NoticeDetails } from './OfficialNotices';
+import { NotSupport, NotThisIncident, TakenOut } from './NotThis';
 import { CopyButton, Description, FactsBlock, messageOf } from './Facts';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, dateRange, fmtTime, sourceName, statusText } from '../../api/adapter';
 
@@ -251,6 +254,7 @@ interface IncidentDetailDrawerProps {
   onClose: () => void;
   onSelectRelatedIncident?: (id: string) => void;
   onChanged?: () => void;
+  onFollow?: (id: string) => void;
 }
 
 type Tab = 'overview' | 'verification' | 'ai' | 'evidence' | 'related' | 'timeline';
@@ -284,7 +288,7 @@ const platformIcon = (platform?: string) => {
   }
 };
 
-export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ incident, onClose, onSelectRelatedIncident, onChanged }) => {
+export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ incident, onClose, onSelectRelatedIncident, onChanged, onFollow }) => {
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [reviewer, setReviewerState] = useState(getReviewer());
   const [message, setMessage] = useState('');
@@ -376,8 +380,8 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           )}
           <span>·</span>
           <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            {incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong> · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>{incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong>{incident.daySource && <> (<a href={incident.daySource.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{incident.daySource.name}</a>)</>} · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}</span>
           </span>
           {incident.announced && (
             <>
@@ -409,6 +413,13 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
         {activeTab === 'overview' && (
           <div className="space-y-5">
             {incident.facts && <FactsBlock facts={incident.facts} place={incident.location} />}
+            {incident.notice?.nature === 'notice' && (
+              <section aria-label="Official notice" className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-sm">
+                <span className="font-bold text-[#14181F]">Official notice</span>
+                <p className="text-xs text-[#5A6472]">{incident.notice.why}. If that is wrong, change "Planned or not" under Action.</p>
+                <NoticeDetails notice={incident.notice} />
+              </section>
+            )}
             <CopyButton text={() => messageOf(incident)} label="Copy for WhatsApp" />
             <div className="grid grid-cols-3 gap-3.5">
               <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
@@ -428,10 +439,16 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               </div>
             </div>
 
+            {incident.severityWhy && (
+              <p className="text-sm text-[#14181F]"><strong>Why this level.</strong> {incident.severityWhy}. <span className="text-[#5A6472]">How sure we are is separate, under “Why this status”.</span></p>
+            )}
+
             <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
               <span className="text-sm font-bold text-[#14181F]">Summary</span>
               <p className="text-sm md:text-base text-[#14181F] leading-relaxed">{incident.aiInterpretation.extractedComplaint}</p>
             </div>
+
+            <ActionBlock incident={incident} onChanged={onChanged} />
 
             <SeverityAssessment id={incident.id} />
             {incident.coordinates && (
@@ -446,6 +463,15 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
               <p className="text-[#14181F]">{incident.verifyReason || 'Checking other sources…'}</p>
+              {incident.trustParts.length > 0 && (
+                <p className="text-xs text-[#5A6472] flex flex-wrap gap-x-3 gap-y-1">
+                  {incident.trustParts.map((t) => (
+                    <span key={t.name} title={t.note || undefined}>
+                      {t.name}: <strong className={t.state === 'confirmed' ? 'text-[#0F8F47]' : t.state === 'disputed' ? 'text-[#C77700]' : 'text-[#14181F]'}>{t.state}</strong>
+                    </span>
+                  ))}
+                </p>
+              )}
               <p className="text-xs text-[#5A6472]">
                 {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'}.
               </p>
@@ -518,12 +544,14 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                     <p key={`s${i}`} className="text-xs bg-[#0F8F47]/5 border border-[#0F8F47]/20 rounded-sm p-2 text-[#14181F]">
                       <strong className="text-[#0F8F47]">Supported by {q.name || sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
                       <SourceLink time={q.time} url={q.url} />
+                      <NotSupport incident={incident} url={q.url} name={q.name || sourceName(q.source)} onChanged={onChanged} />
                     </p>
                   ))}
                   {c.contradicting.map((q, i) => (
                     <p key={`c${i}`} className="text-xs bg-[#D12B1F]/5 border border-[#D12B1F]/20 rounded-sm p-2 text-[#14181F]">
                       <strong className="text-[#D12B1F]">Contradicted by {q.name || sourceName(q.source)}:</strong> “{q.quote || q.text.slice(0, 140)}”
                       <SourceLink time={q.time} url={q.url} />
+                      <NotSupport incident={incident} url={q.url} name={q.name || sourceName(q.source)} onChanged={onChanged} />
                     </p>
                   ))}
                 </div>
@@ -572,6 +600,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
         {activeTab === 'evidence' && (
           <div className="space-y-4 text-sm">
             <p className="text-xs md:text-sm text-[#5A6472]">Every post and feed record behind this incident, with a link to the original.</p>
+            <TakenOut incident={incident} onFollow={onFollow} />
             {incident.evidence.map((ev) => (
               <div key={ev.id} className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -584,7 +613,8 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 </div>
                 <p className="text-sm text-[#14181F] bg-[#F3F5F8] p-3.5 rounded-sm leading-relaxed italic border border-[#DDE2E8] break-words">“{ev.sourceText}”</p>
                 {ev.imageUrl && <img src={ev.imageUrl} alt="Attached to the post" className="max-h-64 rounded-sm border border-[#DDE2E8] object-contain" loading="lazy" />}
-                <div className="flex items-center justify-end text-xs pt-1 border-t border-[#DDE2E8] gap-2">
+                <div className="flex flex-wrap items-center justify-end text-xs pt-1 border-t border-[#DDE2E8] gap-2">
+                  <NotThisIncident incident={incident} report={ev} onFollow={onFollow} />
                   {ev.sourceUrl?.startsWith('http') && (
                     <a href={ev.sourceUrl} target="_blank" rel="noreferrer" className="text-[#14181F] hover:underline font-semibold flex items-center gap-1 shrink-0">
                       <span>Open original</span>
@@ -611,7 +641,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                     <span className="font-mono text-xs text-[#14181F] font-bold">#{rel.id}</span>
                     <h3 className="font-bold text-sm md:text-base text-[#14181F] mt-0.5">{rel.title}</h3>
                     <span className="text-xs text-[#5A6472] mt-1 block">
-                      {rel.link && <strong className="text-[#14181F]">{rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
+                      {rel.link && <strong className="text-[#14181F]">{rel.link === 'same' ? 'Possibly the same event' : rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
                       {rel.locality}{rel.distanceMeters != null && ` · ~${rel.distanceMeters} m away`}
                     </span>
                   </div>

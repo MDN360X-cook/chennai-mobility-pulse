@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertTriangle, Flame, History, Repeat, Zap } from 'lucide-react';
 import { Incident } from '../types/mobility';
 import { pairLabel } from '../api/Categories';
-import { UpcomingSection } from '../components/incidents/Upcoming';
+import { OfficialNotices } from '../components/incidents/OfficialNotices';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago } from '../api/adapter';
@@ -10,11 +10,12 @@ import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago } from '../api/adapter';
 interface AIIntelligencePageProps {
   incidents: Incident[];
   onNavigateToIncident: (id: string) => void;
+  onOpenOther: (id: string, date: string) => void;
 }
 
 const statusWord = (s: string) => s.replace(/_/g, ' ');
 
-export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incidents, onNavigateToIncident }) => {
+export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incidents, onNavigateToIncident, onOpenOther }) => {
   const live = useLive();
   const { date, isToday, unknown } = useDay();
   const insights = live.insights;
@@ -93,7 +94,7 @@ export const AIIntelligencePage: React.FC<AIIntelligencePageProps> = ({ incident
         </section>
       </div>
 
-      <UpcomingSection />
+      <OfficialNotices onOpen={onOpenOther} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <section className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
