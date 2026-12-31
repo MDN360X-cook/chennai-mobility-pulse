@@ -41,9 +41,12 @@ export const NOWHERE = 'uncategorised';
 export const isTransit = (main?: string | null) => main === 'mtc_bus' || main === 'metro' || main === 'suburban';
 
 /** One fixed colour for each main category, on the tabs, the table and the charts. Map pins keep their severity colour. None of them is a severity colour (green, amber, orange, red) */
-const COLOURS: Record<string, string> = { general: '#3D4A5C', mtc_bus: '#0B7285', metro: '#1D6FE0', suburban: '#7B3FB3', [NOWHERE]: '#7A8594' };
+const COLOURS: Record<string, string> = { general: '#3D4A5C', mtc_bus: '#B45309', metro: '#0B5CAB', suburban: '#1E7B34', [NOWHERE]: '#7A8594' };
 const SPARE = ['#A3326E', '#6B5B1E', '#2B5D8A'];          // categories that staff added, in their order
 export const mainColour = (main?: string | null) => COLOURS[main ?? ''] ?? SPARE[Math.max(0, TAX.mains.filter((m) => !COLOURS[m.id]).findIndex((m) => m.id === main)) % SPARE.length];
+/** the round category marks: a light background and the colour of the icon on it */
+const PAIRS: Record<string, [string, string]> = { general: ['#E6E8ED', '#333B4A'], mtc_bus: ['#FFD94A', '#8A1020'], suburban: ['#BFE6B5', '#1B6428'], metro: ['#BFE1F8', '#0B4F94'] };
+export const softColour = (main?: string | null): [string, string] => PAIRS[main ?? ''] ?? [`color-mix(in srgb, ${mainColour(main)} 16%, white)`, mainColour(main)];
 
 let TAX: Taxonomy = { mains: [], icons: {}, from_old: {} };
 let SUBS: Record<string, SubCategory> = {};

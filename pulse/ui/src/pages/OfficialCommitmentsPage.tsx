@@ -26,7 +26,7 @@ interface Props {
 
 const STATE_STYLE: Record<Commitment['state'], string> = {
   upcoming: 'text-[#0B6B3A] bg-[#E6F4EC]',
-  no_deadline: 'text-[#5A6472] bg-[#F3F5F8]',
+  no_deadline: 'text-[#5A6472] bg-[#F5F5F7]',
   overdue_reported: 'text-[#B42318] bg-[#FDECEA]',
   overdue_quiet: 'text-[#C77700] bg-[#FFF4E0]',
 };
@@ -59,12 +59,12 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
     load();
   };
 
-  const input = 'w-full border border-[#DDE2E8] rounded-sm px-2 py-1.5 text-sm bg-white';
+  const input = 'w-full border border-[#EBEBF0] rounded-sm px-2 py-1.5 text-sm bg-white';
   const overdue = items?.filter((c) => c.state === 'overdue_reported').length ?? 0;
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1100px] mx-auto w-full">
-      <div className="pb-3 border-b border-[#DDE2E8] flex flex-wrap sm:flex-nowrap items-end justify-between gap-3">
+      <div className="pb-3 border-b border-[#EBEBF0] flex flex-wrap sm:flex-nowrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Official Commitments</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">
@@ -78,7 +78,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
       </div>
 
       {open && (
-        <form onSubmit={submit} className="p-4 bg-white border border-[#DDE2E8] rounded-sm grid md:grid-cols-2 gap-3">
+        <form onSubmit={submit} className="p-4 bg-white border border-[#EBEBF0] rounded-sm grid md:grid-cols-2 gap-3">
           <label className="md:col-span-2 text-xs font-semibold text-[#14181F]">What was promised
             <input required className={input} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
               placeholder="Pothole repair on Velachery Main Road" />
@@ -100,7 +100,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
       {failed && <p role="alert" className="text-sm text-[#B42318]">Could not load commitments. Is the server running?</p>}
       {!items && !failed && <p className="text-sm text-[#5A6472]">Loading…</p>}
       {items?.length === 0 && (
-        <div className="p-6 bg-white border border-[#DDE2E8] rounded-sm text-sm text-[#5A6472] flex items-center gap-2">
+        <div className="p-6 bg-white border border-[#EBEBF0] rounded-sm text-sm text-[#5A6472] flex items-center gap-2">
           <ClipboardCheck className="w-5 h-5 text-[#C77700]" />
           No promises found in recent news yet. Add one with the button above.
         </div>
@@ -108,10 +108,10 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
 
       <div className="space-y-3">
         {items?.map((c) => (
-          <article key={c.id} className="p-4 bg-white border border-[#DDE2E8] rounded-sm space-y-2">
+          <article key={c.id} className="p-4 bg-white border border-[#EBEBF0] rounded-sm space-y-2">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-sm font-semibold text-[#14181F] leading-snug">{c.title}</h2>
-              <span className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-sm ${STATE_STYLE[c.state]}`}>{c.state_note}</span>
+              <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded-sm ${STATE_STYLE[c.state]}`}>{c.state_note}</span>
             </div>
             <p className="text-xs text-[#5A6472]">
               {c.place} · {c.department} · Deadline {fmt(c.deadline)} ·{' '}
@@ -128,7 +128,7 @@ export const OfficialCommitmentsPage: React.FC<Props> = ({ onNavigateToIncident 
               <ul className="flex flex-wrap gap-2">
                 {c.incidents.map((i) => (
                   <li key={i.id}>
-                    <button onClick={() => onNavigateToIncident?.(String(i.id))} className="text-xs px-2 py-1 border border-[#DDE2E8] rounded-sm hover:bg-[#F3F5F8]">
+                    <button onClick={() => onNavigateToIncident?.(String(i.id))} className="text-xs px-2 py-1 border border-[#EBEBF0] rounded-sm hover:bg-[#F5F5F7]">
                       #{i.id} {shortLabel(i.sub_category ?? i.category)} · {i.severity_band}
                     </button>
                   </li>

@@ -56,16 +56,16 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
   const [file, setFile] = useState<PinCard | null>(null);
   if (!pins.length) return null;
   return (
-    <div className="absolute top-16 left-3.5 z-[390] w-[310px] max-h-[calc(100%-11rem)] flex flex-col bg-[#FFFFFF]/97 border border-[#DDE2E8] rounded-sm shadow-lg">
-      <button onClick={() => setOpen((o) => !o)} className="flex items-center justify-between px-3 py-2 border-b border-[#DDE2E8] text-left">
+    <div className="absolute top-16 left-3.5 z-[390] w-[310px] max-h-[calc(100%-11rem)] flex flex-col bg-[#FFFFFF]/97 border border-[#EBEBF0] rounded-sm shadow-lg">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center justify-between px-3 py-2 border-b border-[#EBEBF0] text-left">
         <span className="flex items-center gap-1.5 text-xs font-bold text-[#14181F]">
           <Pin className="w-3.5 h-3.5 text-[#C77700]" />
           Review pins ({pins.length})
         </span>
-        <span className="text-[11px] text-[#5A6472]">{open ? 'Hide' : 'Show'}</span>
+        <span className="text-xs text-[#5A6472]">{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
-        <div className="overflow-y-auto divide-y divide-[#EEF1F4]">
+        <div className="overflow-y-auto divide-y divide-[#EBEBF0]">
           {pins.map((p) => {
             const col = BAND_COLOUR[p.band] ?? '#14181F';
             // the same source repeated (three railway records, two Reddit posts) becomes one chip with a count
@@ -84,7 +84,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                   <span className="min-w-0 flex-1">
                     <span className="block font-bold text-[#14181F] truncate">
                       {shortLabel(p.sub_category ?? p.category)} · {p.place}
-                      {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#FFC20E] text-[10px] font-bold normal-case"><Star className="w-3 h-3" />Best evidence</span>}
+                      {p.best && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-sm bg-[#14181F] text-[11px] font-bold normal-case !text-white"><Star className="w-3 h-3" />Best evidence</span>}
                     </span>
                     <span className="block text-[#5A6472] truncate">{p.trust.label} · {p.reports} report{p.reports === 1 ? '' : 's'}</span>
                     <span className="block text-[#5A6472] truncate">First reported {fmtTime(p.timeline.first_seen)}</span>
@@ -101,9 +101,9 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                         {c.url && <ExternalLink className="w-3 h-3 opacity-60" />}
                       </>
                     );
-                    const cls = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#F3F5F8] text-[#14181F]';
+                    const cls = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#F5F5F7] text-[#14181F]';
                     return c.url ? (
-                      <a key={c.label} href={c.url} target="_blank" rel="noreferrer" title={c.title} className={`${cls} hover:bg-[#E8ECF1]`}>{body}</a>
+                      <a key={c.label} href={c.url} target="_blank" rel="noreferrer" title={c.title} className={`${cls} hover:bg-[#EFEFF3]`}>{body}</a>
                     ) : (
                       <span key={c.label} title={c.title} className={cls}>{body}</span>
                     );
@@ -114,7 +114,7 @@ export const ReviewPins: React.FC<{ pins: PinCard[]; onOpen: (p: PinCard) => voi
                   {p.rain && (
                     <span className="inline-flex items-center gap-1.5">
                       <CloudRain className="w-3.5 h-3.5" />
-                      <span className="inline-block w-12 h-1.5 bg-[#DDE2E8] rounded-full overflow-hidden">
+                      <span className="inline-block w-12 h-1.5 bg-[#EBEBF0] rounded-full overflow-hidden">
                         <span className="block h-full bg-[#2B7DE9]" style={{ width: `${Math.min(100, (p.rain.mm_6h / 30) * 100)}%` }} />
                       </span>
                       {p.rain.mm_6h} mm

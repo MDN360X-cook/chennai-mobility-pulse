@@ -117,7 +117,7 @@ export const LiveTrafficLabel: React.FC<{ className?: string }> = ({ className =
   const t = useLiveTraffic();
   if (!t.on) return null;
   return (
-    <div role="status" className={`px-2.5 py-1.5 bg-[#FFFFFF] border border-[#DDE2E8] text-[11px] text-[#14181F] leading-snug ${className}`}>
+    <div role="status" className={`px-2.5 py-1.5 bg-[#FFFFFF] border border-[#EBEBF0] text-xs text-[#14181F] leading-snug ${className}`}>
       <span className="font-semibold">Live traffic from TomTom, not recorded</span>
       <span className="block text-[#5A6472]">
         {t.error || (t.updated ? `${t.items.length} on the map, read at ${t.updated.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}` : 'Loading…')}

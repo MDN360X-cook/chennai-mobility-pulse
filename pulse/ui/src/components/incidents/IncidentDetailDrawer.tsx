@@ -3,6 +3,7 @@ import { useToast } from '../ui/Toast';
 import { Incident, ClaimCheck, PlannedWork, Reach, Timetable } from '../../types/mobility';
 import { RightNow } from './RightNow';
 import { DataLabelBadge } from '../ui/DataLabelBadge';
+import { SeverityBadge } from '../ui/SeverityBadge';
 import {
   X,
   MapPin,
@@ -42,7 +43,7 @@ export const PinButton: React.FC<{ incident: Incident; className?: string }> = (
         if (ok) { live.refresh(); toast(incident.pinned ? 'Unpinned.' : 'Pinned. It stays on the map with a label until you unpin it.'); }
       }}
       aria-pressed={incident.pinned}
-      className={`flex items-center gap-1.5 px-2 py-1.5 text-xs font-semibold transition-colors ${incident.pinned ? 'text-[#14181F] bg-[#FFC20E]' : 'text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8]'} ${className}`}
+      className={`flex items-center gap-1.5 px-2 py-1.5 text-xs font-semibold transition-colors ${incident.pinned ? 'text-white bg-[#14181F]' : 'text-[#5A6472] hover:text-[#14181F] hover:bg-[#F5F5F7]'} ${className}`}
     >
       <Pin className="w-4 h-4" />
       {incident.pinned ? 'Pinned' : 'Pin on map'}
@@ -52,7 +53,7 @@ export const PinButton: React.FC<{ incident: Incident; className?: string }> = (
 
 /** When a piece of evidence was published, and a link to the original. */
 export const SourceLink: React.FC<{ time?: string | null; url?: string | null }> = ({ time, url }) => (
-  <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#5A6472]">
+  <span className="mt-1 flex items-center justify-between gap-2 text-xs text-[#5A6472]">
     <span>{fmtTime(time)}</span>
     {url?.startsWith('http') && (
       <a href={url} target="_blank" rel="noreferrer" className="text-[#14181F] hover:underline font-semibold flex items-center gap-1 shrink-0">
@@ -78,7 +79,7 @@ export const RainCheck: React.FC<{ id: string; category: string }> = ({ id, cate
   }, [id]);
   if (rain === 'failed') return null;
   return (
-    <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+    <div className="p-4 lg:p-5 card space-y-1 text-sm">
       <span className="font-bold text-[#14181F]">Rain check</span>
       {!rain ? <p className="text-[#5A6472]">Checking rainfall…</p> : (
         <>
@@ -104,7 +105,7 @@ export const BusCheck: React.FC<{ id: string | number; compact?: boolean }> = ({
   }, [id]);
   if (!bus || bus === 'failed' || bus.state === 'off') return null;
   return (
-    <div className={compact ? 'p-2.5 bg-[#F3F5F8] rounded-sm space-y-1 text-xs' : 'p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm'}>
+    <div className={compact ? 'p-2.5 bg-[#F5F5F7] rounded-sm space-y-1 text-xs' : 'p-4 lg:p-5 bg-[#FFFFFF] border border-[#EBEBF0] rounded-sm space-y-1 text-sm'}>
       <span className={compact ? 'font-semibold' : 'font-bold text-[#14181F]'}>Bus speed check</span>
       <p className={bus.state === 'found' ? 'text-[#14181F]' : 'text-[#5A6472]'}>{bus.text}</p>
       {bus.items.map((x, i) => (
@@ -135,7 +136,7 @@ export const WardInfo: React.FC<{ id: string }> = ({ id }) => {
   }, [id]);
   if (w === 'failed') return null;
   return (
-    <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+    <div className="p-4 lg:p-5 card space-y-1 text-sm">
       <span className="font-bold text-[#14181F]">Ward and local body</span>
       {!w ? <p className="text-[#5A6472]">Looking up…</p> : w === 'none' ? <p className="text-[#5A6472]">This problem has no single place</p> : (
         <>
@@ -172,7 +173,7 @@ export const ReachLine: React.FC<{ reach?: Reach | null }> = ({ reach: r }) =>
 /** "Work already planned": project news about the same place and kind of problem. */
 export const WorkPlanned: React.FC<{ list?: PlannedWork[] }> = ({ list }) =>
   !list?.length ? null : (
-    <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-1 text-sm">
+    <div className="p-4 lg:p-5 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-1 text-sm">
       <span className="text-sm font-bold text-[#14181F]">Work already planned</span>
       {list.map((w) => (
         <p key={w.url ?? w.title} className="text-[#14181F]">
@@ -215,7 +216,7 @@ export const SeverityAssessment: React.FC<{ id: string }> = ({ id }) => {
   }, [id]);
   if (a === 'failed') return null;
   return (
-    <div className="px-4 py-3 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-sm">
+    <div className="px-4 py-3 card text-sm">
       {!a ? <p className="text-[#5A6472]">Severity assessment: checking the weather…</p> : (
         <>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
@@ -229,7 +230,7 @@ export const SeverityAssessment: React.FC<{ id: string }> = ({ id }) => {
           </button>
           {open && (
             <>
-              <ul className="mt-1 divide-y divide-[#EEF1F4]">
+              <ul className="mt-1 divide-y divide-[#EBEBF0]">
                 {a.factors.map((f) => (
                   <li key={f.name} className="py-1 grid grid-cols-[1fr_auto] gap-x-3 text-xs">
                     <span className="text-[#14181F]">{f.name} <span className="text-[#5A6472]">({f.weight}%)</span></span>
@@ -238,7 +239,7 @@ export const SeverityAssessment: React.FC<{ id: string }> = ({ id }) => {
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-[11px] text-[#5A6472]">
+              <p className="mt-1 text-xs text-[#5A6472]">
                 {a.group}. Proposed method, not yet checked against real incidents. The map shows {a.stored_band} ({a.stored_severity}) and is unchanged.
               </p>
             </>
@@ -257,7 +258,7 @@ interface IncidentDetailDrawerProps {
   onFollow?: (id: string) => void;
 }
 
-type Tab = 'overview' | 'verification' | 'ai' | 'evidence' | 'related' | 'timeline';
+type Tab = 'overview' | 'verification' | 'evidence' | 'related' | 'timeline';
 
 const CLAIM_NAME: Record<ClaimCheck['claim'], string> = {
   issue: 'Issue',
@@ -270,7 +271,7 @@ const CLAIM_NAME: Record<ClaimCheck['claim'], string> = {
 const CLAIM_STATUS: Record<ClaimCheck['status'], { label: string; cls: string; icon: React.ReactNode }> = {
   supported: { label: 'Supported', cls: 'text-[#0F8F47] bg-[#0F8F47]/10', icon: <CheckCircle2 className="w-4 h-4" /> },
   contradicted: { label: 'Contradicted', cls: 'text-[#D12B1F] bg-[#D12B1F]/10', icon: <XCircle className="w-4 h-4" /> },
-  unverified: { label: 'Not verified', cls: 'text-[#5A6472] bg-[#E8ECF1]', icon: <HelpCircle className="w-4 h-4" /> },
+  unverified: { label: 'Not verified', cls: 'text-[#5A6472] bg-[#EFEFF3]', icon: <HelpCircle className="w-4 h-4" /> },
 };
 
 const platformIcon = (platform?: string) => {
@@ -303,7 +304,6 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   }, [onClose]);
 
   if (!incident) return null;
-  const isCritical = incident.severity === 'CRITICAL';
   const supported = incident.claims.filter((c) => c.status === 'supported').length;
 
   const act = async (action: 'confirm' | 'reject' | 'resolve' | 'keep_pending') => {
@@ -325,21 +325,18 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'verification', label: `Verification (${supported}/${incident.claims.length})` },
-    { id: 'ai', label: 'Automated reading' },
     { id: 'evidence', label: `Evidence (${incident.evidence.length})` },
     { id: 'related', label: `Related (${incident.relatedIncidents.length})` },
     { id: 'timeline', label: 'Timeline' },
   ];
 
   return (
-    <div role="dialog" aria-label={`Incident ${incident.id}: ${incident.title}`} className="no-print fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#DDE2E8] shadow-2xl z-[520] flex flex-col overflow-hidden">
-      <div className="p-4 lg:p-5 bg-[#FFFFFF] border-b border-[#DDE2E8] flex items-center justify-between shrink-0">
+    <div role="dialog" aria-label={`Incident ${incident.id}: ${incident.title}`} className="no-print fixed inset-y-0 right-0 w-full max-w-2xl bg-[#FFFFFF] border-l border-[#EBEBF0] shadow-2xl z-[520] flex flex-col overflow-hidden">
+      <div className="p-4 lg:p-5 bg-[#FFFFFF] border-b border-[#EBEBF0] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="font-mono text-sm font-bold text-[#14181F] bg-[#E8ECF1] px-2.5 py-1 rounded-sm">#{incident.id}</span>
+          <span className="font-mono text-sm font-bold text-[#14181F] bg-[#EFEFF3] px-2.5 py-1 rounded-sm">#{incident.id}</span>
           <DataLabelBadge label={incident.dataOrigin} size="sm" />
-          <span className={`text-xs font-semibold px-2.5 py-1 rounded-sm ${isCritical ? 'text-[#D12B1F] bg-[#D12B1F]/10' : 'text-[#C77700] bg-[#C77700]/10'}`}>
-            {incident.severity}
-          </span>
+          <SeverityBadge severity={incident.severity} />
           <span className={`text-xs font-semibold px-2.5 py-1 rounded-sm ${VERIFICATION_STYLE[incident.verificationStatus]}`}>
             {VERIFICATION_LABEL[incident.verificationStatus]}
           </span>
@@ -353,17 +350,17 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           }}
           aria-label="Copy link to this incident"
           title="Copy link to this incident"
-          className="mr-1 flex items-center gap-1.5 px-2 py-1.5 text-xs text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="mr-1 flex items-center gap-1.5 px-2 py-1.5 text-xs text-[#5A6472] hover:text-[#14181F] hover:bg-[#F5F5F7] transition-colors"
         >
           <Link2 className="w-4 h-4" />
           Copy link
         </button>
-        <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-sm text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors">
+        <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-sm text-[#5A6472] hover:text-[#14181F] hover:bg-[#F5F5F7] transition-colors">
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <div className="p-5 lg:p-6 border-b border-[#DDE2E8] bg-[#FFFFFF] shrink-0">
+      <div className="p-5 lg:p-6 border-b border-[#EBEBF0] bg-[#FFFFFF] shrink-0">
         <span className="text-xs font-semibold text-[#14181F] block mb-1">{[incident.category, incident.kind === 'service_issue' && 'Service complaint', incident.feedOnly && 'Railway record via RailRadar', incident.longDistance && 'Long-distance train', dateRange(incident.startDate, incident.endDate)].filter(Boolean).join(' · ')}</span>
         <h2 className="text-lg lg:text-xl font-bold text-[#14181F] leading-snug">{incident.title}</h2>
         <Description key={incident.id} facts={incident.facts} />
@@ -378,10 +375,9 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <span>{incident.zone}</span>
             </>
           )}
-          <span>·</span>
-          <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span>{incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong>{incident.daySource && <> (<a href={incident.daySource.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{incident.daySource.name}</a>)</>} · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}</span>
+          <span className="basis-full">
+            <Clock className="inline w-4 h-4 mr-1.5 align-[-3px]" />
+            {incident.dayNote && <><strong className="text-[#14181F]">{incident.dayNote}</strong>{incident.daySource && <> (<a href={incident.daySource.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{incident.daySource.name}</a>)</>} · </>}First reported {incident.firstDetected} ({ago(incident.firstDetectedAt)}) · latest {incident.latestReport}
           </span>
           {incident.announced && (
             <>
@@ -395,13 +391,13 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
         </div>
       </div>
 
-      <div className="flex items-center px-5 lg:px-6 bg-[#F3F5F8] border-b border-[#DDE2E8] gap-1 overflow-x-auto shrink-0 select-none">
+      <div className="flex items-center px-5 lg:px-6 bg-[#F5F5F7] border-b border-[#EBEBF0] gap-1 overflow-x-auto shrink-0 select-none">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={`py-3 px-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-              activeTab === tab.id ? 'text-[#14181F] border-[#FFC20E] font-bold' : 'text-[#5A6472] border-transparent hover:text-[#14181F]'
+              activeTab === tab.id ? 'text-[#14181F] border-[color:var(--brand-ink)] font-bold' : 'text-[#5A6472] border-transparent hover:text-[#14181F]'
             }`}
           >
             {tab.label}
@@ -414,7 +410,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
           <div className="space-y-5">
             {incident.facts && <FactsBlock facts={incident.facts} place={incident.location} />}
             {incident.notice?.nature === 'notice' && (
-              <section aria-label="Official notice" className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-sm">
+              <section aria-label="Official notice" className="p-4 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm text-sm">
                 <span className="font-bold text-[#14181F]">Official notice</span>
                 <p className="text-xs text-[#5A6472]">{incident.notice.why}. If that is wrong, change "Planned or not" under Action.</p>
                 <NoticeDetails notice={incident.notice} />
@@ -422,18 +418,18 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             )}
             <CopyButton text={() => messageOf(incident)} label="Copy for WhatsApp" />
             <div className="grid grid-cols-3 gap-3.5">
-              <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
+              <div className="p-4 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm">
                 <span className="text-xs text-[#5A6472] font-medium block">Priority</span>
                 <span className="text-2xl font-bold text-[#14181F] mt-1 block">
                   {incident.priorityScore}
                   <span className="text-xs font-normal text-[#5A6472]">/100</span>
                 </span>
               </div>
-              <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
+              <div className="p-4 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm">
                 <span className="text-xs text-[#5A6472] font-medium block">Verification confidence</span>
-                <span className="text-2xl font-bold text-[#0F8F47] mt-1 block">{incident.confidenceScore}%</span>
+                <span className={`text-2xl font-bold mt-1 block ${incident.confidenceScore >= 70 ? 'text-[#0F8F47]' : incident.confidenceScore >= 40 ? 'text-[#8A5200]' : 'text-[#5A6472]'}`}>{incident.confidenceScore}%</span>
               </div>
-              <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">
+              <div className="p-4 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm">
                 <span className="text-xs text-[#5A6472] font-medium block">Reports</span>
                 <span className="text-2xl font-bold text-[#14181F] mt-1 block">{incident.relatedReportCount}</span>
               </div>
@@ -443,7 +439,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <p className="text-sm text-[#14181F]"><strong>Why this level.</strong> {incident.severityWhy}. <span className="text-[#5A6472]">How sure we are is separate, under “Why this status”.</span></p>
             )}
 
-            <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
+            <div className="p-4 lg:p-5 card space-y-2">
               <span className="text-sm font-bold text-[#14181F]">Summary</span>
               <p className="text-sm md:text-base text-[#14181F] leading-relaxed">{incident.aiInterpretation.extractedComplaint}</p>
             </div>
@@ -460,7 +456,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               </>
             )}
 
-            <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
+            <div className="p-4 lg:p-5 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
               <p className="text-[#14181F]">{incident.verifyReason || 'Checking other sources…'}</p>
               {incident.trustParts.length > 0 && (
@@ -482,30 +478,30 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <WorkPlanned list={incident.workPlanned} />
 
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
+              <div className="p-3.5 border border-[#EBEBF0] rounded-sm">
                 <span className="text-xs text-[#5A6472] block">Current status</span>
                 <strong className="text-[#14181F] first-letter:uppercase inline-block">{statusText(incident.statusLabel)}</strong>
                 {incident.freshness && <span className="text-xs text-[#5A6472] block">{incident.freshness.label}, last report {ago(incident.lastSeenAt)}</span>}
               </div>
-              <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
+              <div className="p-3.5 border border-[#EBEBF0] rounded-sm">
                 <span className="text-xs text-[#5A6472] block">Impact</span>
                 <strong className="text-[#14181F] capitalize">{incident.impact?.level ?? 'not assessed'}</strong>
                 {incident.impact && incident.impact.factors.length > 0 && <span className="text-xs text-[#5A6472] block">{incident.impact.factors.join(', ')}</span>}
               </div>
               {incident.direction && (
-                <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
+                <div className="p-3.5 border border-[#EBEBF0] rounded-sm">
                   <span className="text-xs text-[#5A6472] block">Direction</span>
                   <strong className="text-[#14181F]">{incident.direction}</strong>
                 </div>
               )}
               {incident.cause && (
-                <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
+                <div className="p-3.5 border border-[#EBEBF0] rounded-sm">
                   <span className="text-xs text-[#5A6472] block">Stated cause</span>
                   <strong className="text-[#14181F]">{incident.cause}</strong>
                 </div>
               )}
               {incident.trendLabel && (
-                <div className="p-3.5 border border-[#DDE2E8] rounded-sm">
+                <div className="p-3.5 border border-[#EBEBF0] rounded-sm">
                   <span className="text-xs text-[#5A6472] block">Trend</span>
                   <strong className="text-[#14181F] capitalize">{incident.trendLabel}</strong>
                 </div>
@@ -526,11 +522,11 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               The incident is split into claims. Each one is checked against other sources from around the same time. A post never supports its own claim.
               {incident.completeness != null && <> Evidence completeness: <strong className="text-[#14181F]">{Math.round(incident.completeness * 100)}%</strong>.</>}
             </p>
-            {incident.claims.length === 0 && <p className="p-5 text-center bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-[#5A6472]">Claim checks have not run yet for this incident.</p>}
+            {incident.claims.length === 0 && <p className="p-5 text-center bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm text-[#5A6472]">Claim checks have not run yet for this incident.</p>}
             {incident.claims.map((c) => {
               const st = CLAIM_STATUS[c.status];
               return (
-                <div key={c.claim} className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
+                <div key={c.claim} className="p-4 card space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-[#14181F]">{CLAIM_NAME[c.claim]}</span>
                     <span className={`flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-sm ${st.cls}`}>
@@ -557,15 +553,12 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {activeTab === 'ai' && (
-          <div className="space-y-5 text-sm">
-            <div className="p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-4">
+            <details className="bg-[#FFFFFF] border border-[#EBEBF0] rounded-sm">
+              <summary className="p-4 font-bold text-[#14181F] cursor-pointer">How the report was read automatically</summary>
+            <div className="px-4 pb-4 space-y-4">
               <div>
                 <span className="text-sm font-bold text-[#14181F] block mb-1">Report as received</span>
-                <p className="text-sm md:text-base text-[#14181F] bg-[#F3F5F8] p-4 rounded-sm leading-relaxed border border-[#DDE2E8]">
+                <p className="text-sm md:text-base text-[#14181F] bg-[#F5F5F7] p-4 rounded-sm leading-relaxed border border-[#EBEBF0]">
                   “{incident.evidence[0]?.sourceText ?? incident.aiInterpretation.extractedComplaint}”
                 </p>
               </div>
@@ -594,6 +587,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 </div>
               </div>
             </div>
+            </details>
           </div>
         )}
 
@@ -602,7 +596,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <p className="text-xs md:text-sm text-[#5A6472]">Every post and feed record behind this incident, with a link to the original.</p>
             <TakenOut incident={incident} onFollow={onFollow} />
             {incident.evidence.map((ev) => (
-              <div key={ev.id} className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3">
+              <div key={ev.id} className="p-4 lg:p-5 card space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {platformIcon(ev.sourcePlatform)}
@@ -611,9 +605,9 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                   </div>
                   <span className="text-xs text-[#5A6472] shrink-0">{ev.publishedAt}</span>
                 </div>
-                <p className="text-sm text-[#14181F] bg-[#F3F5F8] p-3.5 rounded-sm leading-relaxed italic border border-[#DDE2E8] break-words">“{ev.sourceText}”</p>
-                {ev.imageUrl && <img src={ev.imageUrl} alt="Attached to the post" className="max-h-64 rounded-sm border border-[#DDE2E8] object-contain" loading="lazy" />}
-                <div className="flex flex-wrap items-center justify-end text-xs pt-1 border-t border-[#DDE2E8] gap-2">
+                <p className="text-sm text-[#14181F] bg-[#F5F5F7] p-3.5 rounded-sm leading-relaxed italic border border-[#EBEBF0] break-words">“{ev.sourceText}”</p>
+                {ev.imageUrl && <img src={ev.imageUrl} alt="Attached to the post" className="max-h-64 rounded-sm border border-[#EBEBF0] object-contain" loading="lazy" />}
+                <div className="flex flex-wrap items-center justify-end text-xs pt-1 border-t border-[#EBEBF0] gap-2">
                   <NotThisIncident incident={incident} report={ev} onFollow={onFollow} />
                   {ev.sourceUrl?.startsWith('http') && (
                     <a href={ev.sourceUrl} target="_blank" rel="noreferrer" className="text-[#14181F] hover:underline font-semibold flex items-center gap-1 shrink-0">
@@ -635,7 +629,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 <div
                   key={rel.id}
                   onClick={() => onSelectRelatedIncident?.(rel.id)}
-                  className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm hover:border-[#FFC20E] transition-all cursor-pointer flex items-center justify-between"
+                  className="p-4 bg-[#FFFFFF] border border-[#EBEBF0] rounded-sm hover:border-[color:var(--brand-ink)] transition-all cursor-pointer flex items-center justify-between"
                 >
                   <div>
                     <span className="font-mono text-xs text-[#14181F] font-bold">#{rel.id}</span>
@@ -649,7 +643,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                 </div>
               ))
             ) : (
-              <p className="text-sm text-[#5A6472] p-6 text-center bg-[#F3F5F8] rounded-sm border border-[#DDE2E8]">No other active incidents nearby.</p>
+              <p className="text-sm text-[#5A6472] p-6 text-center bg-[#F5F5F7] rounded-sm border border-[#EBEBF0]">No other active incidents nearby.</p>
             )}
           </div>
         )}
@@ -660,10 +654,10 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               <History className="w-4 h-4 text-[#14181F]" />
               What happened, in order
             </h3>
-            <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#DDE2E8]">
+            <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#EBEBF0]">
               {incident.timeline.map((item, idx) => (
                 <div key={idx} className="relative">
-                  <div className="absolute -left-6 top-1 w-3 h-3 rounded-full bg-[#FFC20E] ring-4 ring-[#FFFFFF]" />
+                  <div className="absolute -left-6 top-1 w-3 h-3 rounded-full bg-[#14181F] ring-4 ring-[#FFFFFF] !text-white" />
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm text-[#14181F]">{item.timestamp}</span>
@@ -679,7 +673,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
       </div>
 
       {/* Reviewer decision: the AI proposes, a person decides. Same endpoint and audit log as the classic review page. */}
-      <div className="p-4 bg-[#FFFFFF] border-t border-[#DDE2E8] shrink-0 space-y-2">
+      <div className="p-4 bg-[#FFFFFF] border-t border-[#EBEBF0] shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-3 text-xs text-[#5A6472]">
           <span>
             Review: <strong className="text-[#14181F] first-letter:uppercase inline-block">{incident.reviewStatus === 'pending' ? 'Not checked by staff' : incident.reviewStatus}</strong>
@@ -690,17 +684,17 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             onChange={(e) => setReviewerState(e.target.value)}
             onBlur={() => setReviewer(reviewer)}
             placeholder="Your name (required)"
-            className="px-2.5 py-1.5 border border-[#DDE2E8] rounded-sm text-xs w-44 outline-none focus:border-[#FFC20E]"
+            className="px-2.5 py-1.5 border border-[#EBEBF0] rounded-sm text-xs w-44 outline-none focus:border-[color:var(--brand-ink)]"
           />
         </div>
         <div className="flex items-center gap-2">
           <button disabled={busy} onClick={() => act('confirm')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold bg-[#0F8F47] text-white hover:opacity-90 disabled:opacity-50">
             Confirm
           </button>
-          <button disabled={busy} onClick={() => act('resolve')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold bg-[#FFC20E] text-[#14181F] hover:opacity-90 disabled:opacity-50">
+          <button disabled={busy} onClick={() => act('resolve')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold bg-[#14181F] text-white hover:opacity-90 disabled:opacity-50">
             Mark resolved
           </button>
-          <button disabled={busy} onClick={() => act('keep_pending')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold border border-[#DDE2E8] text-[#14181F] hover:bg-[#F3F5F8] disabled:opacity-50">
+          <button disabled={busy} onClick={() => act('keep_pending')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold border border-[#EBEBF0] text-[#14181F] hover:bg-[#F5F5F7] disabled:opacity-50">
             Keep pending
           </button>
           <button disabled={busy} onClick={() => act('reject')} className="flex-1 px-3 py-2 rounded-sm text-xs font-semibold bg-[#D12B1F] text-white hover:opacity-90 disabled:opacity-50">

@@ -35,12 +35,12 @@ const Now: React.FC<{ id: string | number }> = ({ id }) => {
     };
   }, [id]);
   return (
-    <div className="px-4 py-3 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-sm">
+    <div className="px-4 py-3 card text-sm">
       <span className="font-bold text-[#14181F]">Right now at this spot</span>
       <p className="text-[#14181F]">
         {flow ? (flow.roadClosure ? 'The nearest road is marked closed.' : `${flow.currentSpeed} km/h on the nearest road, normally ${flow.freeFlowSpeed} km/h.`) : note}
       </p>
-      <p className="text-[11px] text-[#5A6472]">Live traffic from TomTom, not recorded and not used in the verdict or severity.{caption && ` ${caption}`}</p>
+      <p className="text-xs text-[#5A6472]">Live traffic from TomTom, not recorded and not used in the verdict or severity.{caption && ` ${caption}`}</p>
     </div>
   );
 };

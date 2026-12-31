@@ -35,15 +35,15 @@ const Row: React.FC<{ name: string; children: React.ReactNode }> = ({ name, chil
 
 /** When, where, why and who, with what the sources do not say. */
 export const FactsBlock: React.FC<{ facts: IncidentFacts; place: string }> = ({ facts: f, place }) => (
-  <section aria-label="When, where, why" className="px-4 py-2 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-sm">
-    <dl className="divide-y divide-[#EEF1F4]">
+  <section aria-label="When, where, why" className="px-4 py-2 card text-sm">
+    <dl className="divide-y divide-[#EBEBF0]">
       <Row name="When">
         {whenText(f)}
         {f.when.first_report && <span className="block text-xs text-[#5A6472]">First reported {fmtTime(f.when.first_report)}</span>}
       </Row>
       <Row name="Where">
         {whereText(f, place)}
-        {f.exactness && <span className="ml-2 text-[11px] font-semibold px-1.5 py-0.5 rounded-sm bg-[#E8ECF1] text-[#14181F] whitespace-nowrap">{f.exactness}</span>}
+        {f.exactness && <span className="ml-2 text-xs font-semibold px-1.5 py-0.5 rounded-sm bg-[#EFEFF3] text-[#14181F] whitespace-nowrap">{f.exactness}</span>}
         {f.direction && <span className="block text-xs text-[#5A6472]">Direction: “{f.direction}”</span>}
         {f.maps && <span className="block text-xs mt-0.5"><MapsButton facts={f} /></span>}
       </Row>
@@ -73,7 +73,7 @@ export const Description: React.FC<{ facts?: IncidentFacts | null }> = ({ facts 
       {facts.ta && <div className="mt-1 flex gap-1 text-xs" role="group" aria-label="Language of the description">
         {([['English', false], ['தமிழ்', true]] as const).map(([name, t]) => (
           <button key={name} onClick={() => setTamil(t)} aria-pressed={tamil === t}
-            className={`px-2 py-0.5 rounded-sm font-semibold ${tamil === t ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`}>
+            className={`px-2 py-0.5 rounded-sm font-semibold ${tamil === t ? 'bg-[#14181F] text-white' : 'bg-[#EFEFF3] text-[#5A6472] hover:text-[#14181F]'}`}>
             {name}
           </button>
         ))}
@@ -127,7 +127,7 @@ export const CopyButton: React.FC<{ text: () => string; label: string; className
   return (
     <button disabled={disabled} title="Copies a plain text message. Nothing is sent."
       onClick={async () => ((await copyText(text())) ? toast('Copied. Paste it into WhatsApp.') : toast('Could not copy. Allow the clipboard for this page.', 'error'))}
-      className={`px-3 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold disabled:opacity-50 ${className}`}>
+      className={`px-3 py-1.5 rounded-sm border border-[#EBEBF0] bg-[#FFFFFF] hover:bg-[#F5F5F7] text-xs font-semibold disabled:opacity-50 ${className}`}>
       {label}
     </button>
   );
@@ -148,7 +148,7 @@ export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => 
   }, []);
   const groups = r && r !== 'failed' ? r.groups : [];
   return (
-    <section aria-label="Repeated problems" className="bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm p-3.5 lg:p-4">
+    <section aria-label="Repeated problems" className="card p-3.5 lg:p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 mb-2">
         <h2 className="text-sm font-bold text-[#14181F]">Repeated problems</h2>
         <span className="text-xs text-[#5A6472]">Last 30 days.{r && r !== 'failed' && r.since && ` Based on data since ${eventDay(r.since)}.`}</span>
@@ -158,10 +158,10 @@ export const RepeatedProblems: React.FC<{ onOpen: (id: string, date: string) => 
       {r && r !== 'failed' && groups.length === 0 && (
         <p className="text-xs text-[#5A6472]">No problem has come back on another day at the same place yet. A closure or cancellation that goes on, or several articles about one event, count as one.</p>
       )}
-      <ul className="divide-y divide-[#EEF1F4]">
+      <ul className="divide-y divide-[#EBEBF0]">
         {groups.slice(0, all ? undefined : 5).map((g) => (
           <li key={g.where + g.sub_category}>
-            <button onClick={() => onOpen(String(g.ids[0]), g.listed ?? g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F3F5F8]">
+            <button onClick={() => onOpen(String(g.ids[0]), g.listed ?? g.last)} className="w-full text-left py-2 grid grid-cols-[3.5rem_1fr] gap-x-3 hover:bg-[#F5F5F7]">
               <span className="text-center"><span className="block text-2xl leading-none font-bold text-[#14181F]">{g.days}</span><span className="text-[11px] text-[#5A6472]">days</span></span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-[#14181F]">{g.where} · {g.label}</span>

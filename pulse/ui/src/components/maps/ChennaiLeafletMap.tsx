@@ -54,7 +54,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 }) => {
   // the legend explains only the icons that are on the map
   const legendTypes = [...new Map(incidents.map((i) => iconOf(i.sub ?? i.categoryRaw)).map((x) => [x.key, x])).values()];
-  const [legendOpen, setLegendOpen] = useState(!compactLegend);
+  const [legendOpen, setLegendOpen] = useState(!compactLegend && window.innerWidth >= 768);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -372,7 +372,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
   return (
     <div
-      className={`relative w-full overflow-hidden bg-[#E3E8EE] border border-[#DDE2E8] rounded-sm ${className}`}
+      className={`relative w-full overflow-hidden bg-[#E3E8EE] border border-[#EBEBF0] rounded-sm ${className}`}
       style={{ height }}
     >
       {/* Real Map Canvas */}
@@ -402,7 +402,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
       )}
 
       {offMap > 0 && (
-        <p className="absolute bottom-6 right-2 z-[399] max-w-[200px] px-2 py-1 bg-[#FFFFFF]/95 border border-[#DDE2E8] rounded-sm text-[11px] text-[#5A6472]">
+        <p className="absolute bottom-6 right-2 z-[399] max-w-[200px] px-2 py-1 bg-[#FFFFFF]/95 border border-[#EBEBF0] rounded-sm text-xs text-[#5A6472]">
           {offMap} more {offMap === 1 ? 'problem has' : 'problems have'} no single place: see the Incidents list
         </p>
       )}
@@ -415,7 +415,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           onClick={handleZoomIn}
           title="Zoom in"
           aria-label="Zoom in"
-          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#EBEBF0] text-[#14181F] hover:bg-[#F5F5F7] transition-colors"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -423,7 +423,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           onClick={handleZoomOut}
           title="Zoom out"
           aria-label="Zoom out"
-          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#EBEBF0] text-[#14181F] hover:bg-[#F5F5F7] transition-colors"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -431,14 +431,14 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
           onClick={handleResetView}
           title="Show the whole metropolitan area"
           aria-label="Reset view"
-          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-[#5A6472] hover:text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="p-2.5 rounded-sm bg-[#FFFFFF] border border-[#EBEBF0] text-[#5A6472] hover:text-[#14181F] hover:bg-[#F5F5F7] transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
         <button
           onClick={handleCity}
           title="Zoom to the city"
-          className="px-1 py-2 rounded-sm bg-[#FFFFFF] border border-[#DDE2E8] text-xs font-semibold text-[#14181F] hover:bg-[#F3F5F8] transition-colors"
+          className="px-1 py-2 rounded-sm bg-[#FFFFFF] border border-[#EBEBF0] text-xs font-semibold text-[#14181F] hover:bg-[#F5F5F7] transition-colors"
         >
           City
         </button>
@@ -449,12 +449,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         {!legendOpen ? (
           <button
             onClick={() => setLegendOpen(true)}
-            className="px-3 py-1.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm text-xs font-semibold text-[#14181F] hover:bg-[#F3F5F8]"
+            className="px-3 py-1.5 bg-[#FFFFFF] border border-[#EBEBF0] rounded-sm text-xs font-semibold text-[#14181F] hover:bg-[#F5F5F7]"
           >
             Legend
           </button>
         ) : (
-          <div className="relative px-4 py-2.5 bg-[#FFFFFF]/95 border border-[#DDE2E8] rounded-sm text-xs flex flex-col gap-2 text-[#5A6472]">
+          <div className="relative px-4 py-2.5 bg-[#FFFFFF]/95 border border-[#EBEBF0] rounded-sm text-xs flex flex-col gap-2 text-[#5A6472]">
             <button
               onClick={() => setLegendOpen(false)}
               aria-label="Hide legend"

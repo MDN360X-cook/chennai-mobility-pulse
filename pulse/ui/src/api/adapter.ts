@@ -152,13 +152,28 @@ export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   REJECTED: 'Rejected',
 };
 
+/** Severity as people read it, and its colours: the same hues as the map markers, darker for text so that it stays readable. */
+export const SEVERITY_LABEL: Record<Incident['severity'], string> = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' };
+export const SEVERITY_STYLE: Record<Incident['severity'], string> = {
+  CRITICAL: 'text-[#B3201A] bg-[#D12B1F]/12',
+  HIGH: 'text-[#A83C08] bg-[#E0540F]/12',
+  MEDIUM: 'text-[#8A5200] bg-[#C77700]/12',
+  LOW: 'text-[#0B6B35] bg-[#0F8F47]/12',
+};
+export const SEVERITY_EDGE: Record<Incident['severity'], string> = {
+  CRITICAL: 'border-l-[#D12B1F]',
+  HIGH: 'border-l-[#E0540F]',
+  MEDIUM: 'border-l-[#C77700]',
+  LOW: 'border-l-[#0F8F47]',
+};
+
 /** Colour classes for a verification status, shared by every component that shows one. */
 export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: 'text-[#1D6FE0] bg-[#1D6FE0]/10',
   CORROBORATED: 'text-[#0F8F47] bg-[#0F8F47]/10',
   LIKELY: 'text-[#0F8F47] bg-[#FFFFFF] border border-[#0F8F47]/40',
-  UNVERIFIED: 'text-[#5A6472] bg-[#E8ECF1]',
-  OLD_NEWS: 'text-[#5A6472] bg-[#E8ECF1]',
+  UNVERIFIED: 'text-[#5A6472] bg-[#EFEFF3]',
+  OLD_NEWS: 'text-[#5A6472] bg-[#EFEFF3]',
   PENDING: 'text-[#5A6472] bg-[#FFFFFF] border border-[#C9D0D9]',
   CONFLICTING: 'text-[#C77700] bg-[#C77700]/10',
   REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',

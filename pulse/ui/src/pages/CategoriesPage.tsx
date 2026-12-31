@@ -18,10 +18,10 @@ interface Tried { word: string; matches: number; posts: number; warning: string 
 interface Applied { word: string; matches: number; check: number; read_again: number; left_out: number; ai_requests: number; done: boolean }
 type Change = (op: string, body: object) => Promise<boolean>;
 
-const input = 'border border-[#DDE2E8] rounded-sm px-2 py-1.5 text-sm bg-white min-w-0';
-const plain = 'px-2.5 py-1.5 rounded-sm border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold text-[#14181F] disabled:opacity-40';
+const input = 'border border-[#EBEBF0] rounded-sm px-2 py-1.5 text-sm bg-white min-w-0';
+const plain = 'px-2.5 py-1.5 rounded-sm border border-[#EBEBF0] bg-[#FFFFFF] hover:bg-[#F5F5F7] text-xs font-semibold text-[#14181F] disabled:opacity-40';
 const strong = 'px-2.5 py-1.5 rounded-sm bg-[#14181F] text-white text-xs font-semibold disabled:opacity-40';
-const icon = 'p-1.5 rounded-sm text-[#5A6472] hover:text-[#14181F] hover:bg-[#E8ECF1] disabled:opacity-30';
+const icon = 'p-1.5 rounded-sm text-[#5A6472] hover:text-[#14181F] hover:bg-[#EFEFF3] disabled:opacity-30';
 const LANG = { english: 'English', tamil: 'Tamil', tanglish: 'Tanglish' };
 const detail = async (r: Response) => (await r.json().catch(() => ({}))).detail ?? 'Could not save.';
 const NOWHERE = 'uncategorised';
@@ -32,7 +32,7 @@ const NameForm: React.FC<{ start?: { label: string; label_ta: string }; button: 
   const [ta, setTa] = useState(start?.label_ta ?? '');
   const [who, setWho] = useState('');
   return (
-    <form className="flex flex-wrap items-end gap-2 p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm" onSubmit={async (e) => { e.preventDefault(); if (await onSave({ label, label_ta: ta, ...(agencies ? { authority: who } : {}) })) onClose(); }}>
+    <form className="flex flex-wrap items-end gap-2 p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm" onSubmit={async (e) => { e.preventDefault(); if (await onSave({ label, label_ta: ta, ...(agencies ? { authority: who } : {}) })) onClose(); }}>
       <label className="text-xs font-semibold flex flex-col gap-1">Name<input autoFocus required maxLength={60} className={input} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
       <label className="text-xs font-semibold flex flex-col gap-1">Name in Tamil<input maxLength={60} className={input} value={ta} onChange={(e) => setTa(e.target.value)} /></label>
       {agencies && (
@@ -74,10 +74,10 @@ const AddKeyword: React.FC<{ sub: Sub; change: Change }> = ({ sub, change }) => 
       </form>
       {error && <p role="alert" className="text-xs text-[#B42318]">{error}</p>}
       {tried && (
-        <div className="p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-xs">
+        <div className="p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2 text-xs">
           <p className="text-[#14181F]"><strong>“{tried.word}” matches {tried.matches} of {tried.posts} posts</strong> from the last 7 days.{tried.matches > tried.examples.length && ` The newest ${tried.examples.length}:`}</p>
           {tried.warning && <p className="text-[#8a5a12] bg-[#FFF4E0] px-2 py-1.5">{tried.warning}</p>}
-          <ul className="divide-y divide-[#DDE2E8]">
+          <ul className="divide-y divide-[#EBEBF0]">
             {tried.examples.map((x, n) => (
               <li key={n} className="py-1.5">
                 {x.url ? <a href={x.url} target="_blank" rel="noreferrer" className="underline text-[#14181F]">{x.text}</a> : x.text}
@@ -111,14 +111,14 @@ const Words: React.FC<{ sub: Sub; change: Change }> = ({ sub, change }) => {
         <div className="flex flex-wrap gap-1">
           {defaults.map((k) => (
             <button key={k.id} aria-pressed={k.enabled} title={LANG[k.lang]} onClick={() => change('switch_keyword', { id: k.id, enabled: !k.enabled })}
-              className={`px-2 py-0.5 text-xs rounded-sm border ${k.enabled ? 'border-[#DDE2E8] bg-white text-[#14181F]' : 'border-dashed border-[#5A6472] bg-[#F3F5F8] text-[#5A6472] line-through'}`}>{k.word}</button>
+              className={`px-2 py-0.5 text-xs rounded-sm border ${k.enabled ? 'border-[#EBEBF0] bg-white text-[#14181F]' : 'border-dashed border-[#5A6472] bg-[#F5F5F7] text-[#5A6472] line-through'}`}>{k.word}</button>
           ))}
         </div>
       </div>
       {mine.length > 0 && (
         <div>
           <h4 className="text-xs font-semibold text-[#14181F] mb-1">Added by staff</h4>
-          <ul className="divide-y divide-[#DDE2E8] border-y border-[#DDE2E8]">
+          <ul className="divide-y divide-[#EBEBF0] border-y border-[#EBEBF0]">
             {mine.map((k) => (
               <li key={k.id} className="py-1.5 text-xs">
                 {editing?.id === k.id ? (
@@ -140,7 +140,7 @@ const Words: React.FC<{ sub: Sub; change: Change }> = ({ sub, change }) => {
                   </div>
                 )}
                 {count?.id === k.id && (
-                  <div className="mt-2 p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2">
+                  <div className="mt-2 p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2">
                     <p>It matches {count.matches} posts of the last 7 days. This would mark <strong>{count.check} incident{count.check === 1 ? '' : 's'}</strong> for a person to check, and send <strong>{count.read_again} unused post{count.read_again === 1 ? '' : 's'}</strong> to the AI again ({count.ai_requests} request{count.ai_requests === 1 ? '' : 's'} of the free daily limit).
                       {count.left_out > 0 && ` ${count.left_out} more would be left out.`} Incidents that a reviewer decided stay as they are. This step cannot be undone here.</p>
                     <button className={strong} disabled={!count.check && !count.read_again} onClick={() => apply(k.id, true)}>Apply now</button>{' '}
@@ -190,7 +190,7 @@ export const CategoriesPage: React.FC = () => {
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1100px] mx-auto w-full">
-      <div className="pb-3 border-b border-[#DDE2E8] flex flex-wrap sm:flex-nowrap items-end justify-between gap-3">
+      <div className="pb-3 border-b border-[#EBEBF0] flex flex-wrap sm:flex-nowrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Categories &amp; keywords</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">The kinds of problem and the words that find them. A new keyword is used from the next fetch. Every change can be undone below.</p>
@@ -212,8 +212,8 @@ export const CategoriesPage: React.FC = () => {
       {data?.mains.map((m, mi) => {
         const listed = data.mains.filter((x) => x.id !== NOWHERE);
         return (
-          <section key={m.id} aria-label={m.label} className={`bg-white border border-[#DDE2E8] rounded-sm ${m.hidden ? 'opacity-70' : ''}`}>
-            <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#DDE2E8]">
+          <section key={m.id} aria-label={m.label} className={`bg-white border border-[#EBEBF0] rounded-sm ${m.hidden ? 'opacity-70' : ''}`}>
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#EBEBF0]">
               <h2 className="text-base font-semibold text-[#14181F]">{m.label}</h2>
               <span className="text-xs text-[#5A6472]">{m.label_ta}{m.hidden && ' · hidden'}</span>
               {m.id !== NOWHERE ? (
@@ -226,7 +226,7 @@ export const CategoriesPage: React.FC = () => {
             {form === `name:${m.id}` && <NameForm start={m} button="Save" onSave={(v) => change('rename', { kind: 'main', id: m.id, ...v })} onClose={() => setForm('')} />}
             {form === `add:${m.id}` && <NameForm button="Add subcategory" agencies={data.agencies} onSave={(v) => change('add_sub', { main: m.id, ...v })} onClose={() => setForm('')} />}
             {m.subs.length === 0 && <p className="px-3 py-2 text-xs text-[#5A6472]">No subcategories yet. Reports can only be filed here once there is one.</p>}
-            <ul className="divide-y divide-[#DDE2E8]">
+            <ul className="divide-y divide-[#EBEBF0]">
               {m.subs.map((x, n) => (
                 <li key={x.id}>
                   <div className={`flex items-center gap-2 px-3 py-1 ${x.hidden ? 'opacity-70' : ''}`}>
@@ -247,10 +247,10 @@ export const CategoriesPage: React.FC = () => {
       })}
 
       {data && (
-        <section aria-label="History" className="bg-white border border-[#DDE2E8] rounded-sm">
-          <h2 className="text-base font-semibold text-[#14181F] px-3 py-2 border-b border-[#DDE2E8]">History</h2>
+        <section aria-label="History" className="bg-white border border-[#EBEBF0] rounded-sm">
+          <h2 className="text-base font-semibold text-[#14181F] px-3 py-2 border-b border-[#EBEBF0]">History</h2>
           {data.history.length === 0 && <p className="px-3 py-2 text-xs text-[#5A6472]">No changes yet.</p>}
-          <ul className="divide-y divide-[#DDE2E8]">
+          <ul className="divide-y divide-[#EBEBF0]">
             {data.history.map((h) => (
               <li key={h.id} className="flex items-center gap-3 px-3 py-1.5 text-xs">
                 <span className="text-[#5A6472] shrink-0">{fmtTime(h.at)}</span>

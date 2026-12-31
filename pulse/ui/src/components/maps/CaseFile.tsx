@@ -40,7 +40,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
     <div className="fixed inset-0 z-[1000] bg-[#14181F]/50 flex items-start justify-center overflow-y-auto p-4 md:p-8" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={`Case file for ${pin.place}`} onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl bg-white rounded-sm shadow-2xl text-sm text-[#14181F]">
-        <div className="flex items-start gap-3 p-5 border-b border-[#DDE2E8]">
+        <div className="flex items-start gap-3 p-5 border-b border-[#EBEBF0]">
           <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-white font-bold" style={{ background: col }}>{pin.n}</span>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold">{shortLabel(pin.sub_category ?? pin.category)} · {pin.place}</h2>
@@ -68,7 +68,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
 
         <section className="px-5 pt-4">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">What was checked</h3>
-          <ul className="divide-y divide-[#EEF1F4] border border-[#EEF1F4] rounded-sm">
+          <ul className="divide-y divide-[#EBEBF0] border border-[#EBEBF0] rounded-sm">
             {pin.claims.map((c) => (
               <li key={c.claim} className="px-3 py-2 grid grid-cols-[auto_5rem_1fr] gap-x-3 items-start">
                 {c.status === 'supported' ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-[#0F8F47]" /> : c.status === 'contradicted' ? <XCircle className="w-4 h-4 mt-0.5 text-[#D12B1F]" /> : <HelpCircle className="w-4 h-4 mt-0.5 text-[#8693A3]" />}
@@ -125,15 +125,15 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
         <section className="px-5 pt-4">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5A6472] mb-2">Conditions around the report</h3>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
-            <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
+            <div className="p-2.5 bg-[#F5F5F7] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><CloudRain className="w-3.5 h-3.5" />Rain</span>
               {pin.rain ? (<>
-                <div className="mt-1.5 h-1.5 bg-[#DDE2E8] rounded-full overflow-hidden"><div className="h-full bg-[#2B7DE9]" style={{ width: `${Math.min(100, (pin.rain.mm_6h / 30) * 100)}%` }} /></div>
+                <div className="mt-1.5 h-1.5 bg-[#EBEBF0] rounded-full overflow-hidden"><div className="h-full bg-[#2B7DE9]" style={{ width: `${Math.min(100, (pin.rain.mm_6h / 30) * 100)}%` }} /></div>
                 <span className="text-[#5A6472]">{pin.rain.mm_6h} mm in the 6 h before the report</span>
                 {pin.rain.url && <a href={pin.rain.url} target="_blank" rel="noreferrer" className="block underline">Open reading</a>}
               </>) : <span className="block mt-1 text-[#5A6472]">Not available</span>}
             </div>
-            <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
+            <div className="p-2.5 bg-[#F5F5F7] rounded-sm">
               <span className="flex items-center gap-1 font-semibold"><MapPin className="w-3.5 h-3.5" />Location</span>
               <span className="block mt-1 text-[#5A6472]">
                 {pin.lat == null ? 'Whole line or network' : pin.road ? wardText(pin.road) : 'Ward not known'}
@@ -142,7 +142,7 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
                 <span className="block">{pin.lat != null && pin.lon != null ? `${pin.lat.toFixed(4)}, ${pin.lon.toFixed(4)}` : 'No single place'}</span>
               </span>
             </div>
-            <div className="p-2.5 bg-[#F3F5F8] rounded-sm">
+            <div className="p-2.5 bg-[#F5F5F7] rounded-sm">
               <span className="font-semibold">Severity assessment</span>
               {a && a.level ? <span className="block mt-1" style={{ color: LEVEL_COLOUR[a.level] }}><strong>Level {a.level} · {a.label}</strong></span> : <span className="block mt-1 text-[#5A6472]">Not enough data</span>}
               {a && <span className="block text-[#5A6472]">score {a.score ?? '–'} · confidence {a.confidence}{a.provisional && ' · provisional'}</span>}
@@ -165,9 +165,9 @@ export const CaseFile: React.FC<{ pin: PinCard; onClose: () => void; onOpenIncid
           </p>
         </section>
 
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#DDE2E8] bg-[#F9FAFB] text-xs text-[#5A6472]">
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#EBEBF0] bg-[#F9FAFB] text-xs text-[#5A6472]">
           <span>Rain is for the hours before the first report, a weather-model estimate, not a rain gauge.</span>
-          <button onClick={onOpenIncident} className="shrink-0 px-3 py-1.5 bg-[#FFC20E] hover:bg-[#E5AC00] text-[#14181F] font-semibold rounded-sm">Open the incident</button>
+          <button onClick={onOpenIncident} className="shrink-0 px-3 py-1.5 brand hover:opacity-90 text-white font-semibold rounded-sm">Open the incident</button>
         </div>
       </div>
     </div>

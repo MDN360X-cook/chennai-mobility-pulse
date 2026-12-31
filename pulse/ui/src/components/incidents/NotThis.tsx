@@ -7,8 +7,8 @@ import { useToast } from '../ui/Toast';
 type Mode = 'separate' | 'move' | 'not_mobility';
 interface Near { id: number; label: string; km: number | null }
 
-const box = 'w-full px-2.5 py-1.5 border border-[#DDE2E8] rounded-sm text-sm bg-[#FFFFFF] outline-none focus:border-[#FFC20E]';
-const plain = 'px-2.5 py-1 rounded-sm text-xs font-semibold border border-[#DDE2E8] text-[#14181F] hover:bg-[#F3F5F8] disabled:opacity-50';
+const box = 'w-full px-2.5 py-1.5 border border-[#EBEBF0] rounded-sm text-sm bg-[#FFFFFF] outline-none focus:border-[color:var(--brand-ink)]';
+const plain = 'px-2.5 py-1 rounded-sm text-xs font-semibold border border-[#EBEBF0] text-[#14181F] hover:bg-[#F5F5F7] disabled:opacity-50';
 
 /** Sends one reviewer decision about a report. It needs a name, like Confirm and Reject. */
 function useSend(onChanged?: () => void) {
@@ -70,7 +70,7 @@ export const NotThisIncident: React.FC<{ incident: Incident; report: EvidenceRec
     </label>
   );
   return (
-    <div className="w-full p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-left">
+    <div className="w-full p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2 text-left">
       <p className="text-sm font-bold text-[#14181F]">This report is about something else. What should happen to it?</p>
       {choice('separate', 'Make it a separate incident')}
       {choice('move', 'Move it to another incident')}
@@ -86,7 +86,7 @@ export const NotThisIncident: React.FC<{ incident: Incident; report: EvidenceRec
       {choice('not_mobility', 'Not a mobility problem (set aside)')}
       <input aria-label="Reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Why? (optional)" className={box} />
       <div className="flex gap-2">
-        <button disabled={busy || (mode === 'move' && !to)} onClick={save} className="px-3 py-1.5 rounded-sm text-xs font-semibold bg-[#FFC20E] text-[#14181F] hover:opacity-90 disabled:opacity-50">Take it out</button>
+        <button disabled={busy || (mode === 'move' && !to)} onClick={save} className="px-3 py-1.5 rounded-sm text-xs font-semibold bg-[#14181F] text-white hover:opacity-90 disabled:opacity-50">Take it out</button>
         <button disabled={busy} onClick={() => setOpen(false)} className={plain}>Cancel</button>
       </div>
     </div>
@@ -104,7 +104,7 @@ export const TakenOut: React.FC<{ incident: Incident; onFollow?: (id: string) =>
   };
   const link = (to: number) => <button onClick={() => onFollow?.(String(to))} className="underline text-[#14181F]">#{to}</button>;
   return (
-    <section aria-label="Reports taken out" className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
+    <section aria-label="Reports taken out" className="p-4 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2 text-sm">
       <span className="font-bold text-[#14181F]">Reports moved by a reviewer</span>
       {list.map((t) => (
         <div key={t.id} className="flex items-start justify-between gap-3">

@@ -65,7 +65,7 @@ export const ListFilter: React.FC<{ value: ListView; onChange: (v: ListView) => 
     value={value}
     onChange={(e) => onChange(e.target.value)}
     aria-label="Which reports to show"
-    className="px-2.5 py-1.5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[#FFC20E]"
+    className="px-2.5 py-1.5 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[color:var(--brand-ink)]"
   >
     <option value="">Main list ({main})</option>
     <option value="ALL">More reports ({items.length})</option>
@@ -98,8 +98,8 @@ export const MoreReports: React.FC<{ view: ListView; items: MoreReport[]; loadin
   const rows = under ? items.filter((x) => IN_VIEW.includes(x.state)) : view === 'ALL' ? items : items.filter((x) => x.state === view);
   if (under && !rows.length) return null;
   return (
-    <div className="bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm overflow-hidden w-full">
-      <div className="p-3 lg:p-3.5 border-b border-[#DDE2E8] flex flex-wrap items-center justify-between gap-2.5">
+    <div className="card overflow-hidden w-full">
+      <div className="p-3 lg:p-3.5 border-b border-[#EBEBF0] flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex-1 min-w-[220px]">
           {under && <h2 className="text-sm font-bold text-[#14181F]">Also reported: place or category not confirmed ({rows.length})</h2>}
           <p className="text-xs text-[#5A6472]">{under ? 'Problems people or papers reported that could not be put on the map. They are not in the counts above.' : 'Complaints we keep but do not count as incidents, and why.'}</p>
@@ -109,7 +109,7 @@ export const MoreReports: React.FC<{ view: ListView; items: MoreReport[]; loadin
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm border-collapse min-w-[760px]">
           <thead>
-            <tr className="bg-[#F3F5F8] text-[#5A6472] border-b border-[#DDE2E8] text-xs font-semibold uppercase tracking-wider">
+            <tr className="bg-[#F5F5F7] text-[#5A6472] border-b border-[#EBEBF0] text-xs font-semibold uppercase tracking-wider">
               <th className="py-2.5 px-4">Label</th>
               <th className="py-2.5 px-4">Report</th>
               <th className="py-2.5 px-4">Place in the post</th>
@@ -117,11 +117,11 @@ export const MoreReports: React.FC<{ view: ListView; items: MoreReport[]; loadin
               <th className="py-2.5 px-4">Source</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#DDE2E8]">
+          <tbody className="divide-y divide-[#EBEBF0]">
             {rows.map((x) => (
               <tr key={x.key} className="align-top">
                 <td className="py-3 px-4 w-44">
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-sm bg-[#E8ECF1] text-[#14181F] whitespace-nowrap">{x.state}</span>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-sm bg-[#EFEFF3] text-[#14181F] whitespace-nowrap">{x.state}</span>
                   <span className="block mt-1 text-xs text-[#5A6472]">{x.why}</span>
                 </td>
                 <td className="py-3 px-4 max-w-[26rem]">

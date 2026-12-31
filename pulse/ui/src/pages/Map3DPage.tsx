@@ -8,6 +8,7 @@ import { LiveTrafficLabel, useLiveTraffic } from '../api/LiveTraffic';
 import { outside, useBoundary } from '../api/boundary';
 import { getJSON } from '../api/LiveData';
 import { useDay } from '../api/Day';
+import { MapSwitch } from '../components/maps/MapSwitch';
 import { HoverCard, useHoverCard } from '../components/maps/HoverCard';
 import { mainOf, pairLabel, shortLabel, useCategories } from '../api/Categories';
 
@@ -182,7 +183,7 @@ const CITY = { center: [80.235, 13.04] as [number, number], zoom: 10.7, pitch: 5
 const HOME = { center: [79.98, 12.98] as [number, number], zoom: 8.9, pitch: 45, bearing: -12 };
 const WIDE = { center: [79.98, 13.0] as [number, number], zoom: 8.2, pitch: 0, bearing: 0 };
 
-export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: string) => void }> = ({ onOpenIncident }) => {
+export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: string) => void; onBack: () => void }> = ({ onOpenIncident, onBack }) => {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -195,6 +196,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
   const markers = useRef<maplibregl.Marker[]>([]);
   const [points, setPoints] = useState<Point[]>([]);
   const [hours, setHours] = useState(168);
+  const [options, setOptions] = useState(false);            // phone: the panel is folded, or it would cover the map
   const { query: dayQuery } = useDay();
   const traffic = useLiveTraffic();
   const [metric, setMetric] = useState<Metric>('heat');
@@ -486,7 +488,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
   const reset = () => map.current?.flyTo({ ...HOME, duration: 1200 });
   const max = Math.max(0, ...cells.map((c) => c.value));
   const btn = (on: boolean) =>
-    `px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${on ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`;
+    `px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${on ? 'bg-[#14181F] text-white' : 'bg-[#EFEFF3] text-[#5A6472] hover:text-[#14181F]'}`;
   const progress = replay ? Math.round(((cut - replay.from) / Math.max(1, replay.to - replay.from)) * 100) : 0;
 
   return (
@@ -517,7 +519,11 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
       )}
       <LiveTrafficLabel className="absolute bottom-8 right-4 z-10 max-w-[260px]" />
 
-      <div className="absolute top-4 left-4 w-72 z-10 max-sm:z-20 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm space-y-3 text-xs select-none">
+      <div className="absolute top-3.5 left-3.5 z-10 flex gap-2">
+        <MapSwitch view="heat" onPins={onBack} />
+        <button onClick={() => setOptions((v) => !v)} aria-expanded={options} className={`md:hidden px-2.5 rounded-sm border border-[#EBEBF0] text-xs font-semibold text-[#14181F] ${options ? 'bg-[#14181F] !text-white' : 'bg-[#FFFFFF]'}`}>Options</button>
+      </div>
+      <div className={`${options ? '' : 'hidden'} md:block absolute top-14 left-3.5 w-72 z-20 max-h-[calc(100%-4.25rem)] overflow-y-auto p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#EBEBF0] rounded-sm space-y-3 text-xs select-none`}>
         <div>
           <p className="text-[#14181F] leading-snug">Taller, darker columns mean more is happening in that area. The pulsing red ones are the hottest.</p>
         </div>
@@ -533,6 +539,9 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
           </div>
         </div>
 
+        <details>
+          <summary className="font-semibold text-[#5A6472] cursor-pointer">Advanced</summary>
+          <div className="mt-2 space-y-3">
         <div>
           <span className="font-semibold text-[#5A6472] block mb-1">Height shows</span>
           <div className="flex flex-wrap gap-1">
@@ -542,7 +551,7 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-[#5A6472] mt-1 leading-snug">{METRICS.find((x) => x.id === metric)?.note}</p>
+          <p className="text-xs text-[#5A6472] mt-1 leading-snug">{METRICS.find((x) => x.id === metric)?.note}</p>
         </div>
 
         <div>
@@ -555,16 +564,18 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
             ))}
           </div>
         </div>
+          </div>
+        </details>
 
         <label className="flex items-start gap-2 text-[#14181F] cursor-pointer">
           <input type="checkbox" checked={traffic.on} onChange={traffic.toggle} className="mt-0.5" />
           <span>
             Live traffic
-            <span className="block text-[11px] text-[#5A6472]">From TomTom, not recorded. Drawn as lines, never part of the columns.</span>
+            <span className="block text-xs text-[#5A6472]">From TomTom, not recorded. Drawn as lines, never part of the columns.</span>
           </span>
         </label>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#DDE2E8]">
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#EBEBF0]">
           <button onClick={replay ? () => setReplay(null) : startReplay} className={`flex items-center gap-1.5 ${btn(!!replay)}`}>
             {replay ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             {replay ? 'Stop' : 'Replay'}
@@ -581,12 +592,12 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
             City
           </button>
         </div>
-        <p className="text-[11px] text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.{boundary?.label ? ` Boundary: ${boundary.label}.` : ''}</p>
+        <p className="text-xs text-[#8693A3]">Replay shows incidents building up over the chosen time window. Drag to pan, right-drag or Ctrl-drag to tilt and rotate, scroll to zoom.{boundary?.label ? ` Boundary: ${boundary.label}.` : ''}</p>
       </div>
 
-      <div className="absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-xs">
+      <div className="hidden md:block absolute top-4 right-16 w-64 z-10 p-3.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#EBEBF0] rounded-sm text-xs">
         <h3 className="text-sm font-bold text-[#14181F] mb-0.5">Hottest areas</h3>
-        <p className="text-[11px] text-[#5A6472] mb-2">
+        <p className="text-xs text-[#5A6472] mb-2">
           {shown.length} incident{shown.length === 1 ? '' : 's'} in {cells.length} area{cells.length === 1 ? '' : 's'}. Ranked by the measure you
           chose; the number shown is incidents.
         </p>
@@ -594,9 +605,9 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
         {error && <p className="text-[#D12B1F]">Could not load: {error}</p>}
         <div className="space-y-1">
           {ranked.map((c, i) => (
-            <button key={`${c.q},${c.r}`} onClick={() => fly(c)} className="w-full text-left px-2 py-1.5 rounded-sm hover:bg-[#F3F5F8] flex items-center justify-between gap-2">
+            <button key={`${c.q},${c.r}`} onClick={() => fly(c)} className="w-full text-left px-2 py-1.5 rounded-sm hover:bg-[#F5F5F7] flex items-center justify-between gap-2">
               <span className="truncate text-[#14181F]">
-                <span className="inline-flex w-4 h-4 mr-1.5 rounded-full bg-[#D12B1F] text-white text-[10px] font-bold items-center justify-center">{i + 1}</span>
+                <span className="inline-flex w-4 h-4 mr-1.5 rounded-full bg-[#D12B1F] text-white text-[11px] font-bold items-center justify-center">{i + 1}</span>
                 {top(c.places, 2).join(', ')}
               </span>
               <span className="shrink-0 font-semibold text-[#14181F]">{c.n}</span>
@@ -612,13 +623,13 @@ export const Map3DPage: React.FC<{ onOpenIncident: (id: string, firstSeen: strin
             <span className="tabular-nums">{new Date(cut).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
           </div>
           <div className="h-1.5 rounded-full bg-white/20 overflow-hidden">
-            <div className="h-full bg-[#FFC20E]" style={{ width: `${progress}%` }} />
+            <div className="h-full bg-[#14181F] !text-white" style={{ width: `${progress}%` }} />
           </div>
           <div className="mt-1.5 text-white/70">{shown.length} of {ofKind.length} incidents so far</div>
         </div>
       )}
 
-      <div className="absolute bottom-6 left-4 z-10 px-3.5 py-2.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#DDE2E8] rounded-sm text-[11px] text-[#5A6472]">
+      <div className="absolute bottom-6 left-4 md:left-[19.5rem] z-10 px-3.5 py-2.5 bg-[#FFFFFF]/95 backdrop-blur border border-[#EBEBF0] rounded-sm text-xs text-[#5A6472]">
         <div className="h-2 w-48 rounded-full" style={{ background: `linear-gradient(90deg, ${RAMP.join(',')})` }} />
         <div className="flex justify-between mt-1 w-48">
           <span>Low</span>

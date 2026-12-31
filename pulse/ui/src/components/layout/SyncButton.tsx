@@ -88,13 +88,13 @@ export const SyncButton: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         onClick={start}
         aria-busy={busy}
         title="Fetch what was posted since 6 AM today. It goes into today's report, which is final tomorrow at 9 AM"
-        className="px-2.5 py-1.5 border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-[#14181F] text-xs font-medium transition-colors flex items-center gap-1.5"
+        className="px-2.5 py-1.5 rounded-sm border border-[#EBEBF0] bg-[#FFFFFF] hover:bg-[#F5F5F7] text-[#14181F] text-xs font-medium transition-colors flex items-center gap-1.5"
       >
         <DownloadCloud className={`w-3.5 h-3.5 text-[#5A6472] ${busy ? 'animate-pulse' : ''}`} />
         {s?.state === 'running' ? `Syncing ${read}/${s.sources.length}` : s?.state === 'reading' ? 'Reading posts' : 'Sync now'}
       </button>
       {open && s && (
-        <div role="status" className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] bg-[#FFFFFF] border border-[#DDE2E8] shadow-lg p-3 z-50 text-xs space-y-1.5">
+        <div role="status" className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] card shadow-lg p-3 z-50 text-xs space-y-1.5">
           <div className="flex items-center justify-between font-semibold text-[#14181F]">
             <span>{busy ? (s.kind === 'daily' ? 'Daily fetch is running' : 'Fetching from the sources') : s.detail ? 'Not started' : 'Last fetch'}</span>
             <button onClick={() => setOpen(false)} className="underline font-medium">Close</button>

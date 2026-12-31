@@ -16,19 +16,21 @@ import { CategoryBar } from './components/layout/CategoryBar';
 import { CategoryProvider, filterQuery, useCategories } from './api/Categories';
 import { LiveTrafficProvider } from './api/LiveTraffic';
 import { DayProvider, dmy, useDay } from './api/Day';
-import { DateBar } from './components/layout/DateBar';
+import { BottomNav } from './components/layout/BottomNav';
 import { Incident } from './types/mobility';
 
 // the 3D map brings its own library, so it loads only when someone opens it
 const Map3DPage = lazy(() => import('./pages/Map3DPage'));
+const CityViewPage = lazy(() => import('./pages/CityViewPage'));
 
 // ---------------------------------------------------------------- addresses: #/overview, #/incidents, #/incident/458 ...
 // Hash addresses need no server support, survive a refresh, work with the back button, and can be shared.
-const PAGES: NavigationPage[] = ['overview', 'map', 'heat3d', 'incidents', 'analytics', 'ai', 'commitments', 'sources', 'categories'];
+const PAGES: NavigationPage[] = ['overview', 'city', 'map', 'heat3d', 'incidents', 'analytics', 'ai', 'commitments', 'sources', 'categories'];
 const TITLES: Record<NavigationPage, string> = {
-  overview: 'Overview',
+  overview: 'Home',
+  city: 'City view',
   map: 'Live map',
-  heat3d: '3D density map',
+  heat3d: '3D heat map',
   incidents: 'Incidents',
   analytics: 'Analytics',
   ai: 'Briefing',
@@ -57,9 +59,13 @@ function Dashboard() {
   const toast = useToast();
   const day = useDay();
   const [route, setRoute] = useState<Route>(parseHash);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [wide, setWide] = useState(true);
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('cmp_menu_pinned') === '1'; } catch { return false; } });
+  const [phone, setPhone] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [onlyYouTube, setOnlyYouTube] = useState(false);
+  const [youTube, setYouTube] = useState(false);
+  const [search, setSearch] = useState('');                  // typed on Home, carried to the list
   const under = useRef<NavigationPage | null>(null);          // the page shown behind an open incident panel
 
   useEffect(() => {
@@ -74,6 +80,10 @@ function Dashboard() {
 
   const currentPage: NavigationPage = route.incident ? (under.current ?? 'incidents') : route.page;
 
+  useEffect(() => { if (currentPage !== 'incidents' && currentPage !== 'overview') setSearch(''); }, [currentPage]);
+
+  const onlyYouTube = youTube && currentPage === 'incidents';      // its switch is on that page, so it changes only that page
+
   // each page starts at its top, not where the last one was scrolled to
   useEffect(() => {
     document.getElementById('main')?.scrollTo(0, 0);
@@ -83,14 +93,32 @@ function Dashboard() {
     document.title = `${TITLES[currentPage]} · Chennai Mobility Pulse`;
   }, [currentPage]);
 
-  // narrow screens start with the sidebar folded
+  // only a wide screen has room for a menu that stays open
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1100px)');
-    const apply = () => setSidebarCollapsed(mq.matches);
+    const apply = () => setWide(!mq.matches);
     apply();
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
   }, []);
+
+  // a phone has no room for a sidebar: the menu opens over the page
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const apply = () => {
+      setPhone(mq.matches);
+      setMenuOpen(false);
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [menuOpen]);
 
   // "/" jumps to the search box, as on most sites
   useEffect(() => {
@@ -176,32 +204,41 @@ function Dashboard() {
 
   return (
     <LiveTrafficProvider mapShown={currentPage === 'overview' || currentPage === 'map' || currentPage === 'heat3d'} isToday={day.isToday}>
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F3F5F8] text-[#14181F]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#FFC20E] focus:text-[#14181F] focus:px-3 focus:py-2">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F5F5F7] text-[#14181F]">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[2000] focus:bg-[#14181F] focus:text-white focus:px-3 focus:py-2">
         Skip to content
       </a>
-      <Sidebar
-        currentPage={currentPage}
-        onSelectPage={(p) => go(p)}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-        incidentCount={all.length}
-      />
+      {phone && menuOpen && <div className="no-print fixed inset-0 z-[1190] bg-[#14181F]/50" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+      {(!phone || menuOpen) && (
+        <Sidebar
+          currentPage={currentPage}
+          onSelectPage={(p) => {
+            go(p);
+            setMenuOpen(false);
+          }}
+          drawer={phone}
+          onClose={() => setMenuOpen(false)}
+          pinned={!phone && wide && pinned}
+          onTogglePin={wide ? () => {
+            setPinned(!pinned);
+            try { localStorage.setItem('cmp_menu_pinned', pinned ? '' : '1'); } catch { /* it is remembered only until the page closes */ }
+          } : undefined}
+          incidentCount={live.incidents.filter((i) => i.pinned || !(i.feedOnly && i.longDistance)).length}
+        />
+      )}
 
       <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
-        <Header
+        {/* City view is a full screen of its own: its day bars change the same date */}
+        {currentPage !== 'city' && <Header
           currentPage={currentPage}
           incidents={live.incidents}
           connection={live.connection}
           lastFetch={live.lastFetch}
-          onlyYouTube={onlyYouTube}
-          onToggleYouTube={() => setOnlyYouTube((v) => !v)}
           onNavigateToIncident={openIncident}
           onRefreshData={live.refresh}
-        />
+        />}
 
-        <DateBar />
-        {['overview', 'map', 'heat3d', 'incidents', 'analytics'].includes(currentPage) && <CategoryBar items={all} />}
+        {['map', 'heat3d', 'incidents', 'analytics'].includes(currentPage) && <CategoryBar items={all} />}
 
         {live.failed && (
           <div role="alert" className="no-print px-6 py-2 bg-[#D12B1F]/10 border-b border-[#D12B1F]/30 text-xs text-[#9b1c13] flex items-center justify-between gap-4">
@@ -214,14 +251,7 @@ function Dashboard() {
           </div>
         )}
 
-        {live.demoData && (
-          <div className="no-print px-6 py-1.5 bg-[#C77700]/10 border-b border-[#C77700]/30 text-xs text-[#8a5a12]">
-            <strong>Demo history is loaded.</strong> Trends and recurring-problem figures include clearly marked synthetic data
-            (incidents whose summary starts with [DEMO]).
-          </div>
-        )}
-
-        <main id="main" className="flex-1 overflow-y-auto bg-[#F3F5F8]">
+        <main id="main" className="flex-1 overflow-y-auto bg-[#F5F5F7]">
           {currentPage === 'overview' && (
             <OverviewPage
               all={all}
@@ -231,8 +261,14 @@ function Dashboard() {
               onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)}
               onNavigateToMap={() => go('map')}
               onNavigateToIncidents={() => go('incidents')}
-              onNavigateToCommitments={() => go('commitments')}
+              onSearch={(q) => { setSearch(q); go('incidents'); }}
             />
+          )}
+
+          {currentPage === 'city' && (
+            <Suspense fallback={<div className="p-6 text-sm text-[#5A6472]">Loading the city…</div>}>
+              <CityViewPage incidents={incidents} onOpen={openIncident} onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)} onSeeAll={() => go('incidents')} />
+            </Suspense>
           )}
 
           {currentPage === 'map' && (
@@ -243,12 +279,13 @@ function Dashboard() {
               selectedIncident={selectedIncident}
               onSelectIncident={select}
               onOpenFullDetail={(inc) => openIncident(inc.id)}
+              onOpen3D={() => go('heat3d')}
             />
           )}
 
           {currentPage === 'heat3d' && (
             <Suspense fallback={<div className="p-6 text-sm text-[#5A6472]">Loading 3D map…</div>}>
-              <Map3DPage onOpenIncident={openFromMap} />
+              <Map3DPage onOpenIncident={openFromMap} onBack={() => go('map')} />
             </Suspense>
           )}
 
@@ -260,15 +297,19 @@ function Dashboard() {
               onSelectIncident={select}
               onOpen={(inc) => openIncident(inc.id)}
               loading={!live.loaded}
+              initialSearch={search}
+              onlyYouTube={youTube}
+              onToggleYouTube={() => setYouTube((v) => !v)}
             />
           )}
 
           {currentPage === 'analytics' && <MobilityAnalyticsPage all={all} incidents={incidents} />}
-          {currentPage === 'ai' && <AIIntelligencePage onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)} incidents={all} onNavigateToIncident={openIncident} />}
+          {currentPage === 'ai' && <AIIntelligencePage onOpenOther={(id, date) => openFromMap(id, `${date}T12:00:00+05:30`)} onNavigateToIncident={openIncident} />}
           {currentPage === 'commitments' && <OfficialCommitmentsPage onNavigateToIncident={openIncident} />}
           {currentPage === 'sources' && <SourcesEvidencePage />}
           {currentPage === 'categories' && <CategoriesPage />}
         </main>
+        {phone && <BottomNav currentPage={currentPage} onSelectPage={go} onMore={() => setMenuOpen(true)} />}
       </div>
 
       {route.incident && selectedIncident && (

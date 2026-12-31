@@ -12,9 +12,9 @@ interface Full {
   proof: { id: number; file: string | null; note: string | null; lat: number | null; lon: number | null; point_from: string | null; actor: string; at: string }[];
 }
 
-const box = 'w-full px-2.5 py-1.5 border border-[#DDE2E8] rounded-sm text-sm bg-[#FFFFFF] outline-none focus:border-[#FFC20E]';
-const yellow = 'px-3 py-1.5 rounded-sm text-xs font-semibold bg-[#FFC20E] text-[#14181F] hover:opacity-90 disabled:opacity-50';
-const plain = 'px-2.5 py-1 rounded-sm text-xs font-semibold border border-[#DDE2E8] text-[#14181F] hover:bg-[#F3F5F8] disabled:opacity-50';
+const box = 'w-full px-2.5 py-1.5 border border-[#EBEBF0] rounded-sm text-sm bg-[#FFFFFF] outline-none focus:border-[color:var(--brand-ink)]';
+const yellow = 'px-3 py-1.5 rounded-sm text-xs font-semibold bg-[#14181F] text-white hover:opacity-90 disabled:opacity-50';
+const plain = 'px-2.5 py-1 rounded-sm text-xs font-semibold border border-[#EBEBF0] text-[#14181F] hover:bg-[#F5F5F7] disabled:opacity-50';
 
 const asBase64 = (f: File) =>
   new Promise<string>((ok, bad) => {
@@ -119,12 +119,12 @@ export const ActionBlock: React.FC<{ incident: Incident; onChanged?: () => void 
   ];
 
   return (
-    <section aria-label="Action" className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3 text-sm">
+    <section aria-label="Action" className="p-4 lg:p-5 card space-y-3 text-sm">
       <span className="text-sm font-bold text-[#14181F]">Action</span>
 
       <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2" aria-label="How far the work is">
         {data.steps.map((s) => (
-          <li key={s.step} className={`p-2 border rounded-sm min-w-0 ${s.now ? 'border-[#FFC20E] bg-[#FFC20E]/10' : 'border-[#DDE2E8]'}`} aria-current={s.now ? 'step' : undefined}>
+          <li key={s.step} className={`p-2 border rounded-sm min-w-0 ${s.now ? 'border-[#14181F] bg-[#14181F]/10 !text-white' : 'border-[#EBEBF0]'}`} aria-current={s.now ? 'step' : undefined}>
             <span className={`text-xs block ${s.at ? 'font-bold text-[#14181F]' : 'text-[#5A6472]'}`}>{s.step}</span>
             {s.at ? (
               <span className="text-[11px] text-[#5A6472] block break-words" title={s.note ?? undefined}>{fmtTime(s.at)}{s.actor ? `, ${s.actor}` : ''}</span>
@@ -135,7 +135,7 @@ export const ActionBlock: React.FC<{ incident: Incident; onChanged?: () => void 
         ))}
       </ol>
 
-      <dl className="divide-y divide-[#EEF1F4]">
+      <dl className="divide-y divide-[#EBEBF0]">
         {rows.map((r) => {
           const c = a.changes[r.f];
           return (
@@ -157,7 +157,7 @@ export const ActionBlock: React.FC<{ incident: Incident; onChanged?: () => void 
                 </div>
               </div>
               {editing === r.f && (
-                <div className="mt-2 p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2">
+                <div className="mt-2 p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2">
                   {r.f === 'description' ? (
                     <textarea aria-label="New description" rows={4} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} className={box} />
                   ) : (
@@ -186,13 +186,13 @@ export const ActionBlock: React.FC<{ incident: Incident; onChanged?: () => void 
         {data.proof.length === 0 && !proofOpen && <p className="text-xs text-[#5A6472]">None yet.</p>}
         {data.proof.map((x) => (
           <div key={x.id} className="text-xs text-[#5A6472] space-y-1">
-            {x.file && <a href={`/api/proof/${x.file}`} target="_blank" rel="noreferrer"><img src={`/api/proof/${x.file}`} alt={`Site visit, ${fmtTime(x.at)}`} loading="lazy" className="max-h-48 rounded-sm border border-[#DDE2E8] object-contain" /></a>}
+            {x.file && <a href={`/api/proof/${x.file}`} target="_blank" rel="noreferrer"><img src={`/api/proof/${x.file}`} alt={`Site visit, ${fmtTime(x.at)}`} loading="lazy" className="max-h-48 rounded-sm border border-[#EBEBF0] object-contain" /></a>}
             {x.note && <p className="text-sm text-[#14181F] break-words">{x.note}</p>}
             <p>{x.actor}, {fmtTime(x.at)}{x.lat != null && ` · Point ${x.lat}, ${x.lon} (${x.point_from === 'photo' ? 'from the photo' : 'entered'})`}</p>
           </div>
         ))}
         {proofOpen && (
-          <div className="p-3 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2">
+          <div className="p-3 bg-[#F5F5F7] border border-[#EBEBF0] rounded-sm space-y-2">
             <input type="file" aria-label="Photos" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => setFiles([...(e.target.files ?? [])].slice(0, 5))} className="block w-full text-xs" />
             <textarea aria-label="Note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you see?" className={box} />
             <div className="flex flex-wrap gap-2">

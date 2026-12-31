@@ -1,0 +1,68 @@
+/* City view, "Beach" colours: soft sea blue, pale sand, quiet beige roads. The land holds the city, the sea holds the words.
+   Bigger name = more serious. Red is used only for what is critical. */
+.city { --land: #fefdfb; --sea: #a4cbf3; --shal: #e4f1fc; --sand: #f0e4c9; --road: #eceae6; --major: #e6d9b8; --rail: #b3b9cf; --bar: #bdd3ee;
+  --cink: var(--brand-ink); --csoft: #5a6472; --name: #14207f; --note: #33427f; --red: #d12b1f;
+  position: relative; overflow: hidden; background: var(--land); color: var(--cink); border-radius: 24px; font: 400 16px/1.45 "Anek Tamil", "Noto Sans Tamil", Inter, system-ui, sans-serif; letter-spacing: normal; }
+.city canvas, .city .lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.city .lines { pointer-events: none; }
+.city .gone { opacity: 0; pointer-events: none; visibility: hidden; }
+.city .top { position: absolute; left: clamp(16px, 3vw, 36px); top: clamp(12px, 2.6vh, 28px); width: min(400px, 41%); z-index: 3; }
+.city .views { display: flex; gap: 22px; font-weight: 600; white-space: nowrap; }
+.city .views button { min-height: 44px; color: var(--csoft); border-bottom: 3px solid transparent; }
+.city .views button[aria-pressed=true] { color: var(--cink); border-color: #ffc93c; }
+.city h1 { font-family: "Anek Tamil", Inter, sans-serif; font-weight: 700; font-size: clamp(28px, 3.6vw, 50px); line-height: 1.02; font-stretch: 88%; letter-spacing: -.015em; color: var(--cink); margin: 14px 0 10px; text-wrap: balance; }
+.city .sub { color: var(--csoft); font-size: 17px; max-width: 34ch; text-wrap: pretty; }
+.city .chip { margin-top: 8px; padding: 4px 12px; border-radius: 99px; background: var(--brand-tint); font-size: 14px; font-weight: 600; }
+.city .names { list-style: none; color: var(--name); }
+.city .names li { position: absolute; left: 0; top: 0; z-index: 2; transition: opacity .35s; }
+.city .names button { display: block; white-space: nowrap; line-height: 1; padding: 5px 8px 5px 0; text-align: left; }
+.city .names b { font-weight: 700; font-stretch: 88%; letter-spacing: -.01em; }
+.city .names span { font-size: 15px; font-weight: 500; color: var(--note); }
+.city .names .two span { display: block; margin-top: 3px; }
+.city .names .one span { margin-left: 9px; }
+.city .names button:hover b { text-decoration: underline; text-decoration-thickness: .07em; text-underline-offset: .12em; }
+.city .names .done b { font-weight: 400; }
+.city .names .all { font-size: 16px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.city .lines path { fill: none; stroke: var(--cink); stroke-width: 1.2; opacity: .55; }
+.city .lines .dim { opacity: .2; }
+.city .lines .hot path { opacity: 1; stroke-width: 2.4; }
+.city .lines circle { fill: var(--cink); stroke: #fff; stroke-width: 2; }
+.city .lines .more circle { fill: #7f8cc9; stroke-width: 1; }
+.city .lines .crit circle { fill: var(--red); }
+.city .lines .crit path { stroke: var(--red); opacity: .9; }
+.city .lines .done circle { fill: var(--land); stroke: var(--cink); }
+.city .lines .ring { fill: none !important; stroke: var(--red); transform-box: fill-box; transform-origin: center; animation: city-ring 2.4s ease-out infinite; }
+@keyframes city-ring { from { transform: scale(.5); opacity: 1; } to { transform: scale(3); opacity: 0; } }
+.city .foot { position: absolute; left: clamp(16px, 3vw, 36px); bottom: clamp(10px, 2.2vh, 24px); z-index: 3; width: min(350px, 41%); }
+.city .days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); height: 84px; }
+.city .days button { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; font-size: 13px; line-height: 1.2; color: var(--csoft); }
+.city .days i { display: block; width: 52%; background: var(--bar); border-radius: 2px 2px 0 0; }
+.city .days button:hover i { background: var(--note); }
+.city .days [aria-pressed=true] { color: var(--cink); font-weight: 700; }
+.city .days [aria-pressed=true] i { background: var(--cink); }
+.city .meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 14px; color: var(--csoft); font-size: 13px; line-height: 1.35; margin-top: 4px; }
+.city .meta select { min-height: 40px; font-size: 16px; font-weight: 600; color: var(--cink); background: transparent; max-width: 100%; field-sizing: content; }
+.city .meta button { text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+.city .case { position: absolute; top: 0; right: 0; bottom: 0; overflow-y: auto; padding: clamp(14px, 3vh, 28px) clamp(16px, 3vw, 40px) 28px 4px; z-index: 4; color: var(--name); transition: opacity .4s .25s; }
+.city .case .bar { display: flex; justify-content: space-between; gap: 12px; }
+.city .case .bar button { min-height: 44px; font-weight: 600; white-space: nowrap; }
+.city .case .bar button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.city .case h2 { font-family: "Anek Tamil", Inter, sans-serif; font-weight: 700; font-size: clamp(32px, 4.4vw, 60px); line-height: .98; font-stretch: 86%; letter-spacing: -.02em; color: inherit; margin: clamp(6px, 2.4vh, 26px) 0 4px; }
+.city .case .what { font-size: 21px; line-height: 1.25; font-weight: 600; margin: 12px 0 0; }
+.city .case h3 { font: 600 16px/1.4 "Anek Tamil", Inter, sans-serif; color: var(--note); margin: 20px 0 6px; }
+.city .case blockquote { margin: 0 0 10px; font-size: 18px; line-height: 1.35; max-width: 40ch; overflow-wrap: anywhere; }
+.city .case small { display: block; font-size: 14px; color: var(--note); }
+.city .case p { max-width: 44ch; }
+.city .case .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.city .case .acts button { background: #fff; color: var(--cink); border: 0; font-size: 15px; font-weight: 600; min-height: 48px; padding: 0 20px; border-radius: 24px; }
+.city .case .acts button:first-child { background: var(--cink); color: #fff; }
+@media (min-width: 640px) and (max-width: 1000px) { .city .top { width: 270px; } .city .sub { max-width: 27ch; font-size: 16px; } .city .foot { width: 36%; } }
+@media (max-width: 767px) { .city { border-radius: 0; } }
+@media (max-width: 639px) {
+  .city .top { left: 0; right: 0; top: 0; width: auto; padding: 8px 16px 12px; background: var(--land); }
+  .city h1 { font-size: 27px; margin: 8px 0 4px; }
+  .city .sub { font-size: 16px; max-width: none; }
+  .city .foot { left: 0; right: 0; bottom: 0; width: auto; padding: 10px 16px 8px; background: var(--land); }
+  .city .days { height: 62px; }
+  .city .case { left: 0; padding: 8px 16px 24px; }
+}

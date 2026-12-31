@@ -43,7 +43,7 @@ export const OfficialNotices: React.FC<{ onOpen?: (id: string, date: string) => 
   const { match } = useCategories();
   const shown = live.incidents.filter((i) => i.notice?.nature === 'notice' && !(i.feedOnly && i.longDistance) && match(i));
   return (
-    <section className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3" aria-label="Official notices">
+    <section className="p-4 card space-y-3" aria-label="Official notices">
       <div>
         <h2 className="text-sm font-bold text-[#14181F]">Official notices</h2>
         <p className="text-[11px] text-[#5A6472]">Closures, diversions and cancellations that somebody planned. A road closed by a flood is a reported problem, not a notice.</p>
@@ -52,7 +52,7 @@ export const OfficialNotices: React.FC<{ onOpen?: (id: string, date: string) => 
         <h3 className="text-xs font-bold text-[#14181F]">Reported {isToday ? 'today' : 'on this date'} ({shown.length})</h3>
         {live.loaded && shown.length === 0 && <p className="text-sm text-[#5A6472] mt-1">None{isToday ? ' so far' : ''}.</p>}
         {shown.map((i) => (
-          <div key={i.id} className="py-2 border-b border-[#DDE2E8] last:border-0">
+          <div key={i.id} className="py-2 border-b border-[#EBEBF0] last:border-0">
             <button onClick={() => onOpen?.(i.id, date)} className="text-sm font-bold underline text-left text-[#14181F]">{i.category} · {i.location}</button>
             {i.dayNote && <p className="text-xs text-[#14181F] mt-0.5">{i.dayNote}</p>}
             <NoticeDetails notice={i.notice!} />

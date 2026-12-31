@@ -20,6 +20,9 @@ interface IncidentManagementPageProps {
   onOpen: (incident: Incident) => void;
   onOpenOther: (id: string, date: string) => void;
   loading?: boolean;
+  initialSearch?: string;
+  onlyYouTube: boolean;
+  onToggleYouTube: () => void;
 }
 
 export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
@@ -30,9 +33,12 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   onOpen,
   onOpenOther,
   loading = false,
+  initialSearch,
+  onlyYouTube,
+  onToggleYouTube,
 }) => {
   const [showReport, setShowReport] = useState(false);
-  const { date, isToday, unknown } = useDay();
+  const { date } = useDay();
   const [view, setView] = useState<ListView>('');
   const more = useMoreReports();
   // a problem that fits no category waits under "More reports" until somebody files it
@@ -43,17 +49,6 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   const incidents = useMemo(() => everything.filter((i) => is(i, nature)), [everything, nature]);
   const many = (n: string) => everything.filter((i) => is(i, n) && !(i.feedOnly && i.longDistance)).length;
   const filter = <ListFilter value={view} onChange={setView} main={incidents.length} items={more.items} states={more.states} />;
-
-  // railway records of long-distance trains can be listed, but are never counted
-  const counted = incidents.filter((i) => !(i.feedOnly && i.longDistance));
-  const total = counted.length;
-  const complaints = counted.filter((i) => i.kind === 'service_issue').length;
-  const critical = counted.filter((i) => i.severity === 'CRITICAL').length;
-  const unverified = counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
-  const solid = counted.filter((i) => isSolid(i.verificationStatus)).length;
-
-  // nothing was read for this date, so nothing can be counted
-  const shown = (n: number) => (!total && unknown() ? '–' : n);
 
   const handleRowClick = (incident: Incident) => {
     onSelectIncident(incident);
@@ -88,7 +83,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1536px] mx-auto w-full">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DDE2E8]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EBEBF0]">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-[#14181F]">Incidents</h1>
           <p className="text-xs md:text-sm text-[#5A6472]">
@@ -99,14 +94,14 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={exportCsv}
-            className="px-3 py-1.5 rounded-sm border border-[#DDE2E8] bg-[#FFFFFF] hover:bg-[#F3F5F8] text-xs font-semibold text-[#14181F] flex items-center gap-1.5 transition-colors"
+            className="px-3 py-1.5 rounded-sm border border-[#EBEBF0] bg-[#FFFFFF] hover:bg-[#F5F5F7] text-xs font-semibold text-[#14181F] flex items-center gap-1.5 transition-colors"
           >
             <FileDown className="w-3.5 h-3.5 text-[#5A6472]" />
             <span>Export CSV</span>
           </button>
           <button
             onClick={() => setShowReport((v) => !v)}
-            className="px-3.5 py-1.5 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-xs font-semibold text-[#14181F] flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-sm brand hover:opacity-90 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Report a problem</span>
@@ -120,52 +115,29 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         <div className="flex flex-wrap gap-2" role="group" aria-label="Problems or notices">
           {([['', 'All'], ['problem', 'Reported problems'], ['notice', 'Official notices']] as const).map(([n, label]) => (
             <button key={n} onClick={() => setNature(n)} aria-pressed={nature === n}
-              className={`px-3 py-1.5 rounded-sm border text-xs font-semibold text-[#14181F] ${nature === n ? 'bg-[#FFC20E] border-[#FFC20E]' : 'bg-[#FFFFFF] border-[#DDE2E8] hover:bg-[#F3F5F8]'}`}>
+              className={`px-3 py-1.5 rounded-sm border text-xs font-semibold text-[#14181F] ${nature === n ? 'bg-[#14181F] border-[#14181F] !text-white' : 'bg-[#FFFFFF] border-[#EBEBF0] hover:bg-[#F5F5F7]'}`}>
               {label} ({many(n)})
             </button>
           ))}
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs text-[#5A6472] font-medium block">Incidents shown</span>
-            <span className={`${!total && unknown() ? 'text-sm' : 'text-xl lg:text-2xl'} font-bold text-[#14181F] mt-0.5 block`}>{total || unknown() || 0}</span>
-          </div>
-          {!(!total && unknown()) && <span className="text-[10px] text-[#5A6472] text-right">{total - complaints} {isToday ? 'happening now' : 'incidents'}<br />{complaints} service complaint{complaints === 1 ? '' : 's'}</span>}
-        </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs text-[#D12B1F] font-medium block">Critical</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#D12B1F] mt-0.5 block">{shown(critical)}</span>
-          </div>
-          <span className="text-[10px] text-[#D12B1F] text-right font-medium">Highest<br />severity band</span>
-        </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs text-[#C77700] font-medium block">One report</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{shown(unverified)}</span>
-          </div>
-          <span className="text-[10px] text-[#C77700] text-right font-medium">No other source<br />yet</span>
-        </div>
-        <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs text-[#0F8F47] font-medium block">Likely, strong or confirmed</span>
-            <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{shown(solid)}</span>
-          </div>
-          <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by<br />other sources</span>
-        </div>
-      </div>
-
-      
       {!view && <IncidentTable
-        listFilter={filter}
+        listFilter={
+          <>
+            <button onClick={onToggleYouTube} aria-pressed={onlyYouTube} title="Show only incidents that have a YouTube report"
+              className={`px-2.5 py-1.5 border rounded-sm text-xs font-medium ${onlyYouTube ? 'bg-[#14181F] border-[#14181F] !text-white' : 'bg-[#F5F5F7] border-[#EBEBF0]'} text-[#14181F]`}>
+              YouTube only
+            </button>
+            {filter}
+          </>
+        }
         incidents={incidents}
         onSelectIncident={handleRowClick}
         selectedIncidentId={selectedIncident?.id}
         loading={loading}
-        nothingToday={!incidents.length}
+        initialSearch={initialSearch}
+        nothingToday={!incidents.length && !onlyYouTube}
         emptyHint={<SourcesRead />}
       />}
       {!view && nature !== 'problem' && <OfficialNotices onOpen={onOpenOther} />}

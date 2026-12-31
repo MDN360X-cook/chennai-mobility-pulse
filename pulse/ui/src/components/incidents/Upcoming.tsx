@@ -22,7 +22,7 @@ export const UpcomingSection: React.FC = () => {
   const waiting = upcoming?.waiting_for_review ?? 0;
 
   return (
-    <section className="pt-3 border-t border-[#DDE2E8]" aria-label="Upcoming">
+    <section className="pt-3 border-t border-[#EBEBF0]" aria-label="Upcoming">
       <h3 className="text-xs font-bold text-[#14181F]">Upcoming ({shown.length})</h3>
       <p className="text-[11px] text-[#5A6472] mb-2">
         Announced closures and cancellations{isToday ? '' : `, as known on ${dmy(date)}`}. Not counted as incidents until a report or an official notice says they happened.
@@ -33,12 +33,12 @@ export const UpcomingSection: React.FC = () => {
       {shown.map((e) => {
         const links = e.sources.filter((s, i, a) => s.url && a.findIndex((x) => x.url === s.url) === i);
         return (
-          <div key={e.id} className="py-2 border-b border-[#DDE2E8] last:border-0">
+          <div key={e.id} className="py-2 border-b border-[#EBEBF0] last:border-0">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span className="text-sm text-[#14181F]">
                 <strong>{when(e)}</strong> · {pairLabel(e.sub_category)} · {e.place}
               </span>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-sm ${e.status === 'cancelled' ? 'bg-[#E8ECF1] text-[#5A6472]' : 'bg-[#C77700]/10 text-[#C77700]'}`}>{e.label}</span>
+              <span className={`text-xs font-semibold px-2 py-0.5 rounded-sm ${e.status === 'cancelled' ? 'bg-[#EFEFF3] text-[#5A6472]' : 'bg-[#C77700]/10 text-[#C77700]'}`}>{e.label}</span>
             </div>
             <p className="text-xs text-[#5A6472] mt-0.5">
               {links.length > 0 ? 'Source: ' : `${e.sources.length} source${e.sources.length === 1 ? '' : 's'}, no link recorded`}

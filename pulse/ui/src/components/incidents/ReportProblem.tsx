@@ -22,7 +22,7 @@ const T = {
   },
 };
 
-const field = 'w-full min-w-0 px-3 py-2 border border-[#DDE2E8] rounded-sm text-sm bg-[#FFFFFF] text-[#14181F] outline-none focus:border-[#FFC20E]';
+const field = 'w-full min-w-0 px-3 py-2 border border-[#EBEBF0] rounded-sm text-sm bg-[#FFFFFF] text-[#14181F] outline-none focus:border-[color:var(--brand-ink)]';
 
 /** The form behind "Report a problem". The person picks the category, so nothing has to guess it. */
 export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -70,12 +70,12 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   };
 
   return (
-    <form onSubmit={submit} onChange={() => msg && setMsg(null)} lang={lang} className="p-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-3">
+    <form onSubmit={submit} onChange={() => msg && setMsg(null)} lang={lang} className="p-3.5 bg-[#FFFFFF] border border-[#EBEBF0] rounded-sm space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-[#14181F]">{t.title}</h2>
         <div className="flex items-center gap-1">
           {(['en', 'ta'] as const).map((l) => (
-            <button key={l} type="button" onClick={() => setLang(l)} aria-pressed={lang === l} className={`px-2 py-0.5 text-xs rounded-sm font-medium ${lang === l ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`}>
+            <button key={l} type="button" onClick={() => setLang(l)} aria-pressed={lang === l} className={`px-2 py-0.5 text-xs rounded-sm font-medium ${lang === l ? 'bg-[#14181F] text-white' : 'bg-[#EFEFF3] text-[#5A6472] hover:text-[#14181F]'}`}>
               {l === 'en' ? 'English' : 'தமிழ்'}
             </button>
           ))}
@@ -100,7 +100,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 setStop('');
                 setMsg(null);
               }}
-              className={`px-2.5 py-1.5 text-xs rounded-sm font-medium ${main === m.id ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`}
+              className={`px-2.5 py-1.5 text-xs rounded-sm font-medium ${main === m.id ? 'bg-[#14181F] text-white' : 'bg-[#EFEFF3] text-[#5A6472] hover:text-[#14181F]'}`}
             >
               {name(m)}
             </button>
@@ -180,7 +180,7 @@ export const ReportProblem: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button disabled={busy} className="px-3.5 py-2 rounded-sm bg-[#FFC20E] hover:bg-[#E5AC00] text-[#14181F] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60">
+        <button disabled={busy} className="px-3.5 py-2 rounded-sm brand hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60">
           <Send className="w-3.5 h-3.5" /> {busy ? t.sending : t.send}
         </button>
         <p role="status" className={`text-xs ${msg ? (msg.ok ? 'text-[#0F8F47]' : 'text-[#D12B1F]') : 'text-[#5A6472]'}`}>{msg?.text ?? t.privacy}</p>

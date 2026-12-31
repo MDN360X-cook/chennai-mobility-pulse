@@ -93,20 +93,20 @@ export const HoverCard: React.FC<Props> = ({ at, box, heading, items, onOpen, on
       <ul className="max-h-[230px] overflow-y-auto px-1.5 pb-1.5">
         {items.map((i) => (
           <li key={i.id}>
-            <button onClick={() => onOpen(i.id)} className="w-full text-left px-1.5 py-1.5 rounded-sm hover:bg-[#F3F5F8] focus-visible:bg-[#F3F5F8]">
+            <button onClick={() => onOpen(i.id)} className="w-full text-left px-1.5 py-1.5 rounded-sm hover:bg-[#F5F5F7] focus-visible:bg-[#F5F5F7]">
               <span className="flex items-start gap-2">
                 <span className="mt-1 w-2.5 h-2.5 rounded-full shrink-0" style={{ background: i.colour }} />
                 <span className="min-w-0">
                   <span className="block font-bold leading-snug">{i.title}</span>
-                  <span className="block text-[11px] text-[#5A6472] leading-snug">{i.detail}</span>
-                  <span className="block mt-0.5 text-[11px]">
+                  <span className="block text-xs text-[#5A6472] leading-snug">{i.detail}</span>
+                  <span className="block mt-0.5 text-xs">
                     <span className="font-semibold" style={{ color: i.colour }}>{i.severity}</span>
                     <span className="ml-2 underline font-semibold">View details</span>
                   </span>
                 </span>
               </span>
             </button>
-            {i.maps && <a href={i.maps.url} target="_blank" rel="noreferrer" className="ml-6 mb-1 inline-block text-[11px] underline">{i.maps.label}</a>}
+            {i.maps && <a href={i.maps.url} target="_blank" rel="noreferrer" className="ml-6 mb-1 inline-block text-xs underline">{i.maps.label}</a>}
           </li>
         ))}
       </ul>

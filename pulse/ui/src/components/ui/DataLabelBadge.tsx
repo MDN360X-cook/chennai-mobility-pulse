@@ -14,7 +14,7 @@ export const DataLabelBadge: React.FC<DataLabelBadgeProps> = ({ label, size = 's
       case 'UNVERIFIED CLAIM':
         return 'text-[#C77700] border-[#C77700]/35 bg-[#C77700]/10';
       default:
-        return 'text-[#5A6472] border-[#DDE2E8] bg-[#E8ECF1]';
+        return 'text-[#5A6472] border-[#EBEBF0] bg-[#EFEFF3]';
     }
   };
 

@@ -14,13 +14,13 @@ export const StillInForce: React.FC<{ onOpen?: (id: string, date: string) => voi
   const shown = inForce.filter((e) => match({ sub: e.sub_category }));
   if (shown.length === 0) return null;
   return (
-    <details className="pt-3 border-t border-[#DDE2E8]">
+    <details className="pt-3 border-t border-[#EBEBF0]">
       <summary className="text-xs font-bold text-[#14181F] cursor-pointer">Still in force ({shown.length})</summary>
       <p className="text-[11px] text-[#5A6472] mt-1 mb-2">
         Notices that {isToday ? 'are' : 'were'} still valid, but were not reported again on this day. Not counted in the numbers of the day.
       </p>
       {shown.map((e) => (
-        <div key={e.id} className="py-2 border-b border-[#DDE2E8] last:border-0">
+        <div key={e.id} className="py-2 border-b border-[#EBEBF0] last:border-0">
           <p className="text-sm text-[#14181F]">
             {onOpen ? (
               <button onClick={() => onOpen(String(e.id), e.last_reported)} className="font-bold underline text-left">{pairLabel(e.sub_category)} · {e.place}</button>

@@ -55,25 +55,29 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
   }, [days, query]);
 
   const series = trends?.days ?? [];
-  const maxIncidents = Math.max(1, ...series.map((d) => d.incidents));
-  const maxReports = Math.max(1, ...series.map((d) => d.reports));
+  // incidents and reports share one scale, so that their bars can be compared
+  const maxDay = Math.max(1, ...series.map((d) => Math.max(d.incidents, d.reports)));
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2500, 5000].find((x) => maxDay / x <= 4) ?? Math.ceil(maxDay / 4);
+  const top = Math.ceil(maxDay / step) * step;
+  const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
   const sortedLocalities = useMemo(
     () => [...localities].sort((a, b) => (areaSort === 'count' ? b.incidents - a.incidents : b.avg_severity - a.avg_severity)),
     [localities, areaSort],
   );
   const maxLoc = Math.max(1, ...localities.map((l) => l.incidents));
 
-  const people = incidents.filter((i) => !i.feedOnly);
   const byCategory = tally(incidents, (i) => i.sub ?? i.categoryRaw);
   const byStatus = tally(incidents, (i) => i.verificationStatus) as [VerificationStatus, number][];
-  const byLanguage = tally(people, (i) => i.aiInterpretation.detectedLanguage);
-  const bySentiment = tally(people, (i) => i.aiInterpretation.infrastructureSentiment);
   // change per subcategory between the two halves of the window
   const change = Object.fromEntries((trends?.sub_change ?? []).map((c) => [c.category, c]));
 
+  const people = incidents.filter((i) => !i.feedOnly);
+  const byLanguage = tally(people, (i) => i.aiInterpretation.detectedLanguage);
+  const bySentiment = tally(people, (i) => i.aiInterpretation.infrastructureSentiment);
+
   return (
     <div className="space-y-4">
-      <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center gap-2.5 text-xs text-[#5A6472]">
+      <div className="py-2.5 px-3.5 card flex items-center gap-2.5 text-xs text-[#5A6472]">
         <span className="leading-snug">
           <strong className="text-[#14181F]">What these numbers are:</strong> counts of reports and incidents from the sources we collect, not measured traffic.
           Copied posts are merged, so many posts about one flooded subway count as one incident. Incidents known only from a railway record are excluded from history.
@@ -82,7 +86,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
       {error && <div className="p-3 bg-[#D12B1F]/10 border border-[#D12B1F]/30 rounded-sm text-xs text-[#D12B1F]">Could not load analytics: {error}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-        <div className="lg:col-span-7 p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="lg:col-span-7 p-4 card flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
@@ -93,7 +97,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
               </div>
               <div className="flex items-center gap-3 text-xs text-[#5A6472]">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-[#FFC20E] rounded-xs" />
+                  <span className="w-2.5 h-2.5 bg-[#14181F] rounded-xs !text-white" />
                   <strong className="text-[#14181F]">Incidents</strong>
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -102,19 +106,36 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 </span>
               </div>
             </div>
-            <div className="h-56 flex items-end gap-1.5 pt-4 border-b border-[#DDE2E8]">
-              {series.map((d) => (
-                <div key={d.date} className="flex-1 flex flex-col items-center h-full justify-end group min-w-0" title={d.recorded === false ? 'Not recorded' : undefined}>
-                  <div className="w-full flex items-end justify-center gap-0.5 h-[170px]">
-                    <div style={{ height: `${(d.reports / maxReports) * 160}px` }} className="w-1/3 bg-[#E3E8EE] group-hover:bg-[#C9D0D9] rounded-t-xs" title={`${d.reports} reports`} />
-                    <div style={{ height: `${(d.incidents / maxIncidents) * 160}px` }} className="w-1/2 bg-[#FFC20E] group-hover:bg-[#E5AC00] rounded-t-xs" title={`${d.incidents} incidents`} />
+            <div className="relative pl-7 pt-2">
+              {series.length > 0 && (
+                <div className="absolute inset-x-0 top-2 h-[270px]" aria-hidden="true">
+                  {ticks.map((t) => (
+                    <div key={t} className="absolute inset-x-0 flex items-center" style={{ bottom: `${(t / top) * 100}%`, height: 0 }}>
+                      <span className="w-6 pr-1.5 text-right text-xs text-[#5A6472]">{t}</span>
+                      <span className={`flex-1 border-t ${t ? 'border-[#EBEBF0]' : 'border-[#C9D0D9]'}`} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            <div className={`relative flex items-end ${days > 30 ? 'gap-px' : 'gap-0.5 sm:gap-1.5'}`}>
+              {series.map((d, i) => (
+                <div key={d.date} className="flex-1 flex flex-col items-center justify-end group min-w-0" title={d.recorded === false ? `${d.date}: not recorded` : `${d.date}: ${d.incidents} incidents, ${d.reports} reports`}>
+                  <div className={`w-full flex items-end justify-center h-[270px] ${days > 30 ? '' : 'gap-0.5'}`}>
+                    <div style={{ height: `${(d.reports / top) * 100}%` }} className="flex-1 max-w-5 bg-[#C9D0D9] group-hover:bg-[#9AA4B2] rounded-t-xs" />
+                    <div style={{ height: `${(d.incidents / top) * 100}%` }} className="flex-1 max-w-5 bg-[#14181F] group-hover:opacity-90 rounded-t-xs !text-white" />
                   </div>
-                  <span className="text-[10px] font-medium text-[#5A6472] mt-1.5 block truncate">
-                    {d.recorded === false ? <span className="text-[#9AA4B2]" aria-label={`${d.date}, not recorded`}>–</span> : days <= 14 ? new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : d.date.slice(5)}
+                  <span className="relative h-9 w-full mt-1.5 text-xs text-[#5A6472]">
+                    {(series.length - 1 - i) % (days <= 7 ? 1 : days <= 14 ? 2 : days <= 30 ? 5 : 15) === 0 && (
+                      <span className="absolute left-1/2 -translate-x-1/2 text-center leading-tight whitespace-nowrap">
+                        {new Date(d.date + 'T00:00:00').getDate()}<br />{new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short' })}
+                      </span>
+                    )}
+                    {d.recorded === false && <span className="sr-only">{d.date}, not recorded</span>}
                   </span>
                 </div>
               ))}
               {series.length === 0 && !error && <span className="text-xs text-[#5A6472] pb-4">Loading…</span>}
+            </div>
             </div>
           </div>
           <div className="mt-3 flex items-center justify-between text-xs text-[#5A6472]">
@@ -127,7 +148,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           </div>
         </div>
 
-        <div className="lg:col-span-5 p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex flex-col justify-between">
+        <div className="lg:col-span-5 p-4 card flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
@@ -136,7 +157,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 </h3>
                 <p className="text-xs text-[#5A6472]">Localities with reported incidents</p>
               </div>
-              <div className="flex items-center gap-1 bg-[#E8ECF1] p-0.5 rounded-sm text-[11px] font-medium text-[#5A6472]">
+              <div className="flex items-center gap-1 bg-[#EFEFF3] p-0.5 rounded-sm text-xs font-medium text-[#5A6472]">
                 {(['count', 'severity'] as const).map((k) => (
                   <button
                     key={k}
@@ -154,15 +175,15 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[#14181F] font-semibold">
                       {loc.place}
-                      {loc.hotspot && <span className="ml-1.5 text-[10px] font-semibold px-1.5 rounded-sm bg-[#D12B1F]/10 text-[#D12B1F]">repeat area</span>}
+                      {loc.hotspot && <span className="ml-1.5 text-[11px] font-semibold px-1.5 rounded-sm bg-[#D12B1F]/10 text-[#D12B1F]">repeat area</span>}
                     </span>
                     <span className="font-medium text-[#14181F]">
-                      {loc.incidents} inc
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm ml-1 bg-[#E8ECF1] text-[#14181F]">severity {loc.avg_severity}</span>
+                      {loc.incidents} incident{loc.incidents === 1 ? '' : 's'}
+                      <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-sm ml-1 bg-[#EFEFF3] text-[#14181F]">severity {loc.avg_severity}</span>
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-[#F3F5F8] rounded-full overflow-hidden border border-[#DDE2E8]">
-                    <div style={{ width: `${(loc.incidents / maxLoc) * 100}%` }} className={`h-full rounded-full ${loc.avg_severity >= 70 ? 'bg-[#D12B1F]' : 'bg-[#FFC20E]'}`} />
+                  <div className="w-full h-2 bg-[#F5F5F7] rounded-full overflow-hidden border border-[#EBEBF0]">
+                    <div style={{ width: `${(loc.incidents / maxLoc) * 100}%` }} className={`h-full rounded-full ${loc.avg_severity >= 70 ? 'bg-[#D12B1F]' : 'bg-[#14181F] !text-white'}`} />
                   </div>
                 </div>
               ))}
@@ -170,12 +191,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
             </div>
           </div>
           {wards && (
-            <p className="mt-3 pt-2 border-t border-[#DDE2E8] text-xs text-[#5A6472]">
+            <p className="mt-3 pt-2 border-t border-[#EBEBF0] text-xs text-[#5A6472]">
               By ward: {wards.wards.length ? <strong className="text-[#14181F]">{wards.wards.slice(0, 5).map((w) => `${w.ward} (${w.incidents})`).join('; ')}</strong> : 'none yet'}.
               {wards.without_ward > 0 && ` ${wards.without_ward} more have only an area or a road, so their ward is not known.`}
             </p>
           )}
-          <div className="mt-3 pt-2 border-t border-[#DDE2E8] text-xs text-[#5A6472] flex items-center justify-between">
+          <div className="mt-3 pt-2 border-t border-[#EBEBF0] text-xs text-[#5A6472] flex items-center justify-between">
             <span>
               Most affected: <strong className="text-[#14181F]">{[...localities].sort((a, b) => b.score - a.score)[0]?.place ?? 'none yet'}</strong>
             </span>
@@ -186,13 +207,13 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="p-4 card">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
               Issue categories
             </h3>
-            <span className="text-[11px] text-[#5A6472]">{when}</span>
+            <span className="text-xs text-[#5A6472]">{when}</span>
           </div>
           <div className="space-y-2">
             {byCategory.map(([cat, n]) => {
@@ -202,12 +223,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
                 <div key={cat} className="text-xs">
                   <div className="flex items-center justify-between mb-1 text-[#14181F]">
                     <span className="truncate" title={pairLabel(cat)}>{pairLabel(cat)}</span>
-                    <span className="font-semibold text-[#5A6472] text-[11px]">
+                    <span className="font-semibold text-[#5A6472] text-xs">
                       {n}
                       {pct != null && <span className={pct > 0 ? 'text-[#D12B1F]' : 'text-[#0F8F47]'}> {pct > 0 ? '+' : ''}{pct}%</span>}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[#F3F5F8] rounded-full overflow-hidden border border-[#DDE2E8]">
+                  <div className="w-full h-1.5 bg-[#F5F5F7] rounded-full overflow-hidden border border-[#EBEBF0]">
                     <div style={{ width: `${(n / Math.max(1, incidents.length)) * 100}%`, backgroundColor: mainColour(mainOf(cat)) }} className="h-full rounded-full" />
                   </div>
                 </div>
@@ -217,16 +238,16 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           </div>
         </div>
 
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+        <div className="p-4 card">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
               Verification mix
             </h3>
-            <span className="text-[11px] text-[#5A6472]">{when}</span>
+            <span className="text-xs text-[#5A6472]">{when}</span>
           </div>
           <div className="space-y-2">
             {byStatus.map(([st, n]) => (
-              <div key={st} className="flex items-center justify-between text-xs p-1.5 rounded-sm bg-[#F3F5F8] border border-[#DDE2E8]">
+              <div key={st} className="flex items-center justify-between text-xs p-1.5 rounded-sm bg-[#F5F5F7] border border-[#EBEBF0]">
                 <span className="flex items-center gap-2 text-[#14181F]">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: STATUS_COLORS[st] }} />
                   {VERIFICATION_LABEL[st]}
@@ -239,7 +260,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
           <p className="text-[11px] text-[#5A6472] mt-2 leading-snug">Strong: 3 or more sources agree, or 2 and measured data. Likely: 2 sources, or several people on different days.</p>
         </div>
 
-        <div className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm">
+        <div className="p-4 card">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-[#14181F] flex items-center gap-1.5">
               Language and tone of reports
@@ -251,7 +272,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
               <span className="text-[11px] text-[#5A6472] block mb-1">Language</span>
               <div className="flex flex-wrap gap-1.5">
                 {byLanguage.map(([l, n]) => (
-                  <span key={l} className="px-2 py-0.5 rounded-sm bg-[#E8ECF1] text-[#14181F]">
+                  <span key={l} className="px-2 py-0.5 rounded-sm bg-[#EFEFF3] text-[#14181F]">
                     {l} <strong>{n}</strong>
                   </span>
                 ))}
@@ -261,7 +282,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({ days, incident
               <span className="text-[11px] text-[#5A6472] block mb-1">Sentiment (most common per incident)</span>
               <div className="flex flex-wrap gap-1.5">
                 {bySentiment.map(([l, n]) => (
-                  <span key={l} className="px-2 py-0.5 rounded-sm bg-[#E8ECF1] text-[#14181F]">
+                  <span key={l} className="px-2 py-0.5 rounded-sm bg-[#EFEFF3] text-[#14181F]">
                     {l} <strong>{n}</strong>
                   </span>
                 ))}
