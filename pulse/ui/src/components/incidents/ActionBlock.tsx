@@ -4,11 +4,11 @@ import { getJSON, getReviewer, postChange } from '../../api/LiveData';
 import { fmtTime } from '../../api/adapter';
 import { useToast } from '../ui/Toast';
 
-type Field = 'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'spot';
+type Field = 'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'nature' | 'spot';
 interface Full {
   steps: { step: string; now: boolean; at: string | null; actor: string | null; note: string | null }[];
   history: { field: Field; label: string; original: string | null; value: string | null; actor: string; at: string; reason: string | null }[];
-  options: { agencies: string[]; levels: string[]; terms: Record<string, string>; categories: { id: string; label: string }[]; places: string[] };
+  options: { agencies: string[]; levels: string[]; terms: Record<string, string>; natures: Record<string, string>; categories: { id: string; label: string }[]; places: string[] };
   proof: { id: number; file: string | null; note: string | null; lat: number | null; lon: number | null; point_from: string | null; actor: string; at: string }[];
 }
 
@@ -104,11 +104,13 @@ export const ActionBlock: React.FC<{ incident: Incident; onChanged?: () => void 
     place: o.places.map((x) => ({ id: x, label: x })),
     agency: o.agencies.map((x) => ({ id: x, label: x })),
     term: Object.entries(o.terms).map(([k, v]) => ({ id: k, label: v })),
+    nature: Object.entries(o.natures).map(([k, v]) => ({ id: k, label: v })),
   };
   const level = incident.severity[0] + incident.severity.slice(1).toLowerCase();
   const rows: { f: Field; name: string; now: string; id: string; hint?: string }[] = [
     { f: 'agency', name: 'Send to', now: [a.agency, a.agency_note].filter(Boolean).join(', '), id: o.agencies.includes(a.agency) ? a.agency : '', hint: a.agency_set ? `Suggested: ${a.agency_suggested}` : `Suggested. ${a.agency_why}.` },
     { f: 'term', name: 'Kind of work', now: o.terms[a.term], id: a.term, hint: a.term_set ? undefined : `Suggested: ${a.term_why}.` },
+    { f: 'nature', name: 'Planned or not', now: o.natures[incident.notice?.nature ?? 'problem'], id: incident.notice?.nature ?? 'problem', hint: incident.notice ? `${incident.notice.why}.` : undefined },
     { f: 'priority', name: 'Priority', now: level, id: level },
     { f: 'category', name: 'Category', now: incident.category, id: incident.subCategory ?? '' },
     { f: 'place', name: 'Place', now: incident.location, id: o.places.includes(incident.location) ? incident.location : '' },

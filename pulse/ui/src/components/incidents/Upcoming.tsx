@@ -3,6 +3,7 @@ import { PlannedEvent, useLive } from '../../api/LiveData';
 import { dmy, useDay } from '../../api/Day';
 import { pairLabel, useCategories } from '../../api/Categories';
 import { fmtTime } from '../../api/adapter';
+import { NoticeDetails } from './OfficialNotices';
 
 const weekday = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
 const when = (e: PlannedEvent) =>
@@ -21,8 +22,8 @@ export const UpcomingSection: React.FC = () => {
   const waiting = upcoming?.waiting_for_review ?? 0;
 
   return (
-    <section className="p-4 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm" aria-label="Upcoming">
-      <h2 className="text-sm font-bold text-[#14181F]">Upcoming</h2>
+    <section className="pt-3 border-t border-[#DDE2E8]" aria-label="Upcoming">
+      <h3 className="text-xs font-bold text-[#14181F]">Upcoming ({shown.length})</h3>
       <p className="text-[11px] text-[#5A6472] mb-2">
         Announced closures and cancellations{isToday ? '' : `, as known on ${dmy(date)}`}. Not counted as incidents until a report or an official notice says they happened.
       </p>
@@ -50,6 +51,7 @@ export const UpcomingSection: React.FC = () => {
               {links.length > 3 && ` and ${links.length - 3} more`}
               {e.sources[0] && ` · first announced ${fmtTime(e.sources[0].posted_at)}`}
             </p>
+            {e.notice && <NoticeDetails notice={e.notice} dates={false} />}
             {e.note && <p className="text-xs text-[#C77700] mt-0.5">{e.note}.</p>}
             {e.history.length > 1 && <p className="text-xs text-[#5A6472] mt-0.5">History: {e.history.map((h) => h.what).join(' → ')}</p>}
           </div>

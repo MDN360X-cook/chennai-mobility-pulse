@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import action, severity, split, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import action, severity, split, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, notices, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -152,6 +152,9 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
             d["lat"], d["lon"] = d["facts"]["lat"], d["facts"]["lon"]
         d["category_label"] = taxonomy.label(d["sub_category"] or d["category"])
         d["planned"] = planned.for_incident(con, d["id"])      # the notice that announced it, if any
+        told = d["reports"] if d["n_reports"] <= 20 else notices._reports(con, d["id"], until)
+        d["notice"] = notices.view(con, {**dict(inc), "sub_category": d["sub_category"]}, told)      # planned by somebody, or a problem that was reported
+        d["related"] = notices.linked(con, d["id"], d["related"])
         d["timetable"] = places.timetable(d["route_no"]) if d["main_category"] == "mtc_bus" and d["route_no"] else None      # the MTC route line and how often it should run
         d["reach"] = people.reach(con, d["id"])                # different people, shares and publishers, counted apart
         d["work_planned"] = kept.work_for(con, d, projects)    # shown in the report of the incident, not on the main page
@@ -1124,7 +1127,7 @@ def api_day(date: str):
 def api_in_force(date: str = ""):
     """Notices still valid on a date on which nobody reported them again. Not in the main list, not in its numbers."""
     on = _date(date)
-    return _with_db(lambda c: {"items": days.still_in_force(c, on)})
+    return _with_db(lambda c: {"items": [{**i, "notice": notices.by_id(c, i["id"], pipeline._until(on).isoformat())} for i in days.still_in_force(c, on)]})
 
 @app.get("/api/more")
 def api_more(date: str = ""):

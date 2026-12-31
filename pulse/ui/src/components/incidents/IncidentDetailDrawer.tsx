@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
 import { ActionBlock } from './ActionBlock';
+import { NoticeDetails } from './OfficialNotices';
 import { NotSupport, NotThisIncident, TakenOut } from './NotThis';
 import { CopyButton, Description, FactsBlock, messageOf } from './Facts';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, dateRange, fmtTime, sourceName, statusText } from '../../api/adapter';
@@ -412,6 +413,13 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
         {activeTab === 'overview' && (
           <div className="space-y-5">
             {incident.facts && <FactsBlock facts={incident.facts} place={incident.location} />}
+            {incident.notice?.nature === 'notice' && (
+              <section aria-label="Official notice" className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-sm">
+                <span className="font-bold text-[#14181F]">Official notice</span>
+                <p className="text-xs text-[#5A6472]">{incident.notice.why}. If that is wrong, change "Planned or not" under Action.</p>
+                <NoticeDetails notice={incident.notice} />
+              </section>
+            )}
             <CopyButton text={() => messageOf(incident)} label="Copy for WhatsApp" />
             <div className="grid grid-cols-3 gap-3.5">
               <div className="p-4 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm">

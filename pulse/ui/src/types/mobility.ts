@@ -131,7 +131,7 @@ export interface OfficialAction {
   term_why: string;
   term_set: boolean;
   step: string;
-  changes: Partial<Record<'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'spot', { label: string; value: string | null; original: string | null; actor: string; at: string; reason: string | null }>>;
+  changes: Partial<Record<'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'nature' | 'spot', { label: string; value: string | null; original: string | null; actor: string; at: string; reason: string | null }>>;
 }
 
 /** A report a reviewer took out of an incident ("Not this incident"). */
@@ -146,6 +146,14 @@ export interface TakenOutReport {
   undone_at: string | null;
   text: string;
   url: string | null;
+}
+
+/** what the sources say about a notice; null or empty where they do not say */
+export interface NoticeFacts {
+  ordered_by?: string | null;
+  start?: string | null;
+  end?: string | null;
+  alternatives?: { text: string; url: string | null }[];
 }
 
 export interface Incident {
@@ -199,6 +207,8 @@ export interface Incident {
   toStop?: string | null;
   startDate?: string | null;        // YYYY-MM-DD, Chennai date, when a notice gives one
   endDate?: string | null;
+  /** planned by somebody (official notice) or a problem that was reported, with the reason */
+  notice: (NoticeFacts & { nature: 'notice' | 'problem'; label: string; why: string }) | null;
   /** the notice that announced it, when there was one */
   announced: { on: string; url: string | null; changes: string[] } | null;
   dayNote: string;                  // "Continuing, day 3" in the record of the chosen date

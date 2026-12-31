@@ -7,8 +7,7 @@ import { useBoundary } from '../api/boundary';
 import { useLive } from '../api/LiveData';
 import { dmy, useDay } from '../api/Day';
 import { ReportProblem } from '../components/incidents/ReportProblem';
-import { StillInForce } from '../components/incidents/StillInForce';
-import { UpcomingSection } from '../components/incidents/Upcoming';
+import { OfficialNotices } from '../components/incidents/OfficialNotices';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ago, isSolid, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
@@ -68,6 +67,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     .sort((a, b) => b.priorityScore - a.priorityScore)
     .slice(0, 4);
 
+  const notices = counted.filter((i) => i.notice?.nature === 'notice').length;
   const top = needsAttentionIncidents[0];
   const week = live.trends?.days.slice(-7) ?? [];
 
@@ -115,7 +115,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <span className="text-xs text-[#5A6472] block">{isToday ? 'Active incidents' : 'Incidents on this date'}</span>
           <span className={`${!counted.length && unknown() ? 'text-lg' : 'text-3xl'} font-bold text-[#14181F] leading-tight block`}>{counted.length || unknown() || 0}</span>
           <span className="text-[11px] text-[#5A6472]">
-            {counted.length - complaints} {isToday ? 'happening now' : 'incidents'}, {complaints} service complaint{complaints === 1 ? '' : 's'}{records > 0 && ` · ${records} from railway records only`}{counted.length !== all.length && ` · of ${all.length} in all categories`}
+            {counted.length > 0 && `${counted.length - notices} reported problem${counted.length - notices === 1 ? '' : 's'}, ${notices} official notice${notices === 1 ? '' : 's'} · `}{counted.length - complaints} {isToday ? 'happening now' : 'incidents'}, {complaints} service complaint{complaints === 1 ? '' : 's'}{records > 0 && ` · ${records} from railway records only`}{counted.length !== all.length && ` · of ${all.length} in all categories`}
           </span>
         </div>
         <div className="px-4 py-3">
@@ -274,8 +274,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      <StillInForce onOpen={onOpenOther} />
-      <UpcomingSection />
+      <OfficialNotices onOpen={onOpenOther} />
 
       {/* 4. What is changing */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

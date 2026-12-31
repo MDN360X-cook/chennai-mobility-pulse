@@ -1320,6 +1320,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_notices.py` | Official notice or reported problem, who ordered it, dates, alternatives, links to effects, an official's change |
 | `test_split.py` | One wrong report taken out (separate, move, set aside), undo, never joined again, support refused, blockade words, day lists |
 | `test_action.py` | Severity from damage and frequency, official changes against later fetches, proof, agency, quick or long-term, work steps |
 | `test_assess.py` | Severity engines, unknown handling, weights sum to 100 |
@@ -1422,6 +1423,16 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part B12: official notices and reported problems, 31 Dec 2026 (on; no stored data changed)
+
+- **Planned or not planned** (`notices.py`), worked out when a page is opened, without AI. A road closed by a flood is a problem; a road closed for metro work is a notice. It is a notice only when a report shows a plan: an official notice, planned work or an event as the reason, dates given beforehand, or an agency that announced it. Otherwise it is a reported problem.
+- **Nothing leaves a day's list.** The Incidents page has "All / Reported problems / Official notices" with separate counts; the Overview gives both numbers. The category filter works on all of them.
+- **"Official notices" box** (Overview, Incidents, Briefing): reported on this date, Still in force, and Upcoming, which moved here.
+- **Who ordered it, dates, alternatives** are copied from the reports and from article parts already read. What they do not say is "Not stated in the source". The name of an agency alone ("for metro rail work") is not an order.
+- **Links:** a notice and an effect are linked only when a report says so. Links between two problems are unchanged.
+- **An official can change it:** "Planned or not" in the Action block, with name and reason, and it can be taken back.
+- The CSV has two new last columns, `Nature` and `OrderedBy`. Railway running records do not say why a train was cancelled, so they stay reported problems.
 
 ### Part B10b: one wrong report taken out of an incident, 31 Dec 2026 (on; four stored reports moved after approval)
 

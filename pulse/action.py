@@ -10,9 +10,10 @@ import pipeline as p
 import taxonomy as tx
 import cma
 
-FIELDS = {"priority": "Priority", "category": "Category", "place": "Place", "description": "Description", "agency": "Send to", "term": "Quick fix or long-term", "spot": "Exact spot"}
+FIELDS = {"priority": "Priority", "category": "Category", "place": "Place", "description": "Description", "agency": "Send to", "term": "Quick fix or long-term", "nature": "Planned or not", "spot": "Exact spot"}
 LEVELS = ("Critical", "High", "Medium", "Low")
 TERMS = {"quick": "Quick fix", "long": "Long-term"}
+NATURES = {"notice": "Official notice (planned)", "problem": "Reported problem (not planned)"}
 STEPS = ("New", "Confirmed", "Site visited", "Solution planned", "Closed")
 PLANNING = tx.PLANNING
 AGENCIES = ("MTC", PLANNING, "CMRL", "Southern Railway", "GCTP", "Traffic Police of that area", "GCC", "Local body", "State Highways", "NHAI")
@@ -129,6 +130,11 @@ def change(con, inc_id, field, value, actor, reason):
         if value not in options(con, inc)["agencies"]:
             raise ActionError("Choose an agency from the list.")
         was, cols = suggest(con, dict(inc))["agency"], {"authority": value}
+    elif field == "nature":
+        if value not in NATURES:
+            raise ActionError("Choose official notice or reported problem.")
+        import notices
+        was, cols = notices.by_id(con, inc_id)["nature"], {}
     else:
         if value not in TERMS:
             raise ActionError("Choose quick fix or long-term.")
@@ -390,14 +396,14 @@ def view(con, inc, where=None):
 
 
 def show(field, v):
-    return tx.label(v) if field == "category" and v in tx.SUBS else TERMS.get(v, v) if field == "term" else v
+    return tx.label(v) if field == "category" and v in tx.SUBS else TERMS.get(v, v) if field == "term" else NATURES.get(v, v) if field == "nature" else v
 
 
 def options(con, inc):
     import roads
     try: body = (roads.for_incident(con, dict(inc)) or {}).get("body")
     except Exception: body = None
-    return {"agencies": [*AGENCIES, *([body] if body and body not in AGENCIES and body != "Chennai Corporation" else [])], "levels": LEVELS, "terms": TERMS,
+    return {"agencies": [*AGENCIES, *([body] if body and body not in AGENCIES and body != "Chennai Corporation" else [])], "levels": LEVELS, "terms": TERMS, "natures": NATURES,
             "categories": [{"id": s["id"], "label": tx.label(s["id"])} for m in tx.mains() for s in tx.subs_of(m["id"])],
             "places": sorted({g["name"] for g in p.GAZ.places})}
 

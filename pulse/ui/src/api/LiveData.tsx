@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Hotspot, Incident, SourceHealth } from '../types/mobility';
+import { Hotspot, Incident, NoticeFacts, SourceHealth } from '../types/mobility';
 import { useCategories } from './Categories';
 import { useDay } from './Day';
 import { BackendCluster, BackendIncident, toHotspots, toIncident, withRelated } from './adapter';
@@ -66,6 +66,7 @@ export interface PlannedEvent {
   summary: string;
   sources: { source: string; url: string; posted_at: string; says: string; text: string | null }[];
   history: { at: string; what: string }[];
+  notice?: NoticeFacts;
 }
 /** A notice that is still valid on a date on which nobody reported it again */
 export interface InForce {
@@ -74,6 +75,7 @@ export interface InForce {
   place: string;
   valid_till: string | null;
   last_reported: string;
+  notice?: NoticeFacts;
   title: string;
   url: string | null;
 }
