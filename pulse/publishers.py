@@ -65,7 +65,7 @@ def listed(items):
 # ---------------------------------------------------------------- what several publishers state in their own words
 CAUSES = {"metro work": r"metro|மெட்ரோ", "construction or repair work": r"construct|road ?work|repair|maintenance|renovat|yard|கட்டுமான|சீரமைப்பு|பராமரிப்பு|பணி(?:கள்|க்காக|யால்)?(?![\u0b80-\u0bff])",
           "a collision": r"collid|collision|head-?on|ram(?:s|med)\b|crash|மோதி|மோதல்|மோதிய", "drunk driving": r"drunk|drink[- ]driv|intoxicat|போதை", "a derailment": r"derail|தடம் ?புர",
-          "a breakdown": r"break ?down|broke down|பழுது", "rain": r"\brain|மழை", "a burst pipe or sewage": r"sewage|sewer|pipe|கழிவுநீர்|குழாய்"}
+          "a breakdown": r"break ?down|broke down|பழுது", "rain": r"\brain|மழை", "a burst pipe or sewage": r"sewage|sewer|septic|pipe|கழிவு ?நீர்|குழாய்"}
 CAUSES = {k: re.compile(v, re.I) for k, v in CAUSES.items()}
 
 

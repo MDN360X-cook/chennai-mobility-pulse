@@ -17,6 +17,7 @@ import {
   SourcePlatform,
   VerificationStatus,
   OfficialAction,
+  TakenOutReport,
   PlannedWork,
   Reach,
   Timetable,
@@ -26,6 +27,7 @@ import { mainOf, pairLabel, shortLabel } from './Categories';
 // ---------------------------------------------------------------- backend shapes (only the fields we read)
 export interface BackendReport {
   source: string;
+  source_id?: string;
   text: string;
   url?: string;
   posted_at?: string;
@@ -103,6 +105,7 @@ export interface BackendIncident {
   trend?: { label: string } | null;
   impact?: { level: string; factors: string[] };
   rank?: number;
+  taken_out?: TakenOutReport[];
   severity_why?: { text: string; band: string } | null;
   priority_set?: boolean;
   action?: OfficialAction | null;
@@ -220,6 +223,8 @@ function toEvidence(inc: BackendIncident, r: BackendReport, idx: number): Eviden
   const copy = r.relation && r.relation !== 'original';
   return {
     id: `${inc.id}-${idx}`,
+    source: r.source,
+    sourceId: r.source_id,
     sourceText: r.text,
     sourceName:
       isYouTube(r) && r.source === 'news'
@@ -277,6 +282,13 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
         type: 'verification',
       },
     });
+  });
+  (inc.taken_out ?? []).forEach((t) => {
+    const out = t.was_in === inc.id;
+    const where = t.mode === 'not_mobility' ? 'set aside, not a mobility problem' : out ? `now in #${t.went_to}` : `it was in #${t.was_in}`;
+    const said = (event: string, at: string) => ev.push({ at, item: { timestamp: fmtTime(at), event, actor: t.actor, type: 'action' } });
+    said(`${out ? 'Report taken out' : 'Report moved here'}: "${t.text}" (${where})${t.reason ? `. ${t.reason}` : ''}`, t.at);
+    if (t.undone_at) said(`Undone: "${t.text}" was put back in #${t.was_in}`, t.undone_at);
   });
   if (inc.status_note) {
     ev.push({ at: inc.last_seen, item: { timestamp: fmtTime(inc.last_seen), event: inc.status_note, actor: 'Status tracker', type: 'action' } });
@@ -372,6 +384,7 @@ export function toIncident(inc: BackendIncident): Incident {
     severityWhy: whySevere(inc),
     subCategory: inc.sub_category,
     action: inc.action ?? null,
+    takenOut: inc.taken_out ?? [],
     priorityScore: Math.max(0, Math.min(100, Math.round(inc.rank ?? inc.severity ?? 0))),
     confidenceScore: Math.round((inc.verify_confidence ?? 0) * 100),
     verificationStatus: verification,

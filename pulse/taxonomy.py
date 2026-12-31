@@ -216,7 +216,10 @@ ACCIDENT = _rx(r"accident|crash|collision|collid|விபத்து|\bhit by\
 DERAIL = _rx(r"derail|தடம் ?புர")
 SIGNAL = _rx(r"signals?|சிக்னல்")
 FAULT = _rx(r"not work|fail|fault|snag|glitch|broke|out of order|\boff\b|work (aagala|agala|aagale|illa)|dead|problem|disrupt|technical|பழுத|கோளாறு|வேலை செய்யவில்லை|இயங்கவில்லை|செயல்படவில்லை")
-WATER_RX = _rx(r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|சூழ்)|தேங்கி.{0,12}நீர்")
+WATER_RX = _rx(r"waterlog|flood|thanni|water stagn|knee.deep|inundat|தண்ணீர்|வெள்ளம்|நீர்.{0,12}(தேங்|தேக்க|சூழ்)|தேங்கி.{0,12}நீர்")
+PROTEST = re.compile(r"(?<!ரயில் )மறியல்|\b(?:road|rasta|street)[ -]?rokk?o\b|\broad blockade\b|\bblockade (?:of|on|at) (?:the )?[^.|]{0,40}\b(?:road|highway|bypass|nh)\b"
+                     r"|\b(?:residents|villagers|public|people|protest\w*|agitat\w*)\b[^.|]{0,40}\bblock(?:ed|ing|ade)?\b[^.|]{0,30}\b(?:road|highway|traffic|bypass|gst)\b", re.I)      # a road blocked by people, on purpose
+BLOCKADE = "road_closed"                                  # where such a blockade is filed until it has a subcategory of its own
 CLOSED = _rx(r"road (is |was |are )?(block|clos|shut)|closure|\b(flyover|bridge|subway|underpass|road)\b.{0,40}\b(closed|shut|close)\b|\bclosed\b.{0,25}\b(flyover|bridge|subway|underpass|road)\b|(சாலை|பால|பாதை).*மூட(ல்|ப்ப)")
 DIVERT = _rx(r"diversion|divert|road ?work|மாற்று ?(வழி|பாதை)|போக்குவரத்து மாற்ற")
 TREE = _rx(r"(tree|branch).{0,20}(fell|fallen|uproot)|(fell|fallen|uprooted) tree|maram vizhund|மரம்.{0,25}(விழு|சாய்|முறி)|(lorry|truck|vehicle|container|car).{0,25}(stalled|broke down|breakdown|overturn)")
@@ -327,6 +330,8 @@ def _rules(text):
         if "mtc_bus" in named and MTC.search(t) and not OTHER_BUS.search(t):
             return "bus_accident", False
         return ("suburban_derailment" if named == {"suburban"} else "accident"), False
+    if PROTEST.search(t):
+        return BLOCKADE, False                            # also when the protest is about water or sewage: the road is blocked by people
     if WATER_RX.search(t):
         return "waterlogging", False
     if SIGNAL.search(t) and FAULT.search(t):

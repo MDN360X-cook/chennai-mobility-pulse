@@ -9,6 +9,7 @@ LABEL = {"confirmed": "Confirmed", "strong": "Strong", "likely": "Likely", "one"
 MEASURED = {"bus": "MTC bus speeds", "weather": "the weather model", "railway": "the train running status"}
 MIN_RAIN = 2.5                                           # mm in the 6 hours before: less does not put water on a road
 SEWAGE = re.compile(r"sewage|sewer|septic|drain(?:age)? overflow|burst|pipe ?line|leak|கழிவு ?நீர்|குழாய்|செப்டிக்", re.I)
+RAINY = re.compile(r"\brain|TNRains|monsoon|cyclone|மழை|புயல்", re.I)
 PLAN = re.compile(r"changes? in (?:the )?(?:pattern|timings?|train services?)|\b(?:will (?:be|remain)|to be|to remain|plans? to|planned|proposed|proposal|scheduled|from tomorrow|likely to)\b|(?:ப்படும்|ப்படவுள்ளது|ப்பட உள்ளது|திட்டமிட்டுள்ள)", re.I)
 STOPPED = re.compile(r"train[^.|]{0,40}\b(?:stopped|halted|discontinued)|ரயில்[^.|]{0,20}நிறுத்த", re.I)
 MANY = 5                                                 # publishers: from here on somebody at CUMTA should look

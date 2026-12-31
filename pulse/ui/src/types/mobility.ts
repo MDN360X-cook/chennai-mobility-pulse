@@ -43,6 +43,8 @@ export type SourcePlatform =
   | 'Demo history';
 
 export interface EvidenceRecord {
+  source?: string;
+  sourceId?: string;
   id: string;
   sourceText: string;
   sourceName: string;
@@ -132,6 +134,20 @@ export interface OfficialAction {
   changes: Partial<Record<'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'spot', { label: string; value: string | null; original: string | null; actor: string; at: string; reason: string | null }>>;
 }
 
+/** A report a reviewer took out of an incident ("Not this incident"). */
+export interface TakenOutReport {
+  id: number;
+  mode: 'separate' | 'move' | 'not_mobility';
+  was_in: number;
+  went_to: number | null;
+  actor: string;
+  at: string;
+  reason: string | null;
+  undone_at: string | null;
+  text: string;
+  url: string | null;
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -146,6 +162,7 @@ export interface Incident {
   severityWhy?: string;
   subCategory?: string | null;
   action?: OfficialAction | null;
+  takenOut: TakenOutReport[];
   confidenceScore: number; // 0 - 100
   verificationStatus: VerificationStatus;
   lifecycleStatus: LifecycleStatus;

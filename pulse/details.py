@@ -7,7 +7,7 @@ in the reports and be the same in both languages. What fails is left out, and sh
 """
 import hashlib, json, logging, re, time
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import requests
 from rapidfuzz import fuzz
 import action, articles, busspeed, cma, dates, places, publishers, story
@@ -33,6 +33,8 @@ For each incident return:
   Use your own words, not the newspaper's sentence. Write every number in digits. Do not name newspapers. No opinion or advice.
 - "ta": the same sentences in simple Tamil, with the same places, dates and numbers, numbers in digits, months as names. Write every place name in Tamil letters,
   spelled as in the report or as given under "area".
+"சாலை மறியல்" is people blocking the road in protest, not a diversion; "கழிவு நீர்" is sewage, not rain water. Of a protest give only the blocked road and, as the cause, what is
+demanded ("Residents demand a subway"): never name or describe the people, party or group.
 Use the dates as given under "date". A person's comment is a claim: write "a viewer says".
 Return JSON, one item per incident, "id" is the number after "Incident": {"items": [{"id": 1, "road": null, "junction": null, "landmark": null, "direction": null, "cause": null, "time": null, "en": "...", "ta": "..."}]}
 
@@ -342,6 +344,8 @@ def wanted(con):
            for r in con.execute("SELECT i.id FROM incidents i JOIN incident_days x ON x.incident_id=i.id WHERE x.date=? AND i.verification != 'rejected' AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') ORDER BY i.severity DESC", (d.isoformat(),))]
     ids += [r[0] for r in con.execute("SELECT i.id FROM incidents i JOIN incident_days d ON d.incident_id=i.id WHERE d.date >= ? AND i.verification != 'rejected' AND COALESCE(i.review_status, 'pending') NOT IN ('rejected', 'merged') "
                                       "GROUP BY i.id ORDER BY max(d.date) DESC, i.severity DESC", ((dates.today() - timedelta(days=2)).isoformat(),))]
+    ids += [i for r in con.execute("SELECT t.was_in, t.went_to FROM taken_out t WHERE t.at > ?", ((datetime.now(timezone.utc) - timedelta(days=3)).isoformat(),)) for i in r
+            if i and con.execute("SELECT 1 FROM incidents WHERE id=? AND verification != 'rejected' AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')", (i,)).fetchone()]      # both parts of a split are described again
     ids += [i for g in repeated.groups(con)["groups"][:5] for i in g["ids"]]
     # described already, and not waiting for its one second try
     have = {r["incident_id"]: r["sig"] for r in con.execute("SELECT incident_id, sig, en, data FROM incident_details") if r["en"] or json.loads(r["data"] or "{}").get("tries", 1) >= 2}

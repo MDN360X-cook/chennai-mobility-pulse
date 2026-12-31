@@ -3,9 +3,10 @@ Stored incidents that look like the same event, by the rules of same.py. No AI, 
     python repair_duplicates.py                        the list: what would be joined, and what is only possibly the same
     python repair_duplicates.py --apply 351+346 ...    join these pairs (the first number stays); back up pulse.db first
     python repair_duplicates.py --undo 346             take a joined incident out again
+The list ends with the reports that look wrongly joined. They are taken out with "Not this incident" on the page, or by split.take_out.
 """
 import sys
-import days, pipeline as p, review, same, story, taxonomy as tx
+import days, pipeline as p, review, same, split, story, taxonomy as tx
 
 
 def plan(con):
@@ -57,6 +58,9 @@ def main(args):
         print(f"{'JOIN ' if n >= same.JOIN else 'MAYBE'} {n:4}  #{keep['id']} + #{gone['id']}: {'; '.join(why)}" + (f"  [reviewed: {touched}]" if touched else ""))
         for x in (keep, gone):
             print(f"        #{x['id']} {tx.label(x['sub_category'])}, {x['place']}, {p._day(x['first_seen'])}: {(x['summary'] or '')[:90]}")
+    print("\nReports that may be in the wrong incident:")
+    for inc, r, why in split.suspects(con):
+        print(f"OUT?  #{inc['id']} {tx.label(inc['sub_category'])}, {inc['place']}: {why}\n        {(r['posted_at'] or '')[:10]} {story.own_words(r['text'] or '').strip()[:110]}")
     con.rollback()
 
 

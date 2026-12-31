@@ -614,6 +614,8 @@ All served by `app.py` on port 8000. `feed=1` includes incidents known only from
 | `GET /api/incidents/{id}/assessment` | Evidence-based severity assessment |
 | `GET /api/incidents/{id}/action` | Work steps with dates, changes, proof, and the lists to choose from |
 | `POST /api/incidents/{id}/change`, `/proof`, `/step` | An official's change (name and reason required), site-visit proof, next work step |
+| `POST /api/incidents/{id}/take-out`, `/not-support`, `POST /api/taken-out/{id}/undo` | "Not this incident", "Doesn't support this", and Undo (name required) |
+| `GET /api/incidents/{id}/nearby`, `/days` | Where a report could belong instead; the dates an incident is listed on |
 | `GET /api/proof/{file}` | A stored site-visit photo |
 | `GET /api/incidents/{id}/rain` | Rain check |
 | `GET /api/incidents/{id}/location` | Ward, zone, road |
@@ -1317,6 +1319,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_split.py` | One wrong report taken out (separate, move, set aside), undo, never joined again, support refused, blockade words, day lists |
 | `test_action.py` | Severity from damage and frequency, official changes against later fetches, proof, agency, quick or long-term, work steps |
 | `test_assess.py` | Severity engines, unknown handling, weights sum to 100 |
 | `test_commitments.py` | Deadline reading |
@@ -1418,6 +1421,21 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part B10b: one wrong report taken out of an incident, 31 Dec 2026 (on; stored incidents not changed)
+
+Real case: #372 "Waterlogging at Tiruvallur" held a second report about a road blockade (`சாலை மறியல்`) that the AI had read as a diversion.
+
+- **Why it was joined:** the 6 AM fetch joined them before the B10 rules went in that day. The B10 repair looked only for incidents to join, not for reports to take out. The present rules keep them apart.
+- **"Not this incident"** (`split.py`; Evidence tab and `/review`): make it a separate incident, move it to another one, or set it aside as not a mobility problem. A name is required. The last report cannot be taken out; use Reject.
+- **Both incidents are worked out again** from the reports they hold: dates, day lists, counts, publishers, severity, cause, place, title and flags at once. The "When, where, why" details, descriptions and verification are cleared and written again by the next background AI pass; until then the panel says "Not checked yet" and an agency that depends on the ward is "not known yet".
+- **Undo** puts it back. Both steps are in the review history and the timeline. The panel follows the incident to a date it still belongs to.
+- **Never joined again:** the pair is kept in `different_events` by the reports' own keys, and joins, repairs and re-reads respect it. `benchmark/real_eval.py` prints how many such pairs are saved and which are joined again. The pairs do not change the scores of the 185 checked posts.
+- **"Doesn't support this"** (`not_support`): an outside item is not used for that incident again, and the level is counted again without AI. Rain-only news no longer supports a sewage report.
+- **Reading:** `மறியல்` is a blockade, `போராட்டம்` a protest, `கழிவு நீர்` sewage. Only the road and the demand are recorded, never the people. A blockade is filed under "Road or flyover closed" until its own subcategory is decided (`taxonomy.BLOCKADE`).
+- **Joining:** a blockade and a waterlogging or sewage report are different events, also in the same town on the same day.
+- `repair_duplicates.py` (dry run) now ends with "Reports that may be in the wrong incident". It is a list to check by hand, and some lines are false alarms.
+- New tables: `taken_out`, `different_events`, `not_support`. Tests: `test_split.py` is new.
 
 ### Part B4: severity, priority and who should act, 31 Dec 2026 (on; stored severity worked out again)
 

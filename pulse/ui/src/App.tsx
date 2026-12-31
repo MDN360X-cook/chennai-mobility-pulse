@@ -11,7 +11,7 @@ import { SourcesEvidencePage } from './pages/SourcesEvidencePage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { IncidentDetailDrawer } from './components/incidents/IncidentDetailDrawer';
 import { ToastProvider, useToast } from './components/ui/Toast';
-import { LiveDataProvider, useLive } from './api/LiveData';
+import { getJSON, LiveDataProvider, useLive } from './api/LiveData';
 import { CategoryBar } from './components/layout/CategoryBar';
 import { CategoryProvider, filterQuery, useCategories } from './api/Categories';
 import { LiveTrafficProvider } from './api/LiveTraffic';
@@ -123,15 +123,16 @@ function Dashboard() {
   const openId = route.incident ?? selectedId;
   const selectedIncident: Incident | null = useMemo(() => live.incidents.find((i) => i.id === openId) ?? null, [live.incidents, openId]);
 
+  const [waiting, setWaiting] = useState<{ id: string; date: string } | null>(null);
   // a link to an incident that is no longer active: say so instead of showing nothing
   useEffect(() => {
-    if (route.incident && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
+    if (route.incident && !waiting && live.loaded && !live.incidents.some((i) => i.id === route.incident)) {
       toast(day.isToday
         ? `Incident #${route.incident} is not in today's record. Choose the date it was reported to see it.`
         : `Incident #${route.incident} is not in the record of ${dmy(day.date)}.`, 'error');
       go(under.current ?? 'incidents');
     }
-  }, [route.incident, live.loaded, live.incidents, toast, day]);
+  }, [route.incident, waiting, live.loaded, live.incidents, toast, day]);
 
   const select = (inc: Incident | null) => setSelectedId(inc ? inc.id : null);
   const openIncident = (id: string) => {
@@ -141,7 +142,6 @@ function Dashboard() {
     } else toast(day.isToday ? `Incident #${id} is not in today's record.` : `Incident #${id} is not in the record of ${dmy(day.date)}.`, 'error');
   };
   // the 3D map also shows earlier days: go to the date the problem was first reported, then open it once that day's record has arrived
-  const [waiting, setWaiting] = useState<{ id: string; date: string } | null>(null);
   const openFromMap = (id: string, firstSeen: string) => {
     if (live.incidents.some((i) => i.id === id)) return openIncident(id);
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.parse(firstSeen) - (day.cycle?.day_start ?? 6) * 3_600_000));      // a day runs from 6 AM to 6 AM
@@ -162,6 +162,15 @@ function Dashboard() {
     }, 8000);
     return () => clearTimeout(t);
   }, [waiting, day.date, live.incidents, toast]);
+  // after a report was taken out or put back, an incident can belong to other dates: follow it there, so its panel and Undo stay open
+  const followIncident = async (id: string) => {
+    const dates = await getJSON<{ dates: string[] }>(`/api/incidents/${id}/days`).then((j) => j.dates, () => [] as string[]);
+    if (!dates.length) return live.refresh();
+    const here = dates.includes(day.date);
+    setWaiting({ id, date: here ? day.date : dates[0] });
+    if (here) live.refresh();
+    else day.setDate(dates[0]);
+  };
   const closeIncident = () => go(under.current ?? 'incidents');
 
 
@@ -263,7 +272,7 @@ function Dashboard() {
       </div>
 
       {route.incident && selectedIncident && (
-        <IncidentDetailDrawer incident={selectedIncident} onClose={closeIncident} onSelectRelatedIncident={openIncident} onChanged={live.refresh} />
+        <IncidentDetailDrawer incident={selectedIncident} onClose={closeIncident} onSelectRelatedIncident={openIncident} onChanged={live.refresh} onFollow={followIncident} />
       )}
     </div>
     </LiveTrafficProvider>

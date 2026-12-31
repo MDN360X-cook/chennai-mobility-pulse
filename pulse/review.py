@@ -8,7 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
-import action as official, planned, publishers, same, story, trust
+import action as official, planned, publishers, same, split, story, trust
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -99,6 +99,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         new = old                                     # a correction is not a verdict
     elif action == "merge":
         new = "merged"
+        if merge_into:
+            split.together(con, inc_id, merge_into)     # a person's later word stands
         details = _merge(con, inc, merge_into)
         planned.follow(con, inc_id, merge_into)
 
@@ -235,7 +237,7 @@ def join_duplicates(con):
         for k in () if i["feed"] else kept:
             d, radius = p.haversine_m(i["lat"], i["lon"], k["lat"], k["lon"]), max(p.MIN_RADIUS_M, i["radius_m"], k["radius_m"])
             hours = abs((p.parse_time(i["first_seen"]) - p.parse_time(k["first_seen"])).total_seconds()) / 3600
-            if con.execute("SELECT 1 FROM maybe_same WHERE a=? AND b=? AND answer='different'", tuple(sorted((i["id"], k["id"])))).fetchone():
+            if con.execute("SELECT 1 FROM maybe_same WHERE a=? AND b=? AND answer='different'", tuple(sorted((i["id"], k["id"])))).fetchone() or split.apart(con, split.keys_of(con, i["id"]), k["id"]):
                 continue                                 # a person took them apart
             texts, mine = ([r["text"] for r in x["reports"] if r["text"] and r["source"] != "tomtom" and not story.is_comment(r["url"])] for x in (k, i))
             if i["only_comments"] and i["videos"] & k["videos"] and d <= radius:

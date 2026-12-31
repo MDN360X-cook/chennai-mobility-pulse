@@ -193,7 +193,7 @@ def _put(con, inc_id, d, row, added_at=None):
                 (inc_id, d, *row.values(), added_at))
 
 def _reviewed_after(con, inc_id, closed_at):
-    return con.execute("SELECT actor, action, details FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
+    return con.execute("SELECT actor, action, details, at FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
                        (inc_id, closed_at or "")).fetchone()
 
 def update_incident(con, inc_id, today=None):
@@ -217,7 +217,18 @@ def update_incident(con, inc_id, today=None):
             touched.add(d)
             continue
         act = _reviewed_after(con, inc_id, final[d])
-        if old is None and new:
+        said = act and {"split": "a report was taken out or moved here", "undo_split": "a report was put back", "not_support": "outside evidence did not support it"}.get(act["action"])
+        if said and old and not con.execute("SELECT 1 FROM day_log WHERE date=? AND incident_id=? AND what='correction' AND at >= ? AND note LIKE ?",
+                                            (d, inc_id, act["at"], f"{act['actor']}: {said}%")).fetchone():
+            # a reviewer took a report out or put it back: this date is worked out again, once, and the log says so
+            if new is None:
+                con.execute("DELETE FROM incident_days WHERE incident_id=? AND date=?", (inc_id, d))
+            elif any(old[k] != v for k, v in new.items()):
+                _put(con, inc_id, d, new, old["added_at"])
+            else:
+                continue
+            _log(con, d, inc_id, "correction", f"{act['actor']}: {said}" + ("" if new else "; nothing else was reported that day"))
+        elif old is None and new:
             _put(con, inc_id, d, new, p.now_iso())
             _log(con, d, inc_id, "added_later", f"{tx.label(new['sub_category'])}, {new['place']}")
         elif old and new and new["n_reports"] > old["n_reports"]:

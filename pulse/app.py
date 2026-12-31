@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import action, severity, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import action, severity, split, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -133,10 +133,11 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d["evidence"] = json.loads(d["evidence"] or "[]")
         d["flags"] = json.loads(d["flags"] or "{}")
         d["reports"] = [{**dict(r), "analysis": json.loads(r["analysis"] or "{}")} for r in con.execute(
-            "SELECT source, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
+            "SELECT source, source_id, text, url, posted_at, image_url, analysis, relation, similarity, is_test FROM incident_reports WHERE incident_id=? "
             "AND source != 'tomtom' AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at DESC LIMIT 20", (inc["id"], until))]
         d["publishers"] = publishers.listed(dict(r) for r in con.execute(
             "SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') AND (posted_at IS NULL OR posted_at <= ?) ORDER BY posted_at", (inc["id"], until)))
+        d["taken_out"] = split.view(con, inc["id"])            # reports a reviewer took out of it, or that came to it
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
@@ -547,6 +548,73 @@ def api_proof_photo(name: str):
     if not path:
         raise HTTPException(404, "No such photo")
     return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
+class TakeOut(BaseModel):
+    actor: str
+    source: str
+    source_id: str
+    mode: str = "separate"                              # separate, move or not_mobility
+    to: int | None = None
+    reason: str = ""
+    key: str = ""
+
+class UndoSplit(BaseModel):
+    actor: str
+    reason: str = ""
+    key: str = ""
+
+class NotSupport(BaseModel):
+    actor: str
+    url: str
+    reason: str = ""
+    key: str = ""
+
+def _split(key, run):
+    """`run` -> (answer, the incidents whose dates may have changed)"""
+    _check_key(key)
+    con = pipeline.db()
+    try:
+        out, ids = run(con)
+        for i in ids:
+            if i:
+                days.update_incident(con, i)
+        con.commit()
+        return out
+    except (split.SplitError, review.ReviewError) as e:
+        con.rollback()
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.get("/api/incidents/{inc_id}/nearby")
+def api_nearby(inc_id: int):
+    """Where a report could belong instead: incidents on the same dates, nearest first."""
+    return {"nearby": _with_db(lambda c: split.nearby(c, inc_id))}
+
+@app.get("/api/incidents/{inc_id}/days")
+def api_incident_days(inc_id: int):
+    """The dates this incident is listed on, latest first, so the page can follow it when a split moves it to another date."""
+    return {"dates": _with_db(lambda c: [r[0] for r in c.execute("SELECT date FROM incident_days WHERE incident_id=? ORDER BY date DESC", (inc_id,))])}
+
+@app.post("/api/incidents/{inc_id}/take-out")
+def api_take_out(inc_id: int, a: TakeOut):
+    """"Not this incident": one report becomes its own incident, moves to another, or is set aside."""
+    def run(c):
+        out = split.take_out(c, inc_id, a.source, a.source_id, a.mode, a.actor, a.reason, a.to)
+        return out, (inc_id, out["went_to"])
+    return _split(a.key, run)
+
+@app.post("/api/taken-out/{taken_id}/undo")
+def api_undo_take_out(taken_id: int, a: UndoSplit):
+    def run(c):
+        ids = split.undo(c, taken_id, a.actor, a.reason)
+        return {"changed": ids}, ids
+    return _split(a.key, run)
+
+@app.post("/api/incidents/{inc_id}/not-support")
+def api_not_support(inc_id: int, a: NotSupport):
+    """"Doesn't support this": an outside item is not used for this incident again."""
+    return _split(a.key, lambda c: (split.not_support(c, inc_id, a.url, a.actor, a.reason) or {"id": inc_id}, (inc_id,)))
 
 class PlannedAction(BaseModel):
     actor: str

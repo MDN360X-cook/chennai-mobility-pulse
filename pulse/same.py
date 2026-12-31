@@ -6,14 +6,15 @@ what lies between is marked "Possibly the same" and may be put to the AI once. A
 import json, logging, re
 from datetime import timedelta
 from rapidfuzz import fuzz
-import publishers, story, taxonomy as tx, transit as tr
+import publishers, split, story, taxonomy as tx, transit as tr
 
 log = logging.getLogger("pulse")
 JOIN, ASK = 4, 2.5                                       # points: from JOIN on the same event, from ASK on a person or the AI decides
 FAMILY = {"accident": "crash", "bus_accident": "crash", "road_closed": "closure", "road_work": "closure", "congestion": "jam", "signal_not_working": "signal",
           "obstruction": "closure", "waterlogging": "water", "pothole": "damage", "footpath": "footpath", "illegal_parking": "parking",
-          "suburban_cancelled": "train stop", "suburban_line_block": "train stop"}
+          "road_blockade": "blockade", "suburban_cancelled": "train stop", "suburban_line_block": "train stop"}
 HOURS = {"crash": 48, "jam": 6, "closure": 24 * 45}      # how far apart two reports of one event can be; everything else has to share a day
+WORKS = re.compile(r"\bworks?\b|construction|metro|repair|maintenance|பணி|மெட்ரோ", re.I)
 TRAINS = {"AC": re.compile(r"\bAC\b|\bA/C\b|air-?condition|ஏ\.?சி|குளி(?:ர்|ா்)சாதன", re.I), "MEMU": re.compile(r"\bMEMU\b|மெமு", re.I)}
 NEVER = "NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id=i.id AND r.source IN ('railway','demo','citizen'))"      # feeds have their own rules; what is typed into our form never joins by itself
 
@@ -59,7 +60,7 @@ def of_incident(con, inc):
     d = json.loads(row["data"] or "{}") if row else {}
     exact = d.get("exactness") in ("Exact point", "Near this landmark") and d.get("lat") is not None
     return facts(texts, id=inc["id"], sub=inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"])), place=inc["place"], lat=d["lat"] if exact else inc["lat"], lon=d["lon"] if exact else inc["lon"],
-                 radius=inc["radius_m"] or 0, exact=exact, scope=inc["scope"] or "point", line=inc["line_id"], stretch={inc["from_stop"], inc["to_stop"]} - {None},
+                 radius=inc["radius_m"] or 0, exact=exact, keys=split.keys_of(con, inc["id"]), scope=inc["scope"] or "point", line=inc["line_id"], stretch={inc["from_stop"], inc["to_stop"]} - {None},
                  train=inc["train_no"], route=inc["route_no"], first=p.parse_time(inc["first_seen"]), last=p.parse_time(inc["last_seen"]), start=inc["start_date"], end=inc["end_date"],
                  stays=bool(inc["stays"]) and inc["status"] in ("ongoing", "needs_check"), road=_road(inc["place"], texts), kind=inc["kind"] or "incident",
                  day={a["event_date"] for a in said if a.get("event_date") and a.get("event_date_basis") == "stated"},
@@ -67,7 +68,7 @@ def of_incident(con, inc):
 
 
 def of_report(post, ext, place, lat, lon, radius, spot, t):
-    return facts([post["text"] or ""], id=None, sub=ext.get("sub_category"), place=place, lat=lat, lon=lon, radius=radius or 0, exact=False, scope=spot.get("scope") or "point",
+    return facts([post["text"] or ""], id=None, keys=[(post.get("source"), post.get("source_id"))], sub=ext.get("sub_category"), place=place, lat=lat, lon=lon, radius=radius or 0, exact=False, scope=spot.get("scope") or "point",
                  line=spot.get("line_id"), stretch={spot.get("from_stop"), spot.get("to_stop")} - {None}, train=spot.get("train_no"), route=spot.get("route_no"), first=t, last=t,
                  start=ext.get("start_date"), end=ext.get("end_date"), stays=False, road=_road(place, [post["text"] or ""]), kind=ext.get("kind") or "incident",
                  day={ext["event_date"]} if ext.get("event_date") and ext.get("event_date_basis") == "stated" else set(),
@@ -81,6 +82,10 @@ def clash(a, b):
             return f"different {name}s: {a[k]} and {b[k]}"
     if family(a["sub"]) != family(b["sub"]):
         return "different kinds of problem"
+    if family(a["sub"]) in ("closure", "blockade"):         # people blocking a road, against road work or a closure by an agency
+        x, y = (any(tx.PROTEST.search(_said(t)) for t in f["texts"]) for f in (a, b))
+        if x != y and WORKS.search(" ".join((b if x else a)["texts"])):
+            return "a road blockade by a protest and a closure for work"
     if family(a["sub"]) == "crash":
         if a["rides"] and b["rides"] and not a["rides"] & b["rides"]:
             return f"different vehicles: {', '.join(sorted(a['rides']))} and {', '.join(sorted(b['rides']))}"
@@ -203,7 +208,8 @@ def candidates(con, me, any_age=False):
     if not any_age:
         q += " AND (last_seen > ? OR stays=1 OR end_date IS NOT NULL) AND first_seen < ?"
         args += [(me["first"] - timedelta(hours=h)).isoformat(), (me["last"] + timedelta(hours=h)).isoformat()]
-    return [r for r in con.execute(q, args).fetchall() if r["id"] != me["id"]]
+    out = [r for r in con.execute(q, args).fetchall() if r["id"] != me["id"]]
+    return [r for r in out if not split.apart(con, me["keys"], r["id"])] if split.any_apart(con) else out      # a person took them apart
 
 
 def find(con, me):
@@ -272,7 +278,7 @@ def settle(con):
     if answer == "same":
         a, b = (con.execute("SELECT * FROM incidents WHERE id=?", (i,)).fetchone() for i in (m["a"], m["b"]))
         touched = [x for x in (a, b) if x["reviewed_by"] or (x["review_status"] or "pending") != "pending"]
-        if touched or clash(of_incident(con, a), of_incident(con, b)):
+        if touched or split.apart(con, split.keys_of(con, m["a"]), m["b"]) or clash(of_incident(con, a), of_incident(con, b)):
             con.execute("UPDATE maybe_same SET answer='unsure' WHERE a=? AND b=?", (m["a"], m["b"]))      # a reviewer's decision, or a fact, stands above the AI
         else:
             keep, gone = pick(a, b)

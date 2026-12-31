@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import action, kept, places, planned, publishers, reading, same, story, trust
+import action, kept, places, planned, publishers, reading, same, split, story, trust
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -174,6 +174,7 @@ def db():
     import details, busspeed
     details.init(con)
     action.init(con)
+    split.init(con)
     busspeed.init(con)
     kept.init(con)
     reading.init(con)
@@ -496,6 +497,9 @@ Water: "thanni nikkudhu/thengi irukku/theengi irukku"=water standing, "vellam"=f
 Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "plot hole"/"pot hole"/"plothole"=a common misspelling of pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
 bad condition (pothole), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
 through, "maram vizhundhuduchu"=a tree fell, "paalam"=bridge, "diversion la anuppuraanga"=being diverted.
+Protest: "சாலை மறியல்"/"மறியல்"/"road roko"=people block the road on purpose, NOT a diversion or road work (road_closed; road_blocked true; summary "Road blocked by a protest";
+cause: only what is demanded, "Residents demand a subway", null when not stated; never name the people, party or group taking part). "போராட்டம்"=protest (no road
+problem unless a road or service is blocked). "கழிவு நீர்"/"கழிவுநீர்"=sewage, NOT rain water.
 Accident: "mothiduchu/mothi"=collided, "vizhundhutaanga"=people fell, "adi pattuduchu"=got hurt, "ambulance vandhuruku"=ambulance came.
 Bus/train/metro: "bus varala/varavae illa"=bus not coming (bus_delay), "late ah varudhu"=coming late, "break down aagiduchu"=stalled,
 "romba crowd/kootam"=very crowded, "nikka idam illa"=no room to stand (overcrowding of that vehicle).
@@ -560,7 +564,7 @@ def rule_extract(text):
     return {"is_mobility": bool(sub or unclear), "sub_category": sub or ("overcrowding" if unclear else None),
             "category": tx.SUBS[sub]["old"] if sub else "overcrowding" if unclear else None, "location_mentions": [text],
             "minutes_ago": int(m.group(1)) if m else None,
-            "evidence": {"road_blocked": bool(re.search(r"block|closed", t)),
+            "evidence": {"road_blocked": bool(re.search(r"block|closed", t) or tx.PROTEST.search(text)),
                          "vehicles_stuck": "stuck" in t, "injury": bool(re.search(r"injur|hurt|ambulance", t)),
                          "official_source": False},
             "direction": (lambda d: d.group(1) or d.group(2) if d else None)(
@@ -815,7 +819,10 @@ def is_here(inc, item):
     if cma.another_city(text):                          # other cities go first
         return named and not cma.FAR.search(text)
     if named:
-        return True
+        # "Avadi | Thiruvallur" is about Avadi, in the district of that name, not about the town
+        return not (inc["place"] in story.DISTRICTS and inc["category"] != "accident" and has_place(inc) and any(
+            g["name"] not in story.DISTRICTS and any(rx.search(text.lower()) for _, rx in g["rx"]) and
+            haversine_m(g["lat"], g["lon"], inc["lat"], inc["lon"]) > max(inc["radius_m"] or 0, 5000) for g in GAZ.places))
     if tx.is_transit(inc["main_category"]) and (inc.get("train_no") and inc["train_no"] in text or about_same_service(inc, text)):
         return True                                     # the same train, line or route
     if not has_place(inc):
@@ -1238,6 +1245,10 @@ def verify(con, inc):
                                             "AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 "
                                             "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
     evidence = [e for e in evidence if e.get("url")]                                       # nobody can check what has no link
+    if (no := split.refused(con, inc["id"])):
+        evidence = [e for e in evidence if split.key_of(e) not in no]                      # a reviewer said that it does not support this
+    if any(trust.SEWAGE.search(r["text"] or "") for r in reports) and inc["category"] == "waterlogging":
+        evidence = [e for e in evidence if e["source"] not in ("news", "youtube") or trust.SEWAGE.search(e["text"] or "") or not trust.RAINY.search(e["text"] or "")]      # rain on a road says nothing about sewage
     said = {publishers.origin(r) for r in reports if r["source"] not in TYPED} - {None}
     evidence = [e for e in evidence if e["source"] in ("weather", "bus", "railway") or publishers.origin({**e, "name": e.get("name")}) not in said]      # never the publisher, channel or person that reported it
     row = con.execute("SELECT data FROM incident_details WHERE incident_id=?", (inc["id"],)).fetchone()
@@ -1749,6 +1760,10 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     bus, metro and train problems by line, route, network or stop, and day."""
     spot = {k: (spot or {}).get(k) for k in ("scope", "line_id", "route_no", "from_stop", "to_stop", "train_no")}
     spot["scope"] = spot["scope"] or "point"
+    mine_key = [(post["source"], post["source_id"])]
+    if split.set_aside(con, post["source"], post["source_id"]):
+        return None, False                              # a reviewer said it is no mobility problem
+    parted = split.any_apart(con)
     t = parse_time(post["posted_at"]) - timedelta(minutes=ext.get("minutes_ago") or 0)
     if datetime.now(timezone.utc) - t > timedelta(hours=HISTORY_HOURS) and not ext.get("_any_age"):
         return None, False                              # old report: stored, never an incident
@@ -1762,6 +1777,8 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     window = timedelta(days=SERVICE_DAYS + 1) if transit else timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
     best, maybe = _same_video(con, post, ext, main, t, lat, lon, radius), []
+    if best and parted and split.apart(con, mine_key, best[0]["id"]):
+        best = None                                     # a reviewer took this report out of that incident
     me = same.of_report(post, ext, place, lat, lon, radius, spot, t)
     follows = bool(best)                                 # a comment under a video is about what the video shows
     crash = cat == "accident" and main == "general"
@@ -1776,6 +1793,8 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
                            "WHERE (last_seen > ? OR COALESCE(stays, 0)=1 AND status IN ('ongoing', 'needs_check') OR end_date IS NOT NULL) AND first_seen < ? "
                            "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged')",
                            ((t - window).isoformat(), (t - window).isoformat(), (t + window).isoformat())):
+        if parted and split.apart(con, mine_key, inc["id"]):
+            continue
         inc_sub = inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"]))
         if tx.main_of(inc_sub) != main:
             continue                                    # another main category: only same.find below may join them
@@ -1855,6 +1874,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     analysis = {k: ext.get(k) for k in ("language", "relevance", "sentiment", "status", "direction", "cause",
                                          "location_confidence", "claims", "evidence_spans", "summary", "minutes_ago")}
     analysis.update({k: ext[k] for k in ("certainty", "event_date", "event_date_basis", "event_en", "operator", "stop", "station", "train_no", "old_news") if ext.get(k)})
+    analysis.update(sub_category=sub, evidence={k: bool(v) for k, v in ev.items()}, start_date=ext.get("start_date"), end_date=ext.get("end_date"))      # to work the incident out again when a report is taken out
     con.execute("INSERT OR IGNORE INTO incident_reports(incident_id, source, source_id, text, url, author_hash, "
                 "posted_at, image_url, analysis, relation, similarity, is_test) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (inc_id, post["source"], post["source_id"], post["text"][:1000], post["url"],
