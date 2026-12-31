@@ -65,7 +65,7 @@ export const shortLabel = (id?: string | null) => {
   return s ? (s.main === 'general' || s.main === NOWHERE ? s.label : `${MAINS[s.main].label}: ${s.label}`) : plain(id);
 };
 export const iconOf = (id?: string | null) => {
-  const key = find(id)?.icon ?? 'accident';
+  const key = find(id)?.icon ?? 'other';
   return { key, label: TAX.icons[key]?.label ?? '', svg: TAX.icons[key]?.svg ?? '' };
 };
 

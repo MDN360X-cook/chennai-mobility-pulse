@@ -203,6 +203,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
 
         // A plain dot coloured by severity (green, amber, orange, red). The category is in the tooltip and the side panel.
         const sev = SEVERITY_COLORS[inc.severity] ?? '#14181F';
+        const areaOnly = inc.facts?.exactness === 'Area only';
         const size = isSelected ? 40 : 32;
         const pinHtml = `
           <div style="position: relative; width: ${size}px; height: ${size}px;">
@@ -213,7 +214,7 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
               border: ${isSelected ? '3px solid #14181F' : '2px solid #FFFFFF'};
               box-shadow: 0 1px 6px rgba(24, 50, 71, .5);
               display: flex; align-items: center; justify-content: center;
-              cursor: pointer;
+              cursor: pointer;${areaOnly ? ` outline: 2px dashed ${sev}; outline-offset: 2px;` : ''}
             ">${svgIcon(iconOf(inc.sub ?? inc.categoryRaw).svg, '#FFFFFF', isSelected ? 22 : 18)}</div>
           </div>
         `;
@@ -228,11 +229,11 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         // two incidents in one area share a spot: the more severe one goes on top
         const zIndexOffset = isSelected ? 500 : { CRITICAL: 300, HIGH: 200, MEDIUM: 100 }[inc.severity as string] ?? 0;
         if (!inc.coordinates) return;                       // on a line, a route or the whole network: never a made-up pin
-        // only the area is known: a dashed circle over it, not a pin that looks like an exact place. The small ring keeps it findable when zoomed out
+        // only the area is known: the logo gets a dashed ring and a dashed circle over the area, so it does not look like an exact place
         const ring = { color: sev, weight: isSelected ? 3 : 2, dashArray: '5 4', fillColor: sev };
         const shapes: L.Layer[] =
-          inc.facts?.exactness === 'Area only'
-            ? [L.circle(inc.coordinates, { ...ring, radius: inc.radiusM, fillOpacity: 0.12 }), L.circleMarker(inc.coordinates, { ...ring, radius: isSelected ? 16 : 13, fillOpacity: 0.35 })]
+          areaOnly
+            ? [L.circle(inc.coordinates, { ...ring, radius: inc.radiusM, fillOpacity: 0.12 }), L.marker(inc.coordinates, { icon: customIcon, zIndexOffset })]
             : [L.marker(inc.coordinates, { icon: customIcon, zIndexOffset })];
 
         // pins on the same spot cover each other, and only the top one can be reached: the card lists them all
@@ -282,9 +283,15 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
         const line = transit.lines.find((l) => l.id === inc.lineId);
         if (!line) return;
         const on = selectedIncident?.id === inc.id;
-        lineShape(line, inc.fromStop, inc.toStop).forEach((part) =>
+        const col = SEVERITY_COLORS[inc.severity] ?? '#14181F';
+        const parts = lineShape(line, inc.fromStop, inc.toStop);
+        // the logo in the middle of the line: a small square one, because the problem is on the whole line and not at that spot
+        const longest = [...parts].sort((a, b) => b.length - a.length)[0];
+        const html = `<div style="width:24px;height:24px;border-radius:4px;background:${col};border:2px solid #FFFFFF;box-shadow:0 1px 6px rgba(24,50,71,.5);display:flex;align-items:center;justify-content:center;cursor:pointer">${svgIcon(iconOf(inc.sub ?? inc.categoryRaw).svg, '#FFFFFF', 14)}</div>`;
+        const logo = longest?.length ? [L.marker(longest[Math.floor(longest.length / 2)], { icon: L.divIcon({ html, className: 'civic-marker-pin', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: on ? 450 : -100 })] : [];
+        [...parts.map((part) => L.polyline(part, { color: col, weight: on ? 8 : 6, opacity: on ? 0.95 : 0.75 })), ...logo].forEach((shape) =>
           layer.addLayer(
-            L.polyline(part, { color: SEVERITY_COLORS[inc.severity] ?? '#14181F', weight: on ? 8 : 6, opacity: on ? 0.95 : 0.75 })
+            (shape as L.Polyline)
               .on('mouseover', (e: L.LeafletMouseEvent) => show({ ids: onLine(inc), at: e.latlng }))
               .on('mouseout', leave)
               .on('click', (e: L.LeafletMouseEvent) => {
@@ -472,6 +479,12 @@ export const ChennaiLeafletMap: React.FC<ChennaiLeafletMapProps> = ({
             </div>
           ))}
         </div>
+        {incidents.some((i) => i.coordinates && i.facts?.exactness === 'Area only') && (
+          <div className="flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded-full border-2 border-dashed border-[#5A6472] shrink-0" />
+            <span>Dashed ring: only the area is known, not the exact spot</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="font-semibold text-[#14181F]">Severity</span>
           {[['Low', '#0F8F47'], ['Medium', '#C77700'], ['High', '#E0540F'], ['Critical', '#D12B1F']].map(([name, col]) => (

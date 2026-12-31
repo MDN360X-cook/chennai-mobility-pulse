@@ -13,7 +13,7 @@ import re, unicodedata
 NOWHERE = "uncategorised"
 NO_AGENCY = "Not decided"
 DEFAULT_MAINS = [("general", "Road", "சாலை", "traffic"), ("mtc_bus", "Bus", "பேருந்து", "bus"), ("metro", "Metro", "மெட்ரோ", "metro"),
-                 ("suburban", "Suburban train", "புறநகர் ரயில்", "train"), (NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", "accident")]
+                 ("suburban", "Suburban train", "புறநகர் ரயில்", "train"), (NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", "other")]
 AGENCY_OF = {"mtc_bus": "MTC", "metro": "CMRL", "suburban": "Southern Railway"}
 
 CONGESTION, WATER, DAMAGE, CLOSURE, HAZARD, TRANSIT = ("Traffic congestion", "Waterlogging & drainage", "Road damage", "Road closures",
@@ -59,7 +59,7 @@ _ROWS = [
     ("footpath", "general", "Footpath / pedestrian problem", "நடைபாதை / பாதசாரி பிரச்சினை", 10, "GCC", HAZARD, "walk", "pedestrian"),
     ("illegal_parking", "general", "Illegal parking", "சட்டவிரோத வாகன நிறுத்தம்", 10, "GCTP", CONGESTION, "parking", "congestion"),
 
-    (NOWHERE, NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", 15, NO_AGENCY, TRANSIT, "accident", NOWHERE),
+    (NOWHERE, NOWHERE, "Uncategorised", "வகைப்படுத்தப்படாதவை", 15, NO_AGENCY, TRANSIT, "other", NOWHERE),
 ]
 DEFAULT_SUBS = {r[0]: dict(zip(("id", "main", "label", "label_ta", "severity", "authority", "group", "icon", "old"), r)) for r in _ROWS}
 SUBS = {i: {**s, "hidden": False, "is_default": True} for i, s in DEFAULT_SUBS.items()}
@@ -113,6 +113,7 @@ KEYWORDS = {
 
 # Lucide icon shapes. Colour shows severity; the icon shows what the problem is
 ICONS = {
+    "other": ("Other", '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'),
     "traffic": ("Traffic", '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>'),
     "water": ("Waterlogging", '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>'),
     "road": ("Road damage", '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
@@ -189,7 +190,7 @@ def label(x):
 
 def public():
     """What GET /api/taxonomy returns."""
-    return {"mains": [{**{k: m[k] for k in ("id", "label", "label_ta", "icon", "hidden")}, "subs": subs_of(m["id"])} for m in mains()],
+    return {"mains": [{**{k: m[k] for k in ("id", "label", "label_ta", "icon", "hidden")}, **({"icon": "other"} if m["id"] == NOWHERE else {}), "subs": subs_of(m["id"])} for m in mains()],
             "icons": {k: {"label": n, "svg": svg} for k, (n, svg) in ICONS.items()}, "from_old": FROM_OLD, "undecided": UNDECIDED}
 
 # ---------------------------------------------------------------- reading a text by rules

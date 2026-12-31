@@ -1414,6 +1414,13 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
+### Map logos for every incident on the map, 31 Dec 2026
+
+- An incident where only the area is known now shows its logo too, with a dashed ring and the dashed circle over the area. Before, it was an empty dashed circle. The legend explains the ring.
+- A problem on a whole train or metro line has a small square logo in the middle of the line. It marks the line, not a spot.
+- "Uncategorised" has its own question mark logo. It used the accident logo before.
+- Problems of the whole network, and of a road with no known stretch, still have no pin: the map counts them in its corner note.
+
 ### 23.00000000 Part B9: better reading, 31 Dec 2026 (built, not measured, switched off)
 
 The code is in `reading.py` and is used only with `NEW_READING=1`. It is **off**: no accuracy is claimed until it has read the 185 checked posts. The first run needs about 40 AI requests, which would have been taken from the 6 AM fetch.
