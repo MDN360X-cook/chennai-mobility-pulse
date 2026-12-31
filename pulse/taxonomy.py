@@ -19,16 +19,17 @@ AGENCY_OF = {"mtc_bus": "MTC", "metro": "CMRL", "suburban": "Southern Railway"}
 CONGESTION, WATER, DAMAGE, CLOSURE, HAZARD, TRANSIT = ("Traffic congestion", "Waterlogging & drainage", "Road damage", "Road closures",
                                                        "Accidents & hazards", "Public transport")          # the assessment groups in assess.py
 SR = "Southern Railway"
+PLANNING = "CUMTA planning"                               # frequency, stops, routes and connections are planned, not repaired
 
 # id, main, English, Tamil, base severity, authority, assessment group, icon, old category
 _ROWS = [
     ("bus_delay", "mtc_bus", "Delay / not arriving", "தாமதம் / வரவில்லை", 15, "MTC", TRANSIT, "bus", "bus_delay"),
-    ("bus_low_frequency", "mtc_bus", "Low frequency / not enough services", "குறைந்த சேவை / போதிய பேருந்துகள் இல்லை", 15, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_low_frequency", "mtc_bus", "Low frequency / not enough services", "குறைந்த சேவை / போதிய பேருந்துகள் இல்லை", 15, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_breakdown", "mtc_bus", "Breakdown", "பேருந்து பழுது", 20, "MTC", TRANSIT, "bus", "bus_breakdown"),
     ("bus_overcrowding", "mtc_bus", "Overcrowding", "கூட்ட நெரிசல்", 15, "MTC", TRANSIT, "bus", "overcrowding"),
-    ("bus_route_change", "mtc_bus", "Route change or cancelled", "வழித்தட மாற்றம் அல்லது ரத்து", 15, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_route_change", "mtc_bus", "Route change or cancelled", "வழித்தட மாற்றம் அல்லது ரத்து", 15, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_accident", "mtc_bus", "Bus accident", "பேருந்து விபத்து", 40, "MTC", HAZARD, "accident", "accident"),
-    ("bus_stop", "mtc_bus", "Bus stop / terminus problem", "பேருந்து நிறுத்தம் / நிலையப் பிரச்சினை", 10, "MTC", TRANSIT, "bus", "bus_delay"),
+    ("bus_stop", "mtc_bus", "Bus stop / terminus problem", "பேருந்து நிறுத்தம் / நிலையப் பிரச்சினை", 10, PLANNING, TRANSIT, "bus", "bus_delay"),
     ("bus_staff_fare", "mtc_bus", "Staff, fare or ticket problem", "பணியாளர், கட்டணம் அல்லது டிக்கெட் பிரச்சினை", 10, "MTC", TRANSIT, "bus", "bus_delay"),
 
     ("metro_delay", "metro", "Delay", "தாமதம்", 30, "CMRL", TRANSIT, "metro", "metro_disruption"),

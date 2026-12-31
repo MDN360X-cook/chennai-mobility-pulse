@@ -259,7 +259,7 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
 
                     {/* Priority */}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <span
+                      <span title={item.severityWhy}
                         className={`text-xs font-bold px-2 py-0.5 rounded-sm ${
                           isCritical
                             ? 'text-[#D12B1F] bg-[#D12B1F]/10'

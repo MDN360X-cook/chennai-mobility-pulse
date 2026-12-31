@@ -24,6 +24,7 @@ import {
   Train,
 } from 'lucide-react';
 import { getJSON, getReviewer, pinIncident, reviewAction, setReviewer, useLive } from '../../api/LiveData';
+import { ActionBlock } from './ActionBlock';
 import { CopyButton, Description, FactsBlock, messageOf } from './Facts';
 import { VERIFICATION_LABEL, VERIFICATION_STYLE, ago, dateRange, fmtTime, sourceName, statusText } from '../../api/adapter';
 
@@ -428,10 +429,16 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
               </div>
             </div>
 
+            {incident.severityWhy && (
+              <p className="text-sm text-[#14181F]"><strong>Why this level.</strong> {incident.severityWhy}. <span className="text-[#5A6472]">How sure we are is separate, under “Why this status”.</span></p>
+            )}
+
             <div className="p-4 lg:p-5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm space-y-2">
               <span className="text-sm font-bold text-[#14181F]">Summary</span>
               <p className="text-sm md:text-base text-[#14181F] leading-relaxed">{incident.aiInterpretation.extractedComplaint}</p>
             </div>
+
+            <ActionBlock incident={incident} onChanged={onChanged} />
 
             <SeverityAssessment id={incident.id} />
             {incident.coordinates && (

@@ -55,7 +55,7 @@ def snapshot(now):
     src.backup(dst)
     src.close()
     drop_tomtom(dst)
-    for t in ("llm_cache", "geo_cache", "interactions", "opt_outs"):
+    for t in ("llm_cache", "geo_cache", "interactions", "opt_outs", "proof"):       # photos and notes of site visits stay on this computer
         try:
             dst.execute(f"DELETE FROM {t}")
         except sqlite3.OperationalError:

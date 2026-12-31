@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 import requests
 from rapidfuzz import fuzz
-import articles, busspeed, cma, dates, places, publishers, story
+import action, articles, busspeed, cma, dates, places, publishers, story
 
 log = logging.getLogger("details")
 BATCH, PER_DAY, ROOM = 4, 24, 5000                                    # incidents per AI request, requests per day (the free limit is shared with reading posts), characters of reports per request
@@ -463,6 +463,13 @@ def view(con, inc, reports=None):
                 data.update(exactness=NEAR, landmark=f"{inc['place']} station")
             else:
                 data = own_spot(data, inc)
+    own = action.held(con, inc["id"])
+    if inc["lat"] is not None and {"place", "spot"} & set(own):        # an official's place or site-visit point stands above what was read from the posts
+        data = {**data, "unplaced": False}
+        if "place" in own:
+            data = own_spot({**data, "exactness": AREA, "road": None, "junction": None, "landmark": None, "lat": None, "lon": None}, inc)
+        if "spot" in own and [*own].index("spot") >= ([*own].index("place") if "place" in own else 0):
+            data.update(exactness=EXACT, lat=inc["lat"], lon=inc["lon"])
     when = {**event_day(inc, reports), "time": data.get("time")}
     if data.get("day") and when["label"] != "stated":     # the day the article states, entered after reading it
         when = {**when, "label": "stated", "iso": data["day"]}
@@ -478,6 +485,8 @@ def view(con, inc, reports=None):
                 why = {"text": inc["cause"], "quote": publishers.name_of(r["text"]) and articles_title(r["text"]) or (r["text"] or "")[:160], "by": publishers.publisher(r), "url": r["url"]}
                 break
     en, ta = (row["en"], row["ta"]) if row else railway_text(reports) if reports and all(r["source"] == "railway" for r in reports) else (None, None)
+    if "description" in own:
+        en, ta = own["description"]["value"], None
     agency = inc.get("authority")
     known = agency and agency != "Local authority"
     missing = []

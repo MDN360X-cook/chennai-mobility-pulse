@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import kept, places, planned, publishers, reading, same, story, trust
+import action, kept, places, planned, publishers, reading, same, story, trust
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -173,6 +173,7 @@ def db():
     categories.init(con)
     import details, busspeed
     details.init(con)
+    action.init(con)
     busspeed.init(con)
     kept.init(con)
     reading.init(con)
@@ -1484,7 +1485,7 @@ def recirculated(con, post, lat, lon, place=None):
     return False
 
 def impact_of(flags, category, claims=()):
-    """How much the reported problem affects road users and services (separate from severity, which mixes in trust)."""
+    """How much the reported problem affects road users and services (separate from severity)."""
     factors = []
     if flags.get("road_blocked"): factors.append("road blocked")
     if flags.get("injury"): factors.append("injury reported")
@@ -1583,17 +1584,18 @@ def clusters(con, hours=6, radius_m=1500, include_feed=False, subs=None, on=None
                     "max_severity": max(i["severity"] or 0 for i in g["items"]), "radius_m": radius_m}
                    for g in groups), key=lambda x: -x["incidents"])
 
-def heat_points(con, days=7, category=None, include_feed=False, on=None):
+def heat_points(con, days=7, category=None, include_feed=False, on=None, by="severity"):
+    """[lat, lon, weight 0.1-1]: the weight is the severity, or the number of reports (full weight at 10)."""
     import details
     span = in_lists(on, days) if on else "first_seen > ? AND first_seen <= ?"
-    q, args = ("SELECT lat, lon, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND " + span + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'",
+    q, args = ("SELECT lat, lon, n_reports, COALESCE(peak_severity, severity) AS severity FROM incidents WHERE lat IS NOT NULL AND " + span + " AND verification != 'rejected' AND COALESCE(review_status, 'pending') != 'merged'",
                [] if on else [(_until(on) - timedelta(days=days)).isoformat(), _until(on).isoformat()])
     if category:
         q += " AND category=?"
         args.append(category)
     q += "" if include_feed else " " + PEOPLE
     q += details.not_unplaced(con)
-    return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["severity"] or 0) / 100)), 2)]
+    return [[r["lat"], r["lon"], round(max(0.1, min(1.0, (r["n_reports"] or 0) / 10 if by == "reports" else (r["severity"] or 0) / 100)), 2)]
             for r in con.execute(q, args)]
 
 def trends_over_time(con, days=14, include_feed=False, subs=None, on=None):
@@ -1640,6 +1642,8 @@ IMPACT_W = {"low": 0.2, "moderate": 0.6, "high": 1.0}
 
 def rank_score(inc, impact_level, fresh_score):
     """Evidence-based priority 0-100: severity, freshness, verification confidence and impact; cleared incidents sink."""
+    if inc.get("priority_set"):                     # an official chose the level: neither time nor trust moves it, only the end of the problem
+        return round((inc.get("severity") or 0) * (0.3 if inc.get("status") == "resolved" else 1))
     conf = (inc.get("verify_confidence") or 0.3) if inc.get("verification") in ("corroborated", "agency_confirmed") else 0.3
     s = (0.35 * (inc.get("severity") or 0) / 100 + 0.25 * fresh_score + 0.25 * conf
          + 0.15 * IMPACT_W.get(impact_level, 0.2))
@@ -1678,20 +1682,21 @@ def settle_area(con):
         who = authority_of(inc["sub_category"], lat, lon) or inc["authority"]
         if (lat, lon) != (inc["lat"], inc["lon"]) or who != inc["authority"] and "Local authority" in (who, inc["authority"]):
             con.execute("UPDATE incidents SET lat=?, lon=?, radius_m=?, authority=? WHERE id=?", (lat, lon, radius, who, inc["id"])); n += 1
+    action.hold_all(con)                                # an official's place or agency stands
     con.commit()
     return n
 
 def rescore(con, inc_id):
+    """Severity from damage and frequency (severity.py). How sure we are never changes it. Every automatic update ends here, so this is also where
+    an official's values are put back; a priority an official set stands above the worked-out one."""
+    import severity
+    action.hold(con, inc_id)
     inc = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
-    flags = json.loads(inc["flags"] or "{}")
-    score = (base_severity(inc["sub_category"] or inc["category"]) + 10 * math.log2(1 + (inc["n_independent"] or inc["n_sources"]))
-             + 15 * bool(flags.get("road_blocked")) + 15 * bool(flags.get("injury"))
-             + 5 * bool(flags.get("vehicles_stuck"))
-             + 20 * (inc["verification"] == "corroborated") + 25 * (inc["verification"] == "agency_confirmed")
-             - 15 * (inc["verification"] == "conflicting") - 30 * (inc["verification"] == "rejected"))
-    peak = max(inc["peak_severity"] or 0, int(max(0, min(100, score))))     # how bad it got, kept for history
-    score -= 40 * (inc["status"] == "resolved") + 15 * (inc["status"] == "potentially_resolved")
-    score = int(max(0, min(100, score)))
+    w = severity.work_out(con, inc)
+    score, peak = w["now"], max(inc["peak_severity"] or 0, w["score"])     # the peak: how bad it got, kept for history
+    if (own := action.level(con, inc_id)):
+        lo, hi = severity.RANGE[own]
+        score = peak = min(hi, max(lo, w["score"]))
     con.execute("UPDATE incidents SET severity=?, severity_band=?, peak_severity=?, updated_at=? WHERE id=?",
                 (score, band(score), peak, now_iso(), inc_id))
 

@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import action, severity, kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -167,6 +167,17 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d["freshness"] = pipeline.freshness(inc["last_seen"])
         d["duration_min"] = max(0, int((pipeline.parse_time(inc["last_seen"]) -
                                         pipeline.parse_time(inc["first_seen"])).total_seconds() / 60))
+        safe_where = None
+        try: safe_where = roads.for_incident(con, d, d["facts"])
+        except Exception: pass
+        d["action"] = action.view(con, inc, safe_where)       # who should act, quick or long-term, how far the work is, what an official changed
+        d["authority"] = d["action"]["agency"]
+        known = d["authority"] != action.NOT_KNOWN
+        d["facts"]["agency"] = " · ".join(x for x in (d["authority"], d["action"]["agency_note"]) if x) if known else None
+        d["facts"]["missing"] = [m for m in d["facts"]["missing"] if m != "Responsible agency not known"] + ([] if known else ["Responsible agency not known"])
+        d["priority_set"] = "priority" in d["action"]["changes"]
+        w = severity.work_out(con, inc, until if past else None)
+        d["severity_why"] = {k: w[k] for k in ("text", "band", "damage", "frequency")}
         d["impact"] = pipeline.impact_of(d["flags"], inc["sub_category"] or inc["category"], d["claims"])
         d["trend"] = None if d["feed_only"] else pipeline.trend(con, inc["id"])
         d["recurrence"] = None if d["feed_only"] else pipeline.recurrence(con, inc)
@@ -477,6 +488,66 @@ def api_review_action(inc_id: int, a: ReviewAction):
     finally:
         con.close()
 
+class OfficialChange(BaseModel):
+    actor: str
+    field: str                                          # priority, category, place, description, agency, term or spot
+    value: str = ""                                     # empty: give it back to the program
+    reason: str = ""
+    key: str = ""
+
+class Proof(BaseModel):
+    actor: str
+    note: str = ""
+    photos: list[str] = []                              # base64
+    lat: float | None = None
+    lon: float | None = None
+    key: str = ""
+
+class WorkStep(BaseModel):
+    actor: str
+    step: str
+    note: str = ""
+    key: str = ""
+
+def _official(inc_id, key, run):
+    _check_key(key)
+    con = pipeline.db()
+    try:
+        run(con)
+        days.update_incident(con, inc_id)                     # a change to a closed date is written to its log
+        con.commit()
+        return action.full(con, inc_id)
+    except (action.ActionError, review.ReviewError) as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+@app.get("/api/incidents/{inc_id}/action")
+def api_action(inc_id: int):
+    out = _with_db(lambda c: action.full(c, inc_id))
+    if not out:
+        raise HTTPException(404, "No such incident")
+    return out
+
+@app.post("/api/incidents/{inc_id}/change")
+def api_change(inc_id: int, a: OfficialChange):
+    return _official(inc_id, a.key, lambda c: action.change(c, inc_id, a.field, a.value, a.actor, a.reason))
+
+@app.post("/api/incidents/{inc_id}/proof")
+def api_proof(inc_id: int, a: Proof):
+    return _official(inc_id, a.key, lambda c: action.add_proof(c, inc_id, a.actor, a.note, a.photos, a.lat, a.lon))
+
+@app.post("/api/incidents/{inc_id}/step")
+def api_step(inc_id: int, a: WorkStep):
+    return _official(inc_id, a.key, lambda c: action.set_step(c, inc_id, a.step, a.actor, a.note))
+
+@app.get("/api/proof/{name}")
+def api_proof_photo(name: str):
+    path = _with_db(lambda c: action.photo(c, name))
+    if not path:
+        raise HTTPException(404, "No such photo")
+    return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
 class PlannedAction(BaseModel):
     actor: str
     action: str                                         # set_dates, cancel or dismiss
@@ -687,9 +758,10 @@ def api_trend_series(days: int = 14, feed: int = 0, subs: str = "", date: str = 
     return _with_db(run)
 
 @app.get("/api/map/heatmap")
-def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = ""):
+def api_heatmap(days: int = 7, category: str = "", feed: int = 0, date: str = "", by: str = "severity"):
+    """`by`: severity, or reports (how many were made)."""
     on = _date(date) or pipeline.report_today().isoformat()
-    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on)})
+    return _with_db(lambda c: {"points": pipeline.heat_points(c, min(max(days, 1), 90), category or None, bool(feed), on, "reports" if by == "reports" else "severity")})
 
 @app.get("/api/map/points")
 def api_map_points(hours: int = 168, feed: int = 0, date: str = ""):

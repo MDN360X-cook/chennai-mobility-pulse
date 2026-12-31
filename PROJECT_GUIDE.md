@@ -424,20 +424,21 @@ Adding a new evidence source: subclass `EvidenceSource`, implement `search(con, 
 ## 8. Severity: two systems
 
 ### 8.1 The stored severity (drives the map colour and the ranking)
-`rescore()` computes a 0 to 100 score:
+`severity.work_out()` gives a 0 to 100 score from **damage and frequency**, and the reason in words ("High: road closed, 9 days, 12 reports"). `rescore()` stores it. **How sure we are is not part of it**: that is the verification level, shown beside it.
 
 ```
 score = BASE[subcategory]
-      + 10 * log2(1 + independent reports)
-      + 15 if road blocked + 15 if injury + 5 if vehicles stuck
-      + 20 if corroborated, or 25 if agency confirmed
-      - 15 if conflicting, or 30 if rejected
+damage:     + 15 if somebody was hurt or killed, + 15 more if a death is stated
+            + 15 if the road is blocked, + 5 if vehicles are stuck, + 5 for a stretch of line or a whole network
+            + 4 * log2(days it lasted), at most 15        (not for a crash: a week of news is not a week of crash)
+frequency:  + 10 * log2(1 + different people or publishers), at most 35
+            + 3 for each further day with a report, at most 10        (not for a crash)
 clamp to 0..100  (this value is remembered as peak_severity)
 minus 40 if resolved, minus 15 if potentially resolved
 ```
 Base values are in `taxonomy.py`, for example: accident, bus accident, derailment, closure and road works 40; waterlogging, stopped metro, cancelled or late trains 30; congestion 25; bus delay, pothole, low frequency 15; footpath, ticket and station faults 10.
-Bands: **Critical** 75 and above, **High** 55, **Medium** 30, **Low** below 30.
-Weakness: this formula is driven mostly by the category and by how many reports there are, not by measured conditions.
+Bands: **Critical** 75 and above, **High** 55, **Medium** 30, **Low** below 30. A priority set by an official stands above the worked-out band.
+Weakness: the points are a proposal, not calibrated against real incidents. How many people are affected is almost never stated in a post, so it only enters through the flags above.
 
 ### 8.2 The evidence-based assessment (`assess.py`, shown beside it)
 Six engines, one per dashboard category group. Each is a list of weighted factors scored 0 to 100. **A factor with no data is "Unknown", is left out of the score, and lowers the confidence. It is never counted as zero.** Level 1 to 5 comes from the score: 0-19 Low, 20-39 Moderate, 40-59 High, 60-79 Severe, 80-100 Critical.
@@ -447,9 +448,9 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 | Traffic congestion | Speed drop 35, TomTom reported delay 15, Duration 15, Road importance 15, Reports from different sources 10, Road blocked or vehicles stuck 10 |
 | Waterlogging & drainage | Water depth 30 (unknown), Road accessibility 25, Rainfall 15, Duration 15, Road importance 10, Reports 5 |
 | Road damage | Size and depth 30 (unknown), Accident linked 20, Road importance 20, Repeated complaints 20, Duration 10 |
-| Road closures | Official confirmation 25, Road blocked 25, Traffic impact (speed drop) 20, Road importance 15, Duration 10, Alternative routes 5 (unknown) |
-| Accidents & hazards | Injuries or deaths 40, Road obstruction 20, Official confirmation 15, Vehicles stuck 10, Reports 10, Duration 5 |
-| Public transport | Service affected and officially confirmed 30, Delay length 25 (unknown), Overcrowding or impact 20, Reports 15, Duration 10 |
+| Road closures | Road blocked 35, Traffic impact (speed drop) 20, Duration 20, Road importance 15, Reports 5, Alternative routes 5 (unknown) |
+| Accidents & hazards | Injuries or deaths 40, Road obstruction 25, Reports 15, Vehicles stuck 10, Duration 10 |
+| Public transport | Overcrowding or service impact 35, Delay length 25 (unknown), Reports 20, Duration 20 |
 
 - Inputs: Open-Meteo (rain), the incident's flags, its age, and its count of separate reports. Live TomTom speed is shown beside the assessment but never enters it, so the speed, delay and road-class factors are "Unknown".
 - **Confidence** is separate: `0.6 * verification confidence + 0.4 * share of evidence available`.
@@ -467,7 +468,7 @@ Six engines, one per dashboard category group. Each is a list of weighted factor
 - **Recurrence** (`recurrence`): the same issue at the same place on different days in 30 days.
 - **Recirculated** (`recirculated`): same wording as an incident that already expired nearby (possible old news going round again).
 - **Impact** (`impact_of`): low, moderate or high, from flags (road blocked, injury, vehicles stuck, service affected).
-- **Priority rank** (`rank_score`): `0.35 * severity + 0.25 * freshness + 0.25 * verification confidence + 0.15 * impact`, plus 0.10 if a reviewer confirmed it; multiplied by 0.3 if resolved and 0.7 if potentially resolved.
+- **Priority rank** (`rank_score`): `0.35 * severity + 0.25 * freshness + 0.25 * verification confidence + 0.15 * impact`, plus 0.10 if a reviewer confirmed it; multiplied by 0.3 if resolved and 0.7 if potentially resolved. When an official set the priority, the rank is that level's severity.
 - **Analytics:** `locality_stats` (hotspot = 3 or more incidents, or seen on 2 or more different days), `clusters` (nearby open incidents grouped; a cluster is an area, not one event), `heat_points`, `trends_over_time`.
 - **Feed-only** incidents (known only from a railway record): suburban trains are shown and counted; long-distance trains only on request.
 - Honest note: analytics counts reports and incidents, not traffic. A rise in posts is not a measured rise in congestion.
@@ -611,6 +612,9 @@ All served by `app.py` on port 8000. `feed=1` includes incidents known only from
 | Route | Purpose |
 |---|---|
 | `GET /api/incidents/{id}/assessment` | Evidence-based severity assessment |
+| `GET /api/incidents/{id}/action` | Work steps with dates, changes, proof, and the lists to choose from |
+| `POST /api/incidents/{id}/change`, `/proof`, `/step` | An official's change (name and reason required), site-visit proof, next work step |
+| `GET /api/proof/{file}` | A stored site-visit photo |
 | `GET /api/incidents/{id}/rain` | Rain check |
 | `GET /api/incidents/{id}/location` | Ward, zone, road |
 | `POST /api/incidents/{id}/pin` `{pinned, key}` | Pin or unpin |
@@ -1090,7 +1094,7 @@ _Chennai Mobility Pulse - intelligence pipeline._
 | 1178 | `emerging(con, now)` | Places with a sudden jump in people's reports: >=3 in the last 30 min and >=2x the usual rate. |
 | 1204 | `recurrence(con, inc)` | The same issue at the same place on different days over the last 30 days. |
 | 1212 | `recirculated(con, post, lat, lon, place)` | Same wording as a report of an incident that already expired nearby: possibly old news coming round again. |
-| 1222 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity, which mixes in trust). |
+| 1222 | `impact_of(flags, category, claims)` | How much the reported problem affects road users and services (separate from severity). |
 | 1244 | `_since(days, hours)` |  |
 | 1247 | `_until(on)` | The last moment of a Chennai date, or now. Statistics for a past date look back from there. |
 | 1252 | `_only(subs)` | SQL that keeps the chosen subcategories. The IDs are checked against the list, so they are safe to put in the query. |
@@ -1313,6 +1317,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_action.py` | Severity from damage and frequency, official changes against later fetches, proof, agency, quick or long-term, work steps |
 | `test_assess.py` | Severity engines, unknown handling, weights sum to 100 |
 | `test_commitments.py` | Deadline reading |
 | `test_crosscheck.py` | Time windows, the time claim, outlets, links and quotes in verification |
@@ -1413,6 +1418,18 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### Part B4: severity, priority and who should act, 31 Dec 2026 (on; stored severity worked out again)
+
+- **Severity** is damage and frequency, with the reason in words in the incident panel (section 8.1). Trust was taken out of the stored score and of the assessment beside it. The Priority number (0 to 100) still counts how sure we are; that is ranking, not severity.
+- **Stored incidents:** `rescore_severity.py` gave 56 incidents another number and 6 another level: #36 Medium to High, #331 Medium to Low, #345 Low to Medium, #382 Critical to High, and #160 and #243, which are rejected and not listed. Closed days keep the level they were closed with; the panel says so when the two differ.
+- **The official has the last word** (`action.py`, block "Action" in the incident panel): priority, category, place, description, agency, kind of work. Name and reason are required. `official_changes` keeps the original, who, when and why, and each change can be taken back. `action.hold` puts the official's values back at the end of every automatic update. Corrections made on the review page are held the same way. A changed category or place is checked again.
+- **Proof** (`proof` table, files in `pulse/proof/`, ignored by git): up to 5 photos, a note, and the exact point, entered or read from the photo. The point replaces the estimated one everywhere. Photos are drawn again, so no hidden data stays. A photo taken outside the metropolitan area does not move the incident. The photos are not in the database backups and not in the demo package.
+- **Send to:** MTC (driver, conductor and fares "for enquiry"), CUMTA planning (frequency, stops, routes), CMRL, Southern Railway, Traffic Police with the police area when the exact spot is known, GCC, the local body from the ward map, State Highways or NHAI when the reports name them. Otherwise "Not known yet". Three bus categories moved from MTC to CUMTA planning.
+- **Quick fix or long-term:** suggested, set by the official. **Work steps:** New, Confirmed, Site visited, Solution planned, Closed, each with date and name. Confirmed and Closed are the same decisions as Confirm and Mark resolved. Adding proof marks Site visited.
+- **Heat map:** "By severity" and "By reports" on the 3D map, and a choice beside the heat map of the classic page.
+- New dependency: `pillow`. Tests: `test_action.py` is new.
+- Not done: how many people are affected is not read from the posts. HEIC photos (iPhone default) are refused with a message. An undone site-visit point keeps its photo.
 
 ### Part B2b: a day shows only what was reported that day, 31 Dec 2026 (on; stored lists of 23 to 31 December changed)
 

@@ -232,6 +232,9 @@ def update_incident(con, inc_id, today=None):
         elif old and new and act and act["action"] == "correct" and any(old[k] != new[k] for k in ("sub_category", "place")):
             _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("main_category", "sub_category", "place")}}, old["added_at"])
             _log(con, d, inc_id, "correction", f"{act['actor']}: {tx.label(old['sub_category'])}, {old['place']} -> {tx.label(new['sub_category'])}, {new['place']}")
+        elif old and new and act and act["action"] == "set_priority" and old["severity_band"] != new["severity_band"]:
+            _put(con, inc_id, d, {**{k: old[k] for k in new}, **{k: new[k] for k in ("severity", "severity_band")}}, old["added_at"])
+            _log(con, d, inc_id, "correction", f"{act['actor']}: priority {old['severity_band']} -> {new['severity_band']}")
         else:
             continue
         touched.add(d)

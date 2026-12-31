@@ -66,18 +66,18 @@ export const FactsBlock: React.FC<{ facts: IncidentFacts; place: string }> = ({ 
 /** Two or three sentences made only from the reports, in English and Tamil. */
 export const Description: React.FC<{ facts?: IncidentFacts | null }> = ({ facts }) => {
   const [tamil, setTamil] = useState(false);
-  if (!facts?.en || !facts.ta) return null;
+  if (!facts?.en) return null;
   return (
     <div className="mt-2 text-sm text-[#14181F] leading-relaxed">
-      <p lang={tamil ? 'ta' : 'en'}>{tamil ? facts.ta : facts.en}</p>
-      <div className="mt-1 flex gap-1 text-xs" role="group" aria-label="Language of the description">
+      <p lang={tamil ? 'ta' : 'en'}>{tamil && facts.ta ? facts.ta : facts.en}</p>
+      {facts.ta && <div className="mt-1 flex gap-1 text-xs" role="group" aria-label="Language of the description">
         {([['English', false], ['தமிழ்', true]] as const).map(([name, t]) => (
           <button key={name} onClick={() => setTamil(t)} aria-pressed={tamil === t}
             className={`px-2 py-0.5 rounded-sm font-semibold ${tamil === t ? 'bg-[#FFC20E] text-[#14181F]' : 'bg-[#E8ECF1] text-[#5A6472] hover:text-[#14181F]'}`}>
             {name}
           </button>
         ))}
-      </div>
+      </div>}
     </div>
   );
 };

@@ -16,6 +16,7 @@ import {
   SeverityLevel,
   SourcePlatform,
   VerificationStatus,
+  OfficialAction,
   PlannedWork,
   Reach,
   Timetable,
@@ -102,6 +103,9 @@ export interface BackendIncident {
   trend?: { label: string } | null;
   impact?: { level: string; factors: string[] };
   rank?: number;
+  severity_why?: { text: string; band: string } | null;
+  priority_set?: boolean;
+  action?: OfficialAction | null;
 }
 
 // ---------------------------------------------------------------- small maps and formatters
@@ -280,6 +284,14 @@ function toTimeline(inc: BackendIncident): IncidentTimelineEvent[] {
   return ev.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()).map((x) => x.item);
 }
 
+/** The reason for the level in words. A closed day keeps the level it was closed with, so the two can differ: then both are said. */
+function whySevere(inc: BackendIncident): string | undefined {
+  const w = inc.severity_why;
+  if (!w) return undefined;
+  if (inc.priority_set) return `${inc.severity_band}, set by an official. Worked out: ${w.text}`;
+  return w.band === inc.severity_band ? w.text : `${inc.severity_band} is what was recorded for this day. By the present rule it would be ${w.text}`;
+}
+
 /** "at Saidapet, route 21G", or ", Beach – Tambaram" and ", Whole network" for a problem without one place */
 const placed = (inc: BackendIncident) =>
   inc.facts?.unplaced ? ` on ${inc.place}` : (inc.scope ?? 'point') === 'point' ? ` at ${inc.place}${inc.route_no ? `, route ${inc.route_no}` : ''}` : `, ${inc.place}`;
@@ -354,9 +366,12 @@ export function toIncident(inc: BackendIncident): Incident {
     categoryRaw: inc.category,
     location: inc.place,
     locality: inc.place,
-    zone: inc.authority ? `Routed to ${inc.authority}` : '',
+    zone: inc.authority === 'Not known yet' ? 'Agency not known yet' : inc.authority ? `Routed to ${inc.authority}` : '',
     coordinates: inc.lat != null && inc.lon != null ? [inc.lat, inc.lon] : null,
     severity: SEVERITY[(inc.severity_band ?? '').toLowerCase()] ?? 'LOW',
+    severityWhy: whySevere(inc),
+    subCategory: inc.sub_category,
+    action: inc.action ?? null,
     priorityScore: Math.max(0, Math.min(100, Math.round(inc.rank ?? inc.severity ?? 0))),
     confidenceScore: Math.round((inc.verify_confidence ?? 0) * 100),
     verificationStatus: verification,

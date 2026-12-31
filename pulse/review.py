@@ -8,7 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
-import planned, publishers, same, story, trust
+import action as official, planned, publishers, same, story, trust
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -40,6 +40,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
     if action == "confirm":
         new = "confirmed"
         trust.remember(con, inc_id, "real", actor)
+        if official.step_of(con, inc) in ("New", "Closed"):
+            official._put_step(con, inc_id, "Confirmed", actor, reason)
         con.execute("UPDATE incidents SET category_note=NULL WHERE id=?", (inc_id,))
     elif action == "keep_pending":
         new = "pending"
@@ -52,6 +54,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         planned.follow(con, inc_id)
     elif action == "resolve":
         new = "resolved"
+        official._put_step(con, inc_id, "Closed", actor, reason)
         con.execute("INSERT INTO status_log VALUES(?,?,?,?,?)",
                     (inc_id, now, inc["status"], "resolved", f"closed by reviewer {actor}"))
         con.execute("UPDATE incidents SET status='resolved', status_note=?, resolved_at=? WHERE id=?",
@@ -71,10 +74,13 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             if not sub:
                 raise ReviewError(f"Unknown category '{category}'.")
             details["category"] = [inc["sub_category"] or inc["category"], sub]
+            was = {k: inc[k] for k in official.CATEGORY_COLS}
             s = tx.SUBS[sub]
             con.execute("UPDATE incidents SET category=?, main_category=?, sub_category=?, authority=?, category_note=NULL, kind=?, "
                         "long_distance=CASE WHEN ?='suburban' THEN long_distance ELSE 0 END WHERE id=?",
                         (s["old"], s["main"], sub, p.authority_of(sub, inc["lat"], inc["lon"]), "service_issue" if sub.endswith("_low_frequency") else "incident", s["main"], inc_id))
+            row = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+            official.record(con, inc_id, "category", details["category"][0], sub, {k: row[k] for k in was}, was, actor, reason)      # a later fetch never changes it back
         if place:
             g = p.GAZ.match(place)
             if not g:
@@ -82,6 +88,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
             details["place"] = [inc["place"], g["name"]]
             con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, scope='point', line_id=NULL, from_stop=NULL, to_stop=NULL WHERE id=?",
                         (g["name"], g["lat"], g["lon"], g["radius_m"], inc_id))
+            row = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+            official.record(con, inc_id, "place", inc["place"], g["name"], {k: row[k] for k in official.PLACE_COLS}, {k: inc[k] for k in official.PLACE_COLS}, actor, reason)
             sub = con.execute("SELECT sub_category FROM incidents WHERE id=?", (inc_id,)).fetchone()[0]
             if sub:
                 con.execute("UPDATE incidents SET authority=? WHERE id=?", (p.authority_of(sub, g["lat"], g["lon"]), inc_id))
@@ -100,6 +108,8 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
     else:
         con.execute("UPDATE incidents SET review_status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? "
                     "WHERE id=?", (new, actor, now, reason or None, now, inc_id))
+        if action == "confirm" and old == "resolved":  # confirmed again after it was closed: it is open as far as the reports say
+            p.refresh_status(con, inc_id)
         p.rescore(con, inc_id)
     p.link_related(con, inc_id)
     _log(con, inc_id, actor, action, old, new, reason, details)

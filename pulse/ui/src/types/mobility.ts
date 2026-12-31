@@ -118,6 +118,20 @@ export interface RelatedIncidentSummary {
   link?: 'cause' | 'effect' | 'same';
 }
 
+/** What an official decided about an incident, with the suggestion where nothing was decided. */
+export interface OfficialAction {
+  agency: string;
+  agency_note: string | null;
+  agency_why: string;
+  agency_suggested: string;
+  agency_set: boolean;
+  term: 'quick' | 'long';
+  term_why: string;
+  term_set: boolean;
+  step: string;
+  changes: Partial<Record<'priority' | 'category' | 'place' | 'description' | 'agency' | 'term' | 'spot', { label: string; value: string | null; original: string | null; actor: string; at: string; reason: string | null }>>;
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -128,6 +142,10 @@ export interface Incident {
   coordinates: [number, number] | null; // [lat, lng]; null when the problem is on a line, a route or the whole network
   severity: SeverityLevel;
   priorityScore: number; // 0 - 100
+  /** "High: road closed, 9 days, 12 reports": damage and frequency, never how sure we are */
+  severityWhy?: string;
+  subCategory?: string | null;
+  action?: OfficialAction | null;
   confidenceScore: number; // 0 - 100
   verificationStatus: VerificationStatus;
   lifecycleStatus: LifecycleStatus;
