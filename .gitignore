@@ -25,5 +25,13 @@ pulse/ui/node_modules/
 
 # hosted demo package (rebuilt by pulse/make_vercel_demo.py)
 vercel_demo/
+
+# large raw & compressed CUMTA/MTC and NLP datasets (exceed GitHub 100 MB limit; share via Drive/OneDrive)
+Gps Dump and All Stops Data/
+November/
+data_parquet/
+data_parquet.zip
+Dataset/
+nlp dataset/
 *.db.lock
 *.db.part

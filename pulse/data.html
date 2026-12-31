@@ -26,6 +26,10 @@ tr:hover td{background:#141922}
 .sev{font-weight:700}.Low{color:#7fc8a9}.Medium{color:#e6d35a}.High{color:var(--warn)}.Critical{color:var(--bad)}
 .v-corroborated{color:var(--ok)}.v-agency_confirmed{color:#58c4ff}.v-unverified{color:var(--mut)}.v-conflicting{color:var(--warn)}.v-rejected,.v-contradicted{color:var(--bad)}.v-pending{color:var(--mut)}
 .txt{max-width:420px;word-break:break-word}.mut{color:var(--mut);font-size:12px}
+.lang{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#1f2937;color:#cbd5e1;white-space:nowrap;text-transform:lowercase}
+.lang-tanglish{background:#3b2f16;color:#f5c56b}.lang-tamil{background:#1b3328;color:#6de09a}.lang-mixed{background:#2d2240;color:#c9a7ff}.lang-english{background:#182b40;color:#7cc0ff}.lang-unknown{background:#3d1b1b;color:#ff8a8a}
+.interp{margin-top:4px;padding:4px 8px;border-left:2px solid #58c4ff;background:#121a26;color:#cfe6ff;font-size:12px;border-radius:0 4px 4px 0}
+.interp-unknown{border-left-color:var(--bad);background:#241416;color:#ff9e9e}
 a{color:#6ab0ff}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px 0;border-bottom:1px solid var(--line)}
 .tab{padding:8px 16px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;color:var(--mut);background:var(--bg)}
@@ -35,6 +39,7 @@ a{color:#6ab0ff}
   <h1>Chennai Mobility Pulse &middot; Data</h1>
   <a href="/">&larr; Live map</a>
   <a href="/news-channels">News channels</a>
+  <a href="/nlp-test">NLP tester</a>
   <span class="sub" id="status">loading…</span>
 </header>
 <div class="tabs"><span class="tab on" id="tabA">Incident reports<b id="nA"></b></span><span class="tab" id="tabR">Rejected posts<b id="nR"></b></span><span class="tab" id="tabU">Updates<b id="nU"></b></span><span class="tab" id="tabY">YouTube<b id="nY"></b></span></div>
@@ -48,9 +53,9 @@ a{color:#6ab0ff}
 </div>
 <div class="wrap"><table>
 <thead><tr>
- <th data-k="posted_at">Time</th><th data-k="platform">Platform</th><th data-k="category">Issue</th>
+ <th data-k="posted_at">Time</th><th data-k="platform">Platform</th><th data-k="detected_language">Language</th><th data-k="category">Issue</th>
  <th data-k="place">Where</th><th data-k="severity">Severity</th><th data-k="verification">Verified</th>
- <th>Post / evidence</th><th data-k="incident_id">Incident</th>
+ <th>Post / evidence &amp; English interpretation</th><th data-k="incident_id">Incident</th>
 </tr></thead><tbody id="rows"></tbody></table></div>
 </div>
 <div id="viewR" style="display:none">
@@ -60,7 +65,7 @@ a{color:#6ab0ff}
   <span class="sub" style="align-self:center">Posts we collected and read but kept off the map, and why.</span>
 </div>
 <div class="wrap"><table>
-<thead><tr><th>Collected</th><th>Platform</th><th>Why rejected</th><th>Post</th></tr></thead>
+<thead><tr><th>Collected</th><th>Platform</th><th>Language</th><th>Why rejected</th><th>Post &amp; English interpretation</th></tr></thead>
 <tbody id="rrows"></tbody></table></div>
 </div>
 <div id="viewU" style="display:none">
@@ -102,9 +107,21 @@ async function load(){
 function filtered(){
   const q=$('q').value.toLowerCase(), cat=$('cat').value, ver=$('ver').value;
   let a=ALL.filter(x=>(!platform||x.platform===platform)&&(!cat||x.category===cat)&&(!ver||x.verification===ver)&&
-    (!q||(x.text+' '+x.place+' '+x.category).toLowerCase().includes(q)));
+    (!q||(x.text+' '+x.place+' '+x.category+' '+(x.detected_language||x.language||'')+' '+(x.english_interpretation||'')).toLowerCase().includes(q)));
   a.sort((x,y)=>{const A=x[sortK]??'',B=y[sortK]??'';return (A>B?1:A<B?-1:0)*sortDir});
   return a;
+}
+function langBadge(l){
+  const v=(l||'unknown').toLowerCase();
+  const cls=v==='not known language'?'lang-unknown':'lang-'+v.replace(/[^a-z]/g,'');
+  return `<span class="lang ${cls}">${esc(v)}</span>`;
+}
+function interpHtml(x){
+  const l=(x.detected_language||x.language||'').toLowerCase();
+  const en=x.english_interpretation||'';
+  if(!en || (l==='english' && en===x.text)) return '';
+  const unk=l==='not known language';
+  return `<div class="interp ${unk?'interp-unknown':''}"><b>${unk?'Language:':'EN:'}</b> ${esc(en)}</div>`;
 }
 function draw(){
   const counts={}; ALL.forEach(x=>counts[x.platform]=(counts[x.platform]||0)+1);
@@ -116,20 +133,21 @@ function draw(){
   $('rows').innerHTML=filtered().map(x=>`<tr>
     <td>${fmt(x.posted_at)}<div class="mut">${ago(x.posted_at)}</div></td>
     <td><span class="pf">${esc(label(x.platform)+(x.is_test?' (test)':''))}</span></td>
+    <td>${langBadge(x.detected_language||x.language)}</td>
     <td>${esc(x.category)}</td>
     <td><b>${esc(x.place)}</b><div class="mut">${x.lat!=null?x.lat.toFixed(4)+', '+x.lon.toFixed(4):''}</div></td>
     <td class="sev ${esc(x.severity_band)}">${esc(x.severity_band)} ${x.severity??''}<div class="mut">${x.n_reports} reports · ${x.n_sources} sources</div></td>
     <td class="v-${esc(x.verification)}">${esc((x.verification||'').replace('_',' '))}<div class="mut">${esc(x.verify_reason||'')}</div></td>
-    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td>
+    <td class="txt">${esc(x.text)}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}${interpHtml(x)}</td>
     <td>#${x.incident_id}<div class="mut">${esc(x.authority||'')}</div></td></tr>`).join('')
-    ||'<tr><td colspan="8" class="mut">No data yet.</td></tr>';
+    ||'<tr><td colspan="9" class="mut">No data yet.</td></tr>';
 }
 $('chips').onclick=e=>{const c=e.target.closest('.chip');if(c){platform=c.dataset.p;draw()}};
 ['q','cat','ver'].forEach(i=>$(i).oninput=draw);
 document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{
   const k=th.dataset.k; sortDir=(sortK===k)?-sortDir:-1; sortK=k; draw()});
 $('csv').onclick=()=>{
-  const cols=['posted_at','platform','category','place','lat','lon','severity','severity_band','verification','verify_reason','authority','text','url','incident_id'];
+  const cols=['posted_at','platform','detected_language','category','place','lat','lon','severity','severity_band','verification','verify_reason','authority','text','english_interpretation','url','incident_id'];
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const csv=[cols.join(',')].concat(filtered().map(r=>cols.map(c=>q(r[c])).join(','))).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
@@ -145,12 +163,13 @@ async function loadRej(){
 }
 function drawRej(){
   const q=$('rq').value.toLowerCase(), k=$('rrea').value;
-  $('rrows').innerHTML=REJ.filter(x=>(!k||rkey(x)===k)&&(!q||x.text.toLowerCase().includes(q))).map(x=>`<tr>
+  $('rrows').innerHTML=REJ.filter(x=>(!k||rkey(x)===k)&&(!q||(x.text+' '+(x.detected_language||'')+' '+(x.english_interpretation||'')).toLowerCase().includes(q))).map(x=>`<tr>
     <td>${fmt(x.fetched_at)}<div class="mut">${ago(x.fetched_at)}</div></td>
     <td><span class="pf">${esc(label(x.platform))}</span></td>
+    <td>${langBadge(x.detected_language)}</td>
     <td><b>${esc(rkey(x))}</b><div class="mut">${esc(x.reason.split(' · ').slice(1).join(' · '))}</div></td>
-    <td class="txt">${x.text?esc(x.text):'<span class="mut">Text removed after 8 days</span>'}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}</td></tr>`).join('')
-    ||'<tr><td colspan="4" class="mut">No rejected posts.</td></tr>';
+    <td class="txt">${x.text?esc(x.text):'<span class="mut">Text removed after 8 days</span>'}${x.url?` <a href="${esc(x.url)}" target="_blank" rel="noopener">open</a>`:''}${x.text?interpHtml(x):''}</td></tr>`).join('')
+    ||'<tr><td colspan="5" class="mut">No rejected posts.</td></tr>';
 }
 async function loadUpd(){
   const u=(await (await fetch('/api/updates')).json()).updates; $('nU').textContent=u.length;
