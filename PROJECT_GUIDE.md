@@ -1414,6 +1414,19 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
+### Part B10: duplicates, 31 Dec 2026 (on for new reports; stored incidents unchanged)
+
+- `pulse/same.py` decides from facts whether two reports are one event: kind of problem, place, road or line, time (48 hours for accidents, the active days for closures, 6 hours for jams), vehicle and train number, deaths, injured, cause, operator. Similar wording is a small bonus. From 4 points they join, from 2.5 they are "Possibly the same", and a clashing fact (other train number, other vehicles, clearly other death toll) keeps them apart.
+- A long road such as GST Road is a line: two reports that name only the road are not taken for one place.
+- A crash told once under Road and once under Bus is one incident. It stays under Bus only when a report names MTC.
+- A cause and its effect are linked, not joined. Before, a jam near an accident went into the accident.
+- "Possibly the same" pairs show in the review queue and on the Related tab. The AI is asked once per pair, within the existing limit of extra requests, and never overrules a reviewer.
+- Publishers are counted, not posts: a paper's feed, its Google News entry and its video are one, an aggregator is nobody, one agency story in several papers is one independent source.
+- After every join the original/copy labels, counts, dates, severity and verdict are worked out again. A join can be undone: `python repair_duplicates.py --undo ID`. Joins made before this step cannot.
+- `python repair_duplicates.py` lists stored pairs without changing anything; `--apply KEEP+JOINS` joins them.
+- Measured on the 185 real test posts with saved AI answers (0 AI calls), before -> after. Open part: posts of the same event joined 62% -> 97%, joined posts that belong together 92% -> 90%. Hidden part: 67% -> 67% and 100% -> 100%. Everything else in the table stayed the same or within a point or two. The question to the AI was not part of this measurement.
+- Groq's free limit is 200,000 tokens a day for each model, which runs out before the 100 requests. Requests to the second model are now fitted to 8,000 tokens and long batches are split in two.
+
 ### Map logos for every incident on the map, 31 Dec 2026
 
 - An incident where only the area is known now shows its logo too, with a dashed ring and the dashed circle over the area. Before, it was an empty dashed circle. The legend explains the ring.

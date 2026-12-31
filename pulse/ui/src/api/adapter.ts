@@ -40,7 +40,7 @@ export interface BackendIncident {
   sub_category?: string | null;
   category_note?: string | null;
   long_distance?: number;
-  related?: { id: number; role: 'cause' | 'effect' }[];
+  related?: { id: number; role: 'cause' | 'effect' | 'same' }[];
   place: string;
   lat: number | null;
   lon: number | null;

@@ -106,8 +106,8 @@ export interface RelatedIncidentSummary {
   locality: string;
   distanceMeters: number | null;   // null when one of the two has no position
   severity: SeverityLevel;
-  /** the system linked them: this one probably caused, or was caused by, the open incident */
-  link?: 'cause' | 'effect';
+  /** the system linked them: this one probably caused, or was caused by, the open incident, or may be the same event */
+  link?: 'cause' | 'effect' | 'same';
 }
 
 export interface Incident {
@@ -159,7 +159,7 @@ export interface Incident {
   dayNote: string;                  // "Continuing, day 3" in the record of the chosen date
   dayState?: 'new' | 'continuing' | 'resolved' | 'earlier';
   dayNo?: number;
-  linked: { id: number; role: 'cause' | 'effect' }[];
+  linked: { id: number; role: 'cause' | 'effect' | 'same' }[];
   categoryRaw: string;              // backend category, e.g. "waterlogging"
   firstDetectedAt: string;          // ISO
   lastSeenAt: string;               // ISO

@@ -611,7 +611,7 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
                     <span className="font-mono text-xs text-[#14181F] font-bold">#{rel.id}</span>
                     <h3 className="font-bold text-sm md:text-base text-[#14181F] mt-0.5">{rel.title}</h3>
                     <span className="text-xs text-[#5A6472] mt-1 block">
-                      {rel.link && <strong className="text-[#14181F]">{rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
+                      {rel.link && <strong className="text-[#14181F]">{rel.link === 'same' ? 'Possibly the same event' : rel.link === 'cause' ? 'Related: probably a cause of this' : 'Related: probably caused by this'} · </strong>}
                       {rel.locality}{rel.distanceMeters != null && ` · ~${rel.distanceMeters} m away`}
                     </span>
                   </div>

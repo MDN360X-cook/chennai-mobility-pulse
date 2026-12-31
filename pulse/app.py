@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import kept, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import kept, same, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -134,6 +134,9 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
         d["related"] = [dict(r) for r in con.execute(
             "SELECT i.id, i.place, i.sub_category, CASE WHEN r.cause_id=i.id THEN 'cause' ELSE 'effect' END AS role FROM related r "
             "JOIN incidents i ON i.id = CASE WHEN r.cause_id=? THEN r.effect_id ELSE r.cause_id END WHERE ? IN (r.cause_id, r.effect_id)", (inc["id"], inc["id"]))]
+        d["maybe_same"] = same.waiting(con, inc["id"])
+        d["related"] += [{**dict(con.execute("SELECT id, place, sub_category FROM incidents WHERE id=?", (m["id"],)).fetchone()), "role": "same"} for m in d["maybe_same"]
+                         if m["id"] not in [r["id"] for r in d["related"]]]
         d["facts"] = details.view(con, d)
         if d["facts"]["unplaced"]:                             # only a long road is named: no pin in the middle of it
             d["lat"] = d["lon"] = None

@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import kept, places, planned, publishers, reading, story
+import kept, places, planned, publishers, reading, same, story
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -31,15 +31,12 @@ if DEMO:
 UA = {"User-Agent": "ChennaiMobilityPulse/1.0 (hackathon research project)"}
 
 CATEGORIES = tx.OLD                                       # the 11 names used before; incidents.category still holds the closest one
-# which General problems at one place are one incident. Different main categories never merge: they are linked as related instead
-COMPATIBLE = {"accident": {"accident", "congestion", "road_blocked"},
-              "congestion": {"congestion", "accident", "road_blocked", "waterlogging"},
-              "road_blocked": {"road_blocked", "accident", "congestion", "waterlogging"},
-              "waterlogging": {"waterlogging", "congestion", "road_blocked"}}
-# a problem -> what it often causes, across main categories. Used only to link incidents at the same place and time
+# a problem -> what it often causes. Used only to link incidents at the same place and time: a cause and its effect are never one incident (see same.py)
 _ROAD_HITS = {"bus_delay", "bus_route_change", "bus_overcrowding", "bus_low_frequency"}
-CAUSES = {"waterlogging": _ROAD_HITS | {"bus_breakdown", "suburban_delay", "suburban_cancelled", "suburban_signal_fault", "metro_station"},
-          **{k: _ROAD_HITS for k in ("congestion", "accident", "road_closed", "road_work", "signal_not_working", "obstruction", "pothole", "illegal_parking")},
+CAUSES = {"waterlogging": _ROAD_HITS | {"congestion", "road_closed", "bus_breakdown", "suburban_delay", "suburban_cancelled", "suburban_signal_fault", "metro_station"},
+          "congestion": _ROAD_HITS,
+          **{k: _ROAD_HITS | {"congestion"} for k in ("road_closed", "road_work", "signal_not_working", "pothole", "illegal_parking")},
+          **{k: _ROAD_HITS | {"congestion", "road_closed"} for k in ("accident", "obstruction")},
           "bus_accident": {"congestion", "road_closed"}, "bus_breakdown": {"congestion", "road_closed"},
           "suburban_cancelled": {"bus_overcrowding", "metro_overcrowding"}, "suburban_line_block": {"bus_overcrowding", "metro_overcrowding"},
           "suburban_derailment": {"bus_overcrowding", "metro_overcrowding", "congestion"},
@@ -170,6 +167,7 @@ def db():
     import days
     days.init(con)
     planned.init(con)
+    same.init(con)
     import categories
     categories.init(con)
     import details, busspeed
@@ -730,8 +728,10 @@ def classify_report(con, inc_id, post):
        update   - same author again, or one more comment under a video it already holds (counts as one source)
        original - a different author with their own wording (independent evidence)
     ponytail: lexical similarity, not embeddings; swap in sentence-transformers if paraphrases slip through."""
-    rows = con.execute("SELECT author_hash, text, image_url, url FROM incident_reports WHERE incident_id=?",
-                       (inc_id,)).fetchall()
+    return relation_to(post, con.execute("SELECT source, author_hash, text, image_url, url FROM incident_reports WHERE incident_id=? AND NOT (source=? AND source_id=?)",
+                                         (inc_id, post.get("source") or "", post.get("source_id") or "")).fetchall())
+
+def relation_to(post, rows):
     best = 0.0
     for row in rows:
         sim = similarity(post["text"], row["text"])
@@ -740,6 +740,8 @@ def classify_report(con, inc_id, post):
             return "copy", best
     if any(row["author_hash"] == post["author_hash"] for row in rows):
         return "update", best
+    if (who := publishers.publisher(dict(post))) and any(publishers.publisher(dict(row)) == who for row in rows):
+        return "update", best                           # the paper's own feed, its Google News entry and its YouTube channel are one voice
     vid = story.video_id(post.get("url"))
     if vid and any(story.video_id(row["url"]) == vid for row in rows) and not GAZ.match(story.own_words(post["text"]), fuzzy=False):
         return "update", best                           # a reaction to what the video shows, not another witness
@@ -1590,14 +1592,16 @@ def rescore(con, inc_id):
                 (score, band(score), peak, now_iso(), inc_id))
 
 def recount(con, inc_id):
-    """Reports, authors and independent reports of an incident. Test reports are left out unless there is nothing else, and typed reports
+    """Reports, sources and independent sources of an incident. A source is a publisher or a person, not a post: a paper's feed, its Google News
+    entry and its video count once, and an aggregator counts as nobody. Test reports are left out unless there is nothing else, and typed reports
     never add an independent one, so nobody can raise the severity by sending more of them."""
-    rows = con.execute("SELECT source, author_hash, relation, COALESCE(is_test, 0) AS is_test FROM incident_reports WHERE incident_id=?", (inc_id,)).fetchall()
+    rows = con.execute("SELECT source, author_hash, text, url, relation, COALESCE(is_test, 0) AS is_test FROM incident_reports WHERE incident_id=?", (inc_id,)).fetchall()
     rows = [r for r in rows if r["source"] != "tomtom"] or rows       # an old copy of the database may still hold some
     rows = [r for r in rows if not r["is_test"]] or rows
-    free = sum(r["relation"] == "original" and r["source"] not in TYPED for r in rows)
+    voices = {publishers.origin(dict(r)) for r in rows} - {None}
+    free = len({publishers.origin(dict(r)) for r in rows if r["relation"] == "original" and r["source"] not in TYPED} - {None})
     con.execute("UPDATE incidents SET n_reports=?, n_sources=?, n_independent=? WHERE id=?",
-                (len(rows), len({r["author_hash"] for r in rows}), max(free, min(1, len(rows))), inc_id))
+                (len(rows), max(len(voices), min(1, len(rows))), max(free, min(1, len(rows))), inc_id))
 
 def _day(iso):
     return parse_time(iso).astimezone(IST).date().isoformat()
@@ -1648,7 +1652,8 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     mine = tr.key({**spot, "sub_category": sub, "place": place})
     window = timedelta(days=SERVICE_DAYS + 1) if transit else timedelta(hours=ACTIVE_HOURS) if cat in LONG_LASTING else timedelta(minutes=MERGE_WINDOW_MIN)
     person = post["source"] not in FEEDS
-    best, late = _same_video(con, post, ext, main, t, lat, lon, radius), False
+    best, maybe = _same_video(con, post, ext, main, t, lat, lon, radius), []
+    me = same.of_report(post, ext, place, lat, lon, radius, spot, t)
     follows = bool(best)                                 # a comment under a video is about what the video shows
     crash = cat == "accident" and main == "general"
     near = window
@@ -1664,8 +1669,8 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
                            ((t - window).isoformat(), (t - window).isoformat(), (t + window).isoformat())):
         inc_sub = inc["sub_category"] or (None if inc["category_note"] else tx.FROM_OLD.get(inc["category"]))
         if tx.main_of(inc_sub) != main:
-            continue                                    # never merged: a related one is linked instead
-        if (inc["category"] not in COMPATIBLE.get(cat, {cat}) or cat == tx.NOWHERE and inc_sub != sub) if not transit else (inc_sub, inc["long_distance"] or 0) != (sub, far):
+            continue                                    # another main category: only same.find below may join them
+        if (same.family(inc_sub) != same.family(sub) if inc_sub and sub else inc["category"] != cat) if not transit else (inc_sub, inc["long_distance"] or 0) != (sub, far):
             continue
         if not inc["recent"] and cat != "road_blocked":
             continue                                    # an old closure takes in news of the closure, not today's jam beside it
@@ -1678,6 +1683,8 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
                     best = (inc, rank)
             continue
         d = haversine_m(lat, lon, inc["lat"], inc["lon"])
+        if d <= 45000 and same.clash(me, same.of_incident(con, inc)):
+            continue                                    # another train, other vehicles, another number of deaths: clearly a different event
         if crash and not (inc["last_seen"] > (t - near).isoformat() and inc["first_seen"] < (t + near).isoformat() and d <= max(MIN_RADIUS_M, radius, inc["radius_m"])):
             if inc["category"] == "accident" and best is None and not inc["feed_only"] and not story.is_comment(post["url"]) and story.near(
                     story.best(post["text"] or "", _texts(con, inc["id"])), d, place, inc["place"], max(MIN_RADIUS_M, radius, inc["radius_m"])):
@@ -1687,6 +1694,9 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
         rank = (inc["category"] != cat, inc["feed_only"], d) if person else (d,)
         if d <= max(MIN_RADIUS_M, radius, inc["radius_m"]) and (best is None or rank < best[1]):
             best = (inc, rank)
+    if not best and person and post["source"] not in TYPED and not far and not story.is_comment(post["url"]):
+        joined, maybe = same.find(con, me)              # the facts agree although the hour, the name of the place or the main category differs
+        best = joined and (joined, (0,))
     if not best and ext.get("status") == "resolved":
         return None, False                              # "cleared" with nothing active to clear: nothing to show
     # only an item our own collector read from an agency's site is official: not a feed, not the AI's opinion, not the sender's word
@@ -1703,6 +1713,10 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
                     (inc["first_seen"] if follows and story.is_comment(post["url"]) else t.isoformat(), until, json.dumps(flags), now_iso(), inc["id"]))
         if crash and inc["place"] in story.DISTRICTS and place not in story.DISTRICTS and haversine_m(lat, lon, inc["lat"], inc["lon"]) > inc["radius_m"]:
             con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, authority=? WHERE id=?", (place, lat, lon, radius, authority_of(sub, lat, lon), inc["id"]))
+        if spot["line_id"] and not inc["line_id"] and transit and tx.is_transit(tx.main_of(inc["sub_category"])) and not re.search(r"_(station|ticket|parking|derailment)$", inc["sub_category"] or ""):
+            # first told by a station's name, now by its line: the line is what is affected
+            con.execute("UPDATE incidents SET place=?, lat=?, lon=?, radius_m=?, scope=?, line_id=?, from_stop=?, to_stop=? WHERE id=?",
+                        (place, lat, lon, radius or 0, spot["scope"], spot["line_id"], spot["from_stop"], spot["to_stop"], inc["id"]))
         # a second notice may add dates: the incident covers all the days its reports name
         first, last = (f(x for x in (inc[k], ext.get(k)) if x) if inc[k] or ext.get(k) else None for k, f in (("start_date", min), ("end_date", max)))
         con.execute("UPDATE incidents SET start_date=?, end_date=? WHERE id=?", (first, last, inc["id"]))
@@ -1715,6 +1729,7 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
             con.execute("UPDATE incidents SET escalation=?, escalated_at=? WHERE id=?",
                         ("newly reported: " + ", ".join(a.replace("_", " ") for a in added), now_iso(), inc["id"]))
         inc_id, created = inc["id"], False
+        joined_crash = crash and main != tx.main_of(inc["sub_category"]) or sub == "bus_accident" and inc["sub_category"] == "accident"
     else:
         cur = con.execute(
             "INSERT INTO incidents(category, place, lat, lon, radius_m, first_seen, last_seen, authority, "
@@ -1739,29 +1754,33 @@ def fuse(con, post, ext, place, lat, lon, radius, spot=None):
     con.execute("UPDATE incidents SET direction=COALESCE(direction, ?), cause=COALESCE(cause, ?), "
                 "language=COALESCE(language, ?) WHERE id=?",
                 (ext.get("direction"), ext.get("cause"), ext.get("language"), inc_id))
+    if not created and joined_crash:
+        same.crash_kind(con, inc_id)
     recount(con, inc_id)
     refresh_status(con, inc_id)
     rescore(con, inc_id)
     log_evidence(con, inc_id)
     link_related(con, inc_id)
+    if created:
+        same.note(con, inc_id, maybe)
     return inc_id, created
 
 def link_related(con, inc_id):
-    """Link this incident with those of another main category that it probably caused, or was caused by: a kind of problem that often leads
+    """Link this incident with those of another kind that it probably caused, or was caused by: a kind of problem that often leads
     to the other, at the same place, at the same time. It is an inference from place and time, and is shown as one."""
     con.execute("DELETE FROM related WHERE cause_id=? OR effect_id=?", (inc_id, inc_id))
     a = con.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
     if not a["sub_category"] or a["review_status"] in ("rejected", "merged"):
         return
-    for b in con.execute("SELECT * FROM incidents WHERE id != ? AND main_category IS NOT NULL AND main_category != ? AND verification != 'rejected' "
-                         "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') " + PEOPLE, (inc_id, a["main_category"])).fetchall():
+    for b in con.execute("SELECT * FROM incidents WHERE id != ? AND sub_category IS NOT NULL AND sub_category != ? AND verification != 'rejected' "
+                         "AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') " + PEOPLE, (inc_id, a["sub_category"])).fetchall():
         for cause, effect in ((a, b), (b, a)):
             if effect["sub_category"] not in CAUSES.get(cause["sub_category"], ()):
                 continue
             slack = timedelta(hours=ACTIVE_HOURS if cause["category"] in LONG_LASTING else 3)
             if haversine_m(a["lat"], a["lon"], b["lat"], b["lon"]) <= max(MIN_RADIUS_M, a["radius_m"], b["radius_m"]) and \
                     parse_time(cause["first_seen"]) - timedelta(hours=1) <= parse_time(effect["last_seen"]) and \
-                    parse_time(effect["first_seen"]) <= parse_time(cause["last_seen"]) + slack:
+                    (parse_time(effect["first_seen"]) <= parse_time(cause["last_seen"]) + slack or cause["stays"] and cause["status"] == "ongoing"):      # a closure causes jams until it opens
                 con.execute("INSERT OR IGNORE INTO related VALUES(?,?,?)", (cause["id"], effect["id"], now_iso()))
 
 def reclassify(con):
@@ -2181,7 +2200,7 @@ def run_forever(stop=None):
             if time.time() - last_sweep > 300:
                 refresh_statuses(con); con.commit(); days.update(con); last_sweep = time.time()
             if not n and nothing_waiting(con):
-                n = details.run(con)
+                n = same.settle(con) or details.run(con)
             if reverify_due(con, last_reverify, time.time()):
                 last_reverify = time.time(); reverify_pending(con); con.commit()
         except Exception as e:

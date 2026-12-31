@@ -66,6 +66,7 @@ assert tx.long_distance("Guruvayur Express derailed") and not tx.long_distance("
 # ---------------------------------------------------------------- through the pipeline
 p.DB = os.path.join(tempfile.mkdtemp(), "t.db"); con = p.db(); p.db().close()          # twice: the schema step repeats safely
 p.SOURCES.clear()
+p.reading._news = lambda *a: []                          # no live search for older news of the same event
 n = 0
 def run(text, sub, place="Tambaram", **more):
     """One news item, the AI stubbed to answer `sub`. -> its incident row"""
@@ -81,7 +82,7 @@ assert (d["main_category"], d["sub_category"], d["category"], d["authority"], d[
 j = run("Heavy traffic jam at Tambaram", "congestion")
 assert j["id"] != d["id"] and j["main_category"] == "general", "different main categories never merge"
 a = run("Two cars crash at Tambaram", "accident")
-assert a["id"] == j["id"], "within General the old merge rules stay"
+assert a["id"] != j["id"] and (a["id"], j["id"]) in [tuple(r) for r in con.execute("SELECT cause_id, effect_id FROM related")], "a cause and its effect are linked, not merged (changed on purpose, B10)"
 b = run("MTC bus varala at Tambaram, waiting 40 min", "bus_delay")
 assert b["id"] not in (d["id"], j["id"]) and b["authority"] == "MTC"
 links = [tuple(r) for r in con.execute("SELECT cause_id, effect_id FROM related")]
