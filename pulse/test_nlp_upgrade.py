@@ -20,7 +20,7 @@ try:
     import pipeline as p
     GAZ = p.GAZ
     EXTRACT_PROMPT = p.EXTRACT_PROMPT
-    SUB_GUIDE = p.SUB_GUIDE
+    SUB_GUIDE = getattr(p, "SUB_GUIDE", None) or p.tx.guide()
     USING_FULL_PIPELINE = True
 except ImportError:
     USING_FULL_PIPELINE = False

@@ -245,7 +245,7 @@ _AFTER_PLACE_RX = re.compile(
 )
 
 
-def pick_best_place(text: str, gaz: Any) -> dict[str, Any] | None:
+def pick_best_place(text: str, gaz: Any, fuzzy: bool = True) -> dict[str, Any] | None:
     """Prefer the exact spot near a preposition over a broad corridor name.
 
     Example: "Water logged on OMR near Sholinganallur" -> returns Sholinganallur
@@ -257,10 +257,10 @@ def pick_best_place(text: str, gaz: Any) -> dict[str, Any] | None:
     for rx in (_BEFORE_PLACE_RX, _AFTER_PLACE_RX):
         for m in rx.finditer(text):
             frag = m.group(1).strip()
-            hit = gaz.match(frag, fuzzy=True)
+            hit = gaz.match(frag, fuzzy=fuzzy)
             if hit:
                 return hit
-    hit = gaz.match(text, fuzzy=True)
+    hit = gaz.match(text, fuzzy=fuzzy)
     if hit:
         return hit
     return translit_place_match(text, gaz)
@@ -464,7 +464,7 @@ class MTCIndex:
             if f" {key} " in padded:
                 return self._by_exact[key]
 
-        if not fuzzy:
+        if not fuzzy or len(q) > 40:
             return None
         try:
             from rapidfuzz import fuzz, process
@@ -795,7 +795,10 @@ def _format_minutes(mins: int) -> str:
     return f"about {mins // 60}h {mins % 60}m ago"
 
 
-def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
+_interp_cache: dict[tuple[str, bool], dict[str, Any]] = {}
+
+
+def interpret_to_english(text: str, gaz: Any = None, fuzzy: bool = True) -> dict[str, Any]:
     """Interpret English, Tamil, Tanglish, or mixed text into clear English offline.
 
     Any language other than English, Tamil, or Tanglish returns:
@@ -803,10 +806,13 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
       english  = "Not known language (only English, Tamil, and Tanglish are supported)."
     """
     raw = (text or "").strip()
+    cache_key = (raw, fuzzy)
+    if cache_key in _interp_cache:
+        return _interp_cache[cache_key]
     lang = detect_language_v2(raw)
 
     if lang == UNKNOWN_LANG:
-        return {
+        res = {
             "original": raw,
             "language": UNKNOWN_LANG,
             "english": "Not known language (only English, Tamil, and Tanglish are supported).",
@@ -818,11 +824,14 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
             "gloss": {},
             "method": "unknown_language",
         }
+        if len(_interp_cache) < 4096:
+            _interp_cache[cache_key] = res
+        return res
 
     if lang == "english":
-        place_obj = pick_best_place(raw, gaz) if gaz is not None else None
+        place_obj = pick_best_place(raw, gaz, fuzzy=fuzzy) if gaz is not None else None
         mins = extract_minutes_ago(raw)
-        return {
+        res = {
             "original": raw,
             "language": "english",
             "english": raw,
@@ -834,6 +843,9 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
             "gloss": {},
             "method": "english_original",
         }
+        if len(_interp_cache) < 4096:
+            _interp_cache[cache_key] = res
+        return res
 
     # Tamil / Tanglish / mixed -> structured English interpretation + key-term gloss
     concepts = _concept_set(raw)
@@ -842,7 +854,7 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
     for w in ak_words:
         concepts |= _concept_set(w)
 
-    place_obj = pick_best_place(raw, gaz) if gaz is not None else None
+    place_obj = pick_best_place(raw, gaz, fuzzy=fuzzy) if gaz is not None else None
     place_name = place_obj["name"] if place_obj else None
     mins = extract_minutes_ago(raw)
     status = "resolved" if _RESOLVED_CUE_RE.search(raw) else ("ongoing" if _ONGOING_CUE_RE.search(raw) else "unknown")
@@ -913,7 +925,7 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
         english_out = "Detected Tamil/Tanglish text; connect Groq/Gemini for full natural translation."
         method = "needs_llm"
 
-    return {
+    res = {
         "original": raw,
         "language": lang,
         "english": english_out,
@@ -925,3 +937,6 @@ def interpret_to_english(text: str, gaz: Any = None) -> dict[str, Any]:
         "gloss": gloss,
         "method": method,
     }
+    if len(_interp_cache) < 4096:
+        _interp_cache[cache_key] = res
+    return res

@@ -213,7 +213,7 @@ async def api_nlp_test(req: Request):
     is_mob, p_mob = nlp_mod.mobility_score(text)
     is_ab, p_ab = nlp_mod.is_offensive_comment(text)
     is_for, p_for = nlp_mod.is_foreign_language(text)
-    mtc_stop = nlp_mod.match_mtc_stop(text)
+    mtc_stop = nlp_mod.match_mtc_stop(text, fuzzy=False)
     mtc_route = nlp_mod.lookup_mtc_route(interp.get("route_no")) if interp.get("route_no") else None
     return {
         "interpretation": interp,
@@ -249,7 +249,7 @@ def api_reports(limit: int = 1000):
                 raw_txt = row.get("text") or ""
                 # Strip the typed-form header prefix so pure Tamil/Tanglish reports keep their real language
                 body_txt = raw_txt.split(". ", 1)[1] if (" › " in raw_txt[:80] and ". " in raw_txt[:120]) else raw_txt
-                interp = nlp_mod.interpret_to_english(body_txt, pipeline.GAZ)
+                interp = nlp_mod.interpret_to_english(body_txt, pipeline.GAZ, fuzzy=False)
                 row["detected_language"] = interp["language"]
                 row["english_interpretation"] = interp["english"]
         return {"reports": rows, "by_platform": by_platform}
@@ -271,7 +271,12 @@ def api_rejected(limit: int = 500):
         nlp_mod = getattr(pipeline, "nlp", None)
         if nlp_mod is not None:
             for row in rows:
-                interp = nlp_mod.interpret_to_english(row.get("text") or "", pipeline.GAZ)
+                txt = row.get("text") or ""
+                if not txt:
+                    row["detected_language"] = ""
+                    row["english_interpretation"] = ""
+                    continue
+                interp = nlp_mod.interpret_to_english(txt, pipeline.GAZ, fuzzy=False)
                 row["detected_language"] = interp["language"]
                 row["english_interpretation"] = interp["english"]
         return {"rejected": rows}

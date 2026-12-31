@@ -415,7 +415,14 @@ def llm_json(con, prompt, system=None):
         return json.loads(row["value"])
     # Groq is the main model (the prompt was tuned and benchmarked on it). Gemini is only a safety net, used when Groq has
     # nothing left, and only if a key is set; it was NOT benchmarked on Tanglish. Better than the crude keyword rules.
-    fns = [lambda p: _groq(p, system=system) if system is not None else _groq(p)] + ([lambda p: _gemini(f"{system}\n\n{p}" if system else p)] if os.getenv("GEMINI_API_KEY") else [])
+    def _call_groq(p):
+        if system is None:
+            return _groq(p)
+        try:
+            return _groq(p, system=system)
+        except TypeError:
+            return _groq(f"{system}\n\n{p}")
+    fns = [_call_groq] + ([lambda p: _gemini(f"{system}\n\n{p}" if system else p)] if os.getenv("GEMINI_API_KEY") else [])
     for n, fn in enumerate(fns):
         last = n == len(fns) - 1
         for attempt in range(3):
