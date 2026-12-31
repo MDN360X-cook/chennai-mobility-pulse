@@ -1,6 +1,64 @@
-# NLP Improvements Guide (`abishek` branch)
+# NLP Improvements Guide (`abishek` branch / merged into `combined`)
 
-Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds **all 6 NLP upgrades plus 4 trained zero-dependency local NLP assets** in a **modular, merge-friendly** way so future commits on `barath` can adopt them with **near-zero git conflicts**.
+Branch **`abishek`** starts from **`barath`** (`599a8ae`, 30 Dec 2026) and adds **all 6 NLP upgrades plus 4 trained zero-dependency local NLP assets** in a **modular, merge-friendly** way so future commits on `barath` can adopt them with **near-zero git conflicts**. Merged into **`combined`** (`dfed798`) with latest `origin/barath` (`758e82f`).
+
+---
+
+## Total NLP Architecture Flow (End-to-End)
+
+```mermaid
+flowchart TD
+    A["Raw Posts In\n(News, YouTube, Reddit, Mastodon, Telegram,\nOfficial CMRL/MTC/SR, RailRadar, Citizen Form)"] --> B["Text Cleaning\n(HTML/Google News link strip, Unicode NFC)"]
+    B --> C["Local Zero-Cost Filters\n(mobility_gate.json · foreign_filter.json · abuse_filter.json)\n+ Keyword & Place-Cue Prefilter"]
+    C -- "Junk / Foreign / Abuse" --> X["Stored as Rejected\n(never wastes AI quota)"]
+    C -- "Likely Mobility" --> D["LLM Extraction (Batch of 10)\nSystem Message (static rules + glossary, cached 50% off)\nUser Message (numbered posts only)\nGemini 3.5 Flash-Lite / Groq gpt-oss-20b → 120b → Rules"]
+    D --> E["Deterministic Post-NLP Rules (nlp_upgrade.py)\n1. detect_language_v2 (EN/TA/Tanglish/mixed/not known language)\n2. extract_minutes_ago (EN/TA/Tanglish relative time)\n3. refine_extraction (non-bus breakdown, crash>block, footpath)\n4. pick_best_place (near/kitta/அருகே priority)"]
+    E --> F["Location & Transit Grounding\n1. gazetteer.csv (142 places + Tamil case endings)\n2. chennai_translit.json (Aksharantar 187 aliases)\n3. mtc_stops.csv (14,933 real MTC stops + GPS)\n4. mtc_routes.json (1,029 real MTC routes)\n5. transit_lines.json (Metro & Suburban)\n6. Nominatim fallback (CMA-bounded)"]
+    F --> G["Fusion & Cross-Language Dedup\nLexical token_sort_ratio >= 85\n+ is_semantic_copy (multilingual embeddings or concept fallback)\n+ story.py (48h crash matching) & transit.py"]
+    G --> H["Claim-by-Claim Verification\n(LocalCorpus, Chennai News, TV Headlines, Open-Meteo Rain)\n+ Deterministic Floors & Guardrails"]
+    H --> I["Outputs & Interpreter\n- interpret_to_english() + 'not known language'\n- /data (Language badge + EN: box + CSV)\n- /nlp-test (live sandbox tester, cached <55 ms)\n- Main Map, 3D Map, Incidents, Daily Records"]
+```
+
+### Layer-by-Layer Summary
+1. **Ingest & Clean:** Strips Google News redirect markup & normalizes Tamil Unicode (`NFC`, `ா்` → `ர்`).
+2. **Pre-Filter (₹0 local):** Keyword/place-cue gate plus optional DravidianCodeMix-trained `foreign_filter.json`, `abuse_filter.json`, and `mobility_gate.json`.
+3. **LLM Extraction (Cached Split):** Static instructions & glossary sit in the `system` message (Groq 50% automatic prefix caching; Gemini/Groq fallback; Barath's batch-halving `TooLong` guard).
+4. **Deterministic Repair:** Fixes language (`mixed`, `"not known language"`), elapsed time (`minutes_ago`), category tie-breakers, and specific preposition-anchored place selection.
+5. **Grounding (Zero-API Lookups):** `gazetteer.csv` → Aksharantar Tanglish aliases → **14,933 real MTC stops** → **1,029 real MTC routes** → OSM/SR transit lines → Nominatim fallback (CMA polygon check).
+6. **Cross-Language Dedup & Fusion:** Merges English/Tanglish/Tamil reposts and paraphrases, links cross-category cause-and-effect, and keeps crashes unified for 48 hrs.
+7. **Verification & Output:** Claim-by-claim checks, severity scoring, offline English interpretation (`interpret_to_english`), cached `/data` display, and `/nlp-test` sandbox.
+
+---
+
+## Live Gemini Benchmark (`gemini-3.5-flash-lite` on `combined`, 31 Dec 2026)
+
+Measured directly on `pulse/benchmark/tanglish.json` (`dev` + `heldout`) with our `nlp_upgrade.py` rules active:
+
+| Split | Metric | Gemini (`gemini-3.5-flash-lite`) |
+|---|---|---:|
+| **`dev`** (20 pos / 10 neg) | Prefilter / LLM recall | **100% / 100%** |
+| **`dev`** | Junk wrongly accepted | **0/10 = 0%** |
+| **`dev`** | Category / Place / Status | **100% / 100% / 100%** |
+| **`dev`** | End-to-end (category + place) | **20/20 = 100%** |
+| **`heldout`** (20 pos / 10 neg) | Prefilter / LLM recall | **100% / 95%** *(only skipped vague `h19`: "Station pakkam bus varala da")* |
+| **`heldout`** | Junk wrongly accepted | **1/10 = 10%** *(`hn10`: shelter petition)* |
+| **`heldout`** | Category / Place / Status | **100% / 100% / 100%** |
+| **`heldout`** | End-to-end (category + place, non-ambiguous) | **19/19 = 100%** |
+
+*Real-data benchmark (`pulse/benchmark/real_scores.json`, Barath's 185 checked real Chennai posts — `open`: 129, `hidden`: 56):*
+- **`real_after_b5` (`open`):** `keep_precision 93.2%`, `seen_recall 91.7%`, `sub_category 100%`, `place 92.6%`, `event_date 95.6%`, **`verdicts_right 6.7%` (1/15 — verification is the #1 area to improve next)**.
+- **`real_after_b5` (`hidden`):** `keep_precision 95.0%`, `keep_recall 57.6%`, `sub_category 100%`, `place 100%`, `event_date 100%`.
+
+---
+
+## CUMTA Production Launch Checklist (Internal Deployment)
+
+Because this project is being prepared for **live launch under CUMTA**, complete these before production cutover:
+1. **Switch off Free-Tier LLM APIs:** Move from free tier (where providers may train on prompts) to **Paid Gemini Tier 1** or **Groq Paid / self-hosted open-weight model** for strict government data privacy & SLA stability.
+2. **Rotate all API keys** previously shared in chat/laptops and store production keys only in the server's secret manager / environment variables (never `.env` in Git).
+3. **Replace synthetic benchmarks with real data tracking:** Track Barath's **185-post real Chennai benchmark** (`pulse/benchmark/real_eval.py` & `real_scores.json`), especially **verification verdicts** (currently the lowest metric at `6.7%` on the open split — top priority for improvement!).
+4. **Confirm official CMA jurisdictions** beyond GCC with CUMTA (Tambaram/Avadi Corporations, State Highways, NHAI) and replace the traced CMA boundary with CMDA's official shapefile/GeoJSON when available.
+5. **Complete Phase 2/8 cleanup:** Run `purge_tomtom.py --delete` (and rotate old backups holding TomTom data), set `REVIEW_KEY` & `SYNC_KEY`, build & test the Docker image, and host on a **24/7 server with persistent disk** (e.g. CUMTA cloud/VM or Oracle Cloud Always Free).
 
 ---
 
