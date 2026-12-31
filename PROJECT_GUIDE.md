@@ -1414,6 +1414,26 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
+### Part B11: verification CUMTA can trust, 31 Dec 2026 (on; stored incidents not checked again)
+
+- `pulse/trust.py` works out the level in code each time an incident is shown. The AI has no say in it.
+  - **Confirmed:** the agency or police said it, or a reviewer confirmed it (a site visit is written in the reviewer's note; it has no button of its own).
+  - **Strong:** 3 or more separate publishers or people agree on what and where, or 2 and measured data (bus speeds, rain, train running status).
+  - **Likely:** 2 separate sources, or for a lasting complaint 3 or more people on different days.
+  - **One report**, and also Conflicting, Old news, Not checked yet, Rejected.
+- Beside the level: what is confirmed of what, where, when and cause. A disagreement about the hour or the cause shows there and no longer turns the whole incident into "Conflicting".
+- A report that was filed under an incident only because of its place does not count as a source. Real case: two videos about the Parandur metro under the waterlogging at Poonamallee (#337).
+- Evidence rules in code: never from the publisher, channel or person that reported it; other cities dropped first; it must name the same place, road, route, line or train; its own quote and link for each item; a planned notice supports only "it was planned".
+- Agreement is counted before the AI is asked. The AI is asked only when the facts leave something open or a source says the opposite.
+- Rain counts from 2.5 mm in 6 hours, and never for sewage or a burst pipe.
+- News search: two or three short questions (the event sentence, the place with the kind of problem, Tamil) on the event's days. Accidents and derailments from the news are looked up over the 10 days before; a match more than 2 days older is "Old news".
+- A reviewer's decision is final. It is saved in the new table `review_examples` (keys only, no post text). The accuracy check does not read that table yet.
+- 5 or more publishers and not Confirmed: in the review queue with a warning, whatever its age.
+- Also at the AI limit, new incidents are compared by their facts; only the AI's part waits.
+- **Not measured:** the accuracy check runs without outside sources, so its "right verdict" line (open 10%, hidden 33%, the same before and after) says nothing about these levels. The other lines did not change.
+- Three test expectations were changed on purpose: rain of 1.1 mm no longer counts, an item without its own quote is dropped, and the AI is not asked when two sources agree and nobody disagrees.
+- The old pages `/data` and `/classic` still show the earlier status words.
+
 ### Part B10: duplicates, 31 Dec 2026 (on for new reports; stored incidents unchanged)
 
 - `pulse/same.py` decides from facts whether two reports are one event: kind of problem, place, road or line, time (48 hours for accidents, the active days for closures, 6 hours for jams), vehicle and train number, deaths, injured, cause, operator. Similar wording is a small bonus. From 4 points they join, from 2.5 they are "Possibly the same", and a clashing fact (other train number, other vehicles, clearly other death toll) keeps them apart.

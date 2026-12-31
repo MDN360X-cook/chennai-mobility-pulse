@@ -10,6 +10,7 @@ import {
   Incident,
   IncidentFacts,
   IncidentTimelineEvent,
+  TrustPart,
   LifecycleStatus,
   RelatedIncidentSummary,
   SeverityLevel,
@@ -71,6 +72,7 @@ export interface BackendIncident {
   severity_band: string;
   authority?: string;
   verification: string;
+  trust?: { level: string; label: string; why: string; parts: TrustPart[]; voices: number };
   verify_reason?: string | null;
   verify_confidence?: number | null;
   completeness?: number | null;
@@ -121,18 +123,22 @@ const PLATFORM: Record<string, { label: string; platform: SourcePlatform; type: 
 const SEVERITY: Record<string, SeverityLevel> = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH', critical: 'CRITICAL' };
 
 const VERIFICATION: Record<string, VerificationStatus> = {
-  agency_confirmed: 'AGENCY_CONFIRMED',
-  corroborated: 'CORROBORATED',
-  unverified: 'UNVERIFIED',
+  confirmed: 'AGENCY_CONFIRMED',
+  strong: 'CORROBORATED',
+  likely: 'LIKELY',
+  one: 'UNVERIFIED',
+  old: 'OLD_NEWS',
   conflicting: 'CONFLICTING',
   rejected: 'REJECTED',
   pending: 'PENDING',
 };
 
 export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
-  AGENCY_CONFIRMED: 'Agency confirmed',
-  CORROBORATED: 'Corroborated',
-  UNVERIFIED: 'Unverified',
+  AGENCY_CONFIRMED: 'Confirmed',
+  CORROBORATED: 'Strong',
+  LIKELY: 'Likely',
+  UNVERIFIED: 'One report',
+  OLD_NEWS: 'Old news',
   PENDING: 'Not checked yet',
   CONFLICTING: 'Conflicting',
   REJECTED: 'Rejected',
@@ -142,7 +148,9 @@ export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
 export const VERIFICATION_STYLE: Record<VerificationStatus, string> = {
   AGENCY_CONFIRMED: 'text-[#1D6FE0] bg-[#1D6FE0]/10',
   CORROBORATED: 'text-[#0F8F47] bg-[#0F8F47]/10',
+  LIKELY: 'text-[#0F8F47] bg-[#FFFFFF] border border-[#0F8F47]/40',
   UNVERIFIED: 'text-[#5A6472] bg-[#E8ECF1]',
+  OLD_NEWS: 'text-[#5A6472] bg-[#E8ECF1]',
   PENDING: 'text-[#5A6472] bg-[#FFFFFF] border border-[#C9D0D9]',
   CONFLICTING: 'text-[#C77700] bg-[#C77700]/10',
   REJECTED: 'text-[#D12B1F] bg-[#D12B1F]/10',
@@ -158,7 +166,7 @@ export const sourceName = (raw: string) => {
 // null, not only undefined: an incident has no reason yet during the seconds before its first verification
 export const noIndependent = (t?: string | null): string => (t ?? '').replace(/\bindependent\s+/gi, '');
 
-export const isSolid = (v: VerificationStatus) => v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
+export const isSolid = (v: VerificationStatus) => v === 'LIKELY' || v === 'CORROBORATED' || v === 'AGENCY_CONFIRMED';
 
 export const fmtTime = (iso?: string | null) =>
   iso
@@ -297,7 +305,7 @@ export function toIncident(inc: BackendIncident): Incident {
   const type = inc.sub_category ?? inc.category;
   const reports = inc.reports ?? [];
   const lang = (inc.language ?? reports[0]?.analysis?.language ?? 'english').toLowerCase();
-  const verification = VERIFICATION[inc.verification] ?? 'UNVERIFIED';
+  const verification = VERIFICATION[inc.trust?.level ?? inc.verification] ?? 'UNVERIFIED';
   const sentiments = reports.map((r) => r.analysis?.sentiment).filter(Boolean) as string[];
   const topSentiment = sentiments.length
     ? Object.entries(sentiments.reduce<Record<string, number>>((a, s) => ({ ...a, [s]: (a[s] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0][0]
@@ -370,7 +378,8 @@ export function toIncident(inc: BackendIncident): Incident {
     authority: inc.authority,
     direction: inc.direction,
     cause: inc.cause,
-    verifyReason: noIndependent(inc.verify_reason),
+    verifyReason: inc.trust?.why || noIndependent(inc.verify_reason),
+    trustParts: inc.trust?.parts ?? [],
     completeness: inc.completeness ?? undefined,
     claims,
     impact: inc.impact,

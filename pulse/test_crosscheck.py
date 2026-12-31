@@ -52,10 +52,10 @@ assert s["url"].endswith("v=a") and s["time"] and s["name"] == "Sun News (YouTub
 p.SOURCES = [type("S", (p.EvidenceSource,), {"name": "s", "search": lambda self, con, inc: [
     {"source": "news", "name": "A", "text": "T Nagar flooded after rain", "url": "https://a", "time": at(1)},
     {"source": "news", "name": "B", "text": "Vehicles stranded near Panagal Park", "url": "https://b", "time": at(1)}]})()]
-p.llm_json = lambda con, prompt: {"claims": {"issue": {"status": "supported", "confidence": 0.9, "supporting": ["E1", "E2"], "quote": "flooded after rain"}}}
+p.llm_json = lambda con, prompt: {"claims": {"issue": {"status": "supported", "confidence": 0.9, "supporting": ["E1", "E2"], "quote": "flooded after rain"}}}     # E2 has no words of its own: dropped (B11)
 p.verify(con, inc)
 s = json.loads(con.execute("SELECT supporting FROM claim_checks WHERE claim='issue'").fetchone()[0])
-assert [x["quote"] for x in s] == ["flooded after rain", ""], s
+assert [x["quote"] for x in s] == ["T Nagar flooded after rain"], s       # two publishers agree by their facts, so its own headline is the quote
 assert p.outlet({"source": "news", "url": "https://www.youtube.com/watch?v=1", "text": "Bridge closed (Sun News)"}) == "Sun News (YouTube)"
 assert p.outlet({"source": "news", "url": "https://news.google.com/x", "text": "Bridge closed - DT Next."}) == "DT Next"
 assert p.outlet({"source": "news", "url": "https://thehindu.com/x", "text": "Bridge closed"}) is None

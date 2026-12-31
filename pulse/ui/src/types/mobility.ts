@@ -2,14 +2,22 @@ export type DataOrigin = 'REAL DATA' | 'SIMULATED DATA' | 'UNVERIFIED CLAIM';
 
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
-// The backend's five verification statuses (see the verification engine), not a simplified verified/unverified pair.
+// How far an incident can be trusted, counted by the backend (trust.py): Confirmed, Strong, Likely, One report, and four other states.
 export type VerificationStatus =
   | 'AGENCY_CONFIRMED'
-  | 'CORROBORATED'
-  | 'UNVERIFIED'
+  | 'CORROBORATED' // Strong
+  | 'LIKELY'
+  | 'UNVERIFIED' // One report
+  | 'OLD_NEWS'
   | 'PENDING'
   | 'CONFLICTING'
   | 'REJECTED';
+
+export interface TrustPart {
+  name: 'What' | 'Where' | 'When' | 'Cause';
+  state: 'confirmed' | 'one source' | 'disputed' | 'not stated';
+  note: string;
+}
 
 export type LifecycleStatus = 'Active' | 'Investigating' | 'Remediating' | 'Escalated' | 'Closed';
 
@@ -140,6 +148,8 @@ export interface Incident {
   relatedIncidents: RelatedIncidentSummary[];
   officialCommitmentId?: string;
   // ---- real data from the verification engine ----
+  /** what is confirmed of what, where, when and cause */
+  trustParts: TrustPart[];
   rawId: number;                    // numeric id in the backend
   main: string | null;              // main category ID, null when a person still has to decide
   sub: string | null;               // subcategory ID

@@ -23,7 +23,7 @@ import sys
 import cma, demo_ctx, dates, settings
 import taxonomy as tx
 import transit as tr
-import kept, places, planned, publishers, reading, same, story
+import kept, places, planned, publishers, reading, same, story, trust
 DEMO = demo_ctx.DEMO                                   # a hosted read-only snapshot; never true on your own machine
 DB = demo_ctx.DEMO_DB if DEMO else settings.DB
 if DEMO:
@@ -159,6 +159,7 @@ def db():
                      ("incidents", "line_id TEXT"), ("incidents", "route_no TEXT"), ("incidents", "from_stop TEXT"), ("incidents", "to_stop TEXT"),
                      ("incidents", "start_date TEXT"), ("incidents", "end_date TEXT"),      # Chennai dates a notice gives; NULL when it gives none
                      ("incidents", "train_no TEXT"),
+                     ("incidents", "first_told TEXT"),                    # when the event was first in the news, if that was before our first report
                      ("incidents", "tags TEXT"),                          # "auto-cab": a label for what has no category of its own yet
                      ("raw_posts", "is_test INTEGER DEFAULT 0"), ("incident_reports", "is_test INTEGER DEFAULT 0"),
                      ("incident_reports", "relation TEXT"), ("incident_reports", "similarity REAL")):
@@ -806,13 +807,23 @@ def where(inc):
 def is_here(inc, item):
     """Outside evidence has to be about this area: an article on a lake in Srinagar says nothing about Adyar."""
     text = item.get("text") or ""
-    if item["source"] in ("weather", "official", "railway") or "distance_m" in item:
-        return True
+    if item["source"] == "weather" or "distance_m" in item:
+        return True                                     # read, or measured, at the place itself
     place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
     named = inc["place"].lower() in text.lower() or bool(place and any(rx.search(text.lower()) for _, rx in place["rx"]))
-    if cma.another_city(text):
+    if cma.another_city(text):                          # other cities go first
         return named and not cma.FAR.search(text)
-    return named or not has_place(inc) or bool(cma.CLUE.search(text)) or GAZ.match(text, fuzzy=False) is not None
+    if named:
+        return True
+    if tx.is_transit(inc["main_category"]) and (inc.get("train_no") and inc["train_no"] in text or about_same_service(inc, text)):
+        return True                                     # the same train, line or route
+    if not has_place(inc):
+        return False
+    if inc.get("_road") and re.search(rf"\b{re.escape(inc['_road'])}\b", text, re.I):
+        return True
+    near = GAZ.match(text, fuzzy=False)                 # a neighbouring name for the same spot, or the district of a crash
+    return bool(near) and (haversine_m(near["lat"], near["lon"], inc["lat"], inc["lon"]) <= max(inc["radius_m"] or 0, 1500) or inc["category"] == "accident" and near["name"] in story.DISTRICTS
+                           and haversine_m(near["lat"], near["lon"], inc["lat"], inc["lon"]) <= 45000)
 
 class LocalCorpus(EvidenceSource):
     """Everything the collectors already gathered from OTHER platforms, published around the time of the incident."""
@@ -841,11 +852,12 @@ class LocalCorpus(EvidenceSource):
         return hits
 
 class NewsSearch(EvidenceSource):
-    """Google News search for this place + issue around the time of the incident (free RSS, no key): once over all news, then over the
-    outlets that cover Chennai transport, in English and in Tamil. An outlet never confirms its own report."""
-    EN = ("thehindu.com", "dtnext.in", "thenewsminute.com", "citizenmatters.in", "abplive.com")
-    TA = ("dailythanthi.com", "thanthitv.com", "news18.com", "abplive.com", "puthiyathalaimurai.com", "sunnewstamil.com",
-          "polimernews.com", "news7tamil.live")
+    """Google News search (free RSS, no key) on the days of the event: two or three short questions, one from the sentence that says what
+    happened, one from the place and the kind of problem, one in Tamil. An outlet never confirms its own report."""
+    TAMIL = {"accident": "விபத்து", "train_disruption": "ரயில்", "waterlogging": "மழைநீர்", "congestion": "போக்குவரத்து நெரிசல்", "road_blocked": "சாலை மூடல்",
+             "metro_disruption": "மெட்ரோ", "bus_delay": "பேருந்து", "bus_breakdown": "பேருந்து", "road_damage": "சாலை பள்ளம்", "pedestrian": "நடைபாதை"}
+    SMALL = set("a an the and or of in on at to for from by with near after before is are was were be been being has have had it its this that who which while as "
+                "chennai people person says said reported report due into over during around between under when there not no one two three several many".split())
     name = "news_search"
     WORDS = {"accident": "accident OR crash OR derail", "train_disruption": "train", "waterlogging": "waterlogging OR flooding", "congestion": "traffic",
              "road_blocked": "road closed OR traffic", "metro_disruption": "metro", "bus_delay": "bus",
@@ -853,20 +865,36 @@ class NewsSearch(EvidenceSource):
              "pedestrian": "footpath"}
     SERVICE = {"mtc_bus": ("Chennai MTC bus", "சென்னை மாநகர பேருந்து"), "metro": ("Chennai Metro (delay OR disruption OR crowd OR ticket OR service)", "சென்னை மெட்ரோ ரயில்"),
                "suburban": ("Chennai (suburban OR EMU OR MRTS) (train OR service)", "சென்னை புறநகர் ரயில்")}
-    def search(self, con, inc):
-        import feedparser
-        lo, hi = evidence_window(inc)
-        dates = f"after:{lo - timedelta(days=1):%Y-%m-%d} before:{hi + timedelta(days=1):%Y-%m-%d}"
+    def questions(self, con, inc):
         near = inc["lat"] is None or haversine_m(inc["lat"], inc["lon"], 13.08, 80.27) < 30000      # papers do not write "Chennai" about Kancheepuram
-        words = f'"{inc["place"]}"{" Chennai" if near else ""} ({self.WORDS.get(inc["category"], "traffic")})'
-        sites = lambda ds: "(" + " OR ".join("site:" + d for d in ds) + ")"
+        city = " Chennai" if near else ""
+        words = f'"{inc["place"]}"{city} ({self.WORDS.get(inc["category"], "traffic")})'
         place = next((p for p in GAZ.places if p["name"] == inc["place"]), None)
         tamil = next((a for a in (place or {}).get("aliases", []) if TAMIL_RE.search(a)), None)
+        tamil = tamil and f"{tamil} {self.TAMIL.get(inc['category'], '')}".strip()
         if not has_place(inc):
             words, tamil = self.SERVICE[inc["main_category"]]
             extra = inc["route_no"] or (" ".join(f'"{s}"' for s in (inc["from_stop"], inc["to_stop"]) if s))
             words = f"{words} {extra}".strip()
-        queries = [(f"{words} {sites(self.EN)}", "en"), (words, "en")] + ([(f"{tamil} {sites(self.TA)}", "ta")] if tamil else [])
+        said = next((a.get("event_en") or a.get("summary") for a in (json.loads(r[0] or "{}") for r in con.execute(
+            "SELECT analysis FROM incident_reports WHERE incident_id=? AND COALESCE(is_test, 0)=0 ORDER BY posted_at", (inc.get("id"),))) if a.get("event_en") or a.get("summary")), "")
+        spot = set(re.findall(r"[a-z]+", (inc["place"] or "").lower()))
+        key = list(dict.fromkeys(w for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}", said) if w.lower() not in self.SMALL | spot))[:4]
+        event = " ".join([inc["place"] if has_place(inc) else "", *key]).strip() + city
+        return ([(event, "en")] if len(key) >= 2 else []) + [(words, "en")] + ([(tamil, "ta")] if tamil else [])
+
+    def earlier(self, con, inc):
+        """When the news first told of this accident or derailment, up to 10 days before our first report. Only for news without a date of its own."""
+        rows = con.execute("SELECT source, text, posted_at FROM incident_reports WHERE incident_id=? AND COALESCE(is_test, 0)=0 AND posted_at IS NOT NULL ORDER BY posted_at", (inc["id"],)).fetchall()
+        if not rows or not has_place(inc) or any(r["source"] != "news" for r in rows):
+            return None
+        return reading.older(rows[0]["text"], inc["sub_category"], inc["place"], parse_time(rows[0]["posted_at"]))
+
+    def search(self, con, inc):
+        import feedparser
+        lo, hi = evidence_window(inc)
+        dates = f"after:{lo - timedelta(days=1):%Y-%m-%d} before:{hi + timedelta(days=1):%Y-%m-%d}"
+        queries = self.questions(con, inc)
         own, seen, hits = own_authors(con, inc), set(), []
         for q, hl in queries:
             n = 0
@@ -925,8 +953,9 @@ class WeatherRain(EvidenceSource):
             r = weather.rain(inc["lat"], inc["lon"], inc["first_seen"])
         except Exception as e:
             log.debug("weather verify failed: %s", e); return []
-        if r["level"] == "none":
-            return []
+        said = " ".join(x[0] or "" for x in con.execute("SELECT text FROM incident_reports WHERE incident_id=?", (inc["id"],))) if con and inc.get("id") else ""
+        if r["mm_6h"] < trust.MIN_RAIN or trust.SEWAGE.search(f"{text} {said}"):
+            return []                                   # too little to flood a road, or the water did not come from the sky
         return [{"source": "weather", "text": f"Weather model (Open-Meteo): {r['mm_6h']} mm of rain at this location in the 6 hours before the report "
                                               f"({r['mm_3h']} mm in the last 3), up to {ist(r.get('to') or inc['first_seen'])}.",
                  "name": "Open-Meteo", "url": r.get("url") or "https://open-meteo.com/", "time": r.get("to") or inc["first_seen"]}]
@@ -971,7 +1000,8 @@ Rules: a post never supports its own claim. An item about the same place or a ge
 An item about a different occasion (an earlier
 or later day, a plan that was not carried out) does not support a claim: compare the times. A traffic jam nearby does not confirm an accident,
 a flooded road or a closure. A request to resume or restore a service means that it is stopped, not that it runs again. A confirmed delay or closure does not confirm its stated cause. Source "official" means an agency statement.
-Return JSON: {"claims": {"<claim name>": {"status": "...", "confidence": 0.0-1.0, "supporting": ["R1", "E2"], "contradicting": [], "quote": "the exact words copied from the cited item that prove it (same language, no translation)", "note": "one short sentence"}}}
+Return JSON: {"claims": {"<claim name>": {"status": "...", "confidence": 0.0-1.0, "supporting": ["R1", "E2"], "contradicting": [], "quotes": {"R1": "the exact words copied from R1 that prove it", "E2": "the exact words copied from E2"}, "note": "one short sentence"}}}
+Every cited item needs its own quote, in its own language, no translation. An item that only announces something for later ("will be closed") supports nothing that has happened.
 Include only the claims listed."""
 
 # "Resume AC train services, commuters tell Southern Railway": a request for a service or road that is NOT available. It never shows that it is running.
@@ -991,7 +1021,7 @@ def incident_claims(con, inc):
         cl = a.get("claims") or {}
         if is_request(row["text"]):                     # in the report's own words: the AI has read "resume the train" as "the train resumes"
             cl = {**cl, "issue": f"Not available, people ask for it: {row['text'].strip()[:150]}", "service_impact": None}
-        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"], "origin": publishers.origin(dict(row))}
+        who = {"source": row["source"], "author": (row["author_hash"] or "")[:6], "at": row["posted_at"], "origin": publishers.origin(dict(row)) if first is None or trust.tells(row, inc.get("sub_category")) else None}      # filed here for its place only: no second voice
         first = first or row["posted_at"] and {**who, "text": f"First reported {ist(row['posted_at'])}", "stamp": True}
         out["issue"].append({**who, "text": cl.get("issue") or a.get("summary") or (row["text"] or "")[:100]})
         out["location"].append({**who, "text": cl.get("location") or where(inc)})
@@ -1007,6 +1037,25 @@ def incident_claims(con, inc):
 
 def _claim(status="unverified", conf=0.3, note="No independent item addresses this claim.", sup=None, con_=None):
     return {"status": status, "confidence": conf, "note": note, "supporting": sup or [], "contradicting": con_ or []}
+
+DENIES = re.compile(r"\b(?:re-?open(?:s|ed)|resum(?:es|ed)|restored|cleared|den(?:y|ies|ied)|fake|rumou?rs?|hoax|not true|no truth|false(?:ly)?)\b|வதந்தி|உண்மையில்லை|மறுப்பு|மீண்டும் (?:திறப்பு|இயக்க|தொடங்கி)|சீரானது", re.I)
+
+def agreeing(con, inc, evidence, claims):
+    """Labels of the outside items that report the same event by their facts (see same.py), from somebody who has not reported it already."""
+    me, out = same.of_incident(con, inc), {}
+    own = {a.get("origin") for v in claims.values() for a in v}
+    for i, x in enumerate(evidence):
+        who = publishers.origin(x)
+        if x["source"] not in ("news", "youtube", "official") or not x.get("url") or not x.get("time") or not who or who in own or story.is_comment(x["url"]) or is_request(x["text"]) or DENIES.search(x["text"] or ""):
+            continue
+        sub = rule_extract(x["text"])["sub_category"]
+        if not sub or trust.is_plan(x["text"]) and not inc.get("start_date"):
+            continue
+        spot = {k: inc.get(k) for k in ("scope", "line_id", "from_stop", "to_stop", "route_no")}
+        it = same.of_report(x, {"sub_category": sub, "kind": inc.get("kind")}, inc["place"], inc["lat"], inc["lon"], inc["radius_m"], spot, parse_time(x["time"]))
+        if same.compare({**me, "exact": False, "road": None}, {**it, "road": None})[0] >= same.JOIN:
+            out[f"E{i + 1}"] = who
+    return out
 
 def outlet(x):
     """Who published a collected news item: its text ends with '(Sun News)' for a video or ' - DT Next' for an article."""
@@ -1035,7 +1084,12 @@ def check_claims(con, inc, claims, reports, evidence):
     # rainfall can never stand behind the issue or its place, whatever the AI says
     fits = lambda c, x: c not in ("issue", "location") or x["source"] != "weather"
 
-    if any(x["source"] != "bus" for x in evidence) or len(reports) > 1:               # nothing to compare against otherwise
+    # facts first (B11): the AI is asked only when they leave something open or somebody says the opposite
+    agree = agreeing(con, inc, evidence, claims) if inc.get("id") else {}
+    voices = origins.get("issue", set()) | {publishers.origin(e_lab[l]) for l in agree} - {None}
+    denied = any(DENIES.search(x["text"] or "") and not is_request(x["text"]) for x in reports + evidence)
+    settled = len(voices) >= 2 and not denied and all(a["source"] not in TYPED for v in claims.values() for a in v)
+    if not settled and (any(x["source"] != "bus" for x in evidence) or len(reports) > 1):               # nothing to compare against otherwise
         claims_block = "\n".join(
             f'- {c}: "{v[0]["text"]}" (asserted by ' + ", ".join(sorted({f"{a['source']}/{a['author']}" for a in v})) + ")"
             for c, v in claims.items() if not v[0].get("stamp"))
@@ -1064,20 +1118,31 @@ def check_claims(con, inc, claims, reports, evidence):
                 status = "unverified"
             if status == "contradicted" and not opp:
                 status = "unverified"
-            quote, note = str(v.get("quote") or ""), str(v.get("note") or "")[:160]
-            if status != "unverified":                 # the quoted words must really be in a cited item
-                texts = [(e_lab.get(l) or r_lab.get(l))["text"] or "" for l in (sup if status == "supported" else opp)]
-                if not quote or not any(fuzz.partial_ratio(_norm(quote), _norm(t)) >= 85 for t in texts):
+            note = str(v.get("note") or "")[:160]
+            quotes = {l: str((v.get("quotes") or {}).get(l) or v.get("quote") or "") if isinstance(v.get("quotes") or {}, dict) else "" for l in sup + opp}
+            if status != "unverified":                 # each cited item needs words of its own that are really in it, and outside evidence needs a link
+                mine = lambda l: quotes[l] and fuzz.partial_ratio(_norm(quotes[l]), _norm((e_lab.get(l) or r_lab.get(l))["text"] or "")) >= 85 and (l in r_lab or (e_lab[l].get("url") or "") != "")
+                sup, opp = [l for l in sup if mine(l)], [l for l in opp if mine(l)]
+                if not (sup if status == "supported" else opp):
                     status, note = "unverified", "The judge's supporting quote was not found in the cited item."
+                elif status == "supported" and c in ("issue", "service_impact") and not inc.get("start_date"):
+                    held = [l for l in sup if not trust.is_plan((e_lab.get(l) or r_lab.get(l))["text"])]
+                    sup, status, note = (held, status, note) if held else ([], "unverified", "Another source says only that it was planned.")
             try:
                 conf = max(0.0, min(1.0, float(v.get("confidence", 0.5))))
             except (TypeError, ValueError):
                 conf = 0.5
             res[c] = _claim(status, conf if status != "unverified" else 0.3, note, sup if status == "supported" else [],
                             opp if status == "contradicted" else [])
-            res[c]["quote"] = quote if status != "unverified" else ""
+            res[c]["quotes"] = quotes if status != "unverified" else {}
             voices = [r_lab.get(l) or e_lab.get(l) for l in res[c]["contradicting"]]
             res[c]["opposed_by"] = len({publishers.origin(x) or (x["source"], x.get("author_hash") or x.get("name")) for x in voices})
+
+    for c in ("issue", "location"):                      # outside items whose facts agree, each with its own headline as the quote
+        if agree and c in res and res[c]["status"] != "contradicted":
+            more = [l for l in agree if l not in res[c]["supporting"]]
+            res[c] = {**(res[c] if res[c]["status"] == "supported" else _claim("supported", 0.6, f"{publishers.origin(e_lab[more[0]])[1]} reports the same problem at the same place" if more else "")),
+                      "supporting": res[c]["supporting"] + more, "quotes": {**res[c].get("quotes", {}), **{l: e_lab[l]["text"][:140] for l in more}}}
 
     # deterministic floors for the two claims every report makes
     for c in ("issue", "location"):
@@ -1171,14 +1236,25 @@ def verify(con, inc):
     reports = [dict(r) for r in con.execute("SELECT source, author_hash, text, url, posted_at AS time FROM incident_reports WHERE incident_id=? "
                                             "AND source NOT IN ('demo', 'tomtom') AND COALESCE(is_test, 0)=0 "
                                             "AND COALESCE(relation, 'original') != 'copy' ORDER BY posted_at LIMIT 20", (inc["id"],))]
+    evidence = [e for e in evidence if e.get("url")]                                       # nobody can check what has no link
+    said = {publishers.origin(r) for r in reports if r["source"] not in TYPED} - {None}
+    evidence = [e for e in evidence if e["source"] in ("weather", "bus", "railway") or publishers.origin({**e, "name": e.get("name")}) not in said]      # never the publisher, channel or person that reported it
+    row = con.execute("SELECT data FROM incident_details WHERE incident_id=?", (inc["id"],)).fetchone()
+    inc["_road"] = json.loads(row["data"] or "{}").get("road") if row else None
     evidence = [e for e in evidence if is_here(inc, e)]
     videos = {story.video_id(r["url"]) for r in reports} - {None}
     evidence = [e for e in evidence if story.video_id(e.get("url")) not in videos]           # the video itself, or another comment under it
     # a copy of the incident's own posts is not outside evidence
     evidence = [e for e in evidence if not any(similarity(e["text"], r["text"]) >= COPY_SIM for r in reports)]
+    for src in SOURCES:                                  # an undated accident may be an old one, told again
+        if hasattr(src, "earlier") and inc.get("sub_category") in reading.OLD - {"road_closed"} and not inc.get("recirculated") and (t := src.earlier(con, inc)):
+            old = parse_time(inc["first_seen"]) - t > timedelta(days=reading.OLD_DAYS)
+            con.execute("UPDATE incidents SET first_told=?, recirculated=max(COALESCE(recirculated, 0), ?) WHERE id=?", (t.isoformat(), int(old), inc["id"]))
     claims = incident_claims(con, inc)
     res = check_claims(con, inc, claims, reports, evidence) if claims else {}
     status, conf = overall_status(res) if res else ("unverified", 0.3)
+    if inc.get("review_status") in ("confirmed", "resolved") and status in ("rejected", "conflicting"):
+        status, conf = inc["verification"] if inc["verification"] not in ("rejected", "conflicting", "pending", None) else "unverified", inc["verify_confidence"] or 0.3      # an official's decision is final
     if status == "unverified" and inc.get("_no_ai"):
         status = "pending"                          # the AI could not be asked: that is not a verdict. verify_new() tries again
     if status == "corroborated" and not any("official" in v["sources"] for v in res.values()):
@@ -1207,8 +1283,8 @@ def verify(con, inc):
         claimed = "; ".join(dict.fromkeys(a["text"] for a in claims[c]))[:200]
         con.execute("INSERT INTO claim_checks VALUES(?,?,?,?,?,?,?,?,?)",
                     (inc["id"], c, claimed, v["status"], v["confidence"],
-                     json.dumps([snip(l, v.get("quote", "")) for l in v["supporting"]]),
-                     json.dumps([snip(l, v.get("quote", "")) for l in v["contradicting"]]),
+                     json.dumps([snip(l, v.get("quotes", {}).get(l, "")) for l in v["supporting"]]),
+                     json.dumps([snip(l, v.get("quotes", {}).get(l, "")) for l in v["contradicting"]]),
                      v["note"], now_iso()))
     con.execute("UPDATE incidents SET verification=?, verify_confidence=?, verify_reason=?, verified_at=?, "
                 "evidence=?, completeness=?, verified_n=?, updated_at=? WHERE id=?",
@@ -2146,9 +2222,8 @@ def nothing_waiting(con):
 def verify_new(con):
     """Every incident is checked at least once, whatever its age: one filed through the form, one from an older day, one that a reviewer
     corrected or merged. One that the AI limit stopped is tried again after half an hour."""
-    if time.time() < _ai["until"]:
-        return 0
-    rows = con.execute("SELECT * FROM incidents WHERE (verified_at IS NULL OR verification='pending' AND verified_at < ?) AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
+    waiting = "0" if time.time() < _ai["until"] else "1"         # at the AI limit the facts are still compared; only the AI's part waits
+    rows = con.execute(f"SELECT * FROM incidents WHERE (verified_at IS NULL OR {waiting} AND verification='pending' AND verified_at < ?) AND COALESCE(review_status, 'pending') NOT IN ('rejected', 'merged') "
                        + PEOPLE + " ORDER BY last_seen DESC LIMIT 5", (_since(hours=0.5),)).fetchall()
     for inc in rows:
         verify(con, dict(inc)); con.commit()

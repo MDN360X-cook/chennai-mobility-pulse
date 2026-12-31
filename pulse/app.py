@@ -17,7 +17,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")                # Windows may not know .mjs; browsers refuse module workers served as octet-stream
 from pydantic import BaseModel
 import sys
-import kept, same, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
+import kept, same, trust, people, places, categories, details, publishers, repeated, cma, pipeline, review, interact, commitments, weather, roads, assess, demo_ctx, livetraffic, taxonomy, transit, days, planned, settings, dates, busspeed
 from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -154,6 +154,7 @@ def incident_rows(con, since_updated=None, ids=None, on=None):
                         "contradicting": json.loads(r["contradicting"] or "[]")} for r in con.execute(
             "SELECT claim, claimed, status, confidence, note, supporting, contradicting FROM claim_checks "
             "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
+        d["trust"] = trust.judge(con, inc, until if past else None, d["claims"])      # Confirmed, Strong, Likely, One report ... with the reason
         d["evidence_log"] = [dict(r) for r in con.execute(
             "SELECT at, n_reports, n_independent, verification, confidence FROM evidence_log "
             "WHERE incident_id=? ORDER BY rowid", (inc["id"],))]
@@ -871,7 +872,7 @@ def _pin_card(inc):
         supported = sum(c["status"] == "supported" for c in claims)
         kinds = {x["kind"] for x in reports if x["kind"] != "Demonstration report"} | {x["source"] for x in outside}
         return {"id": d["id"], "category": d["category"], "sub_category": d["sub_category"], "place": d["place"], "lat": d["lat"], "lon": d["lon"],
-                "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "reports": d["n_reports"],
+                "severity": d["severity"], "band": d["severity_band"], "verification": d["verification"], "trust": trust.judge(con, d, None, claims), "reports": d["n_reports"],
                 "confidence": d["verify_confidence"], "summary": d["summary"], "sources": sources[:5], "n_sources": len(sources),
                 "publishers": publishers.listed(dict(r) for r in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube') ORDER BY posted_at", (d["id"],))),
                 "facts": details.view(con, d), "work_planned": kept.work_for(con, d), "reach": people.reach(con, d["id"]), "claims": claims, "outside": outside[:6], "all_reports": reports[:12],

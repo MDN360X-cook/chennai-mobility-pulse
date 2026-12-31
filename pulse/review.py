@@ -8,7 +8,7 @@ ponytail: reviewer identity is a typed name (plus an optional shared key via REV
 import json
 import pipeline as p
 import taxonomy as tx
-import planned, same, story
+import planned, publishers, same, story, trust
 
 ACTIONS = ("confirm", "reject", "resolve", "keep_pending", "correct", "merge")
 
@@ -39,6 +39,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
 
     if action == "confirm":
         new = "confirmed"
+        trust.remember(con, inc_id, "real", actor)
         con.execute("UPDATE incidents SET category_note=NULL WHERE id=?", (inc_id,))
     elif action == "keep_pending":
         new = "pending"
@@ -46,6 +47,7 @@ def act(con, inc_id, action, actor, reason="", category=None, place=None, merge_
         if not reason:
             raise ReviewError("A reason is required to reject an incident.")
         new = "rejected"
+        trust.remember(con, inc_id, "not real", actor)
         con.execute("UPDATE incidents SET verification='rejected' WHERE id=?", (inc_id,))
         planned.follow(con, inc_id)
     elif action == "resolve":
@@ -254,8 +256,10 @@ def join_duplicates(con):
 def why(d):
     """Why this incident is in the queue (d is an incident row as built by app.incident_rows)."""
     out = [f"Possibly the same as #{m['id']}: {m['why']}" for m in d.get("maybe_same") or []]
+    if (d.get("trust") or {}).get("level") not in (None, "confirmed", "rejected") and len(d.get("publishers") or []) >= trust.MANY:
+        out.append(f"Warning: reported by {len(d['publishers'])} publishers and still not confirmed by an agency or a CUMTA official")
     if d["verification"] == "conflicting":
-        out.append("Claims conflict between sources")
+        out.append("Claims conflict between sources" if (d.get("trust") or {}).get("level") in (None, "conflicting") else "Sources give different times or causes")
     if d["verification"] in ("unverified", "pending") and (d.get("severity") or 0) >= 55:
         out.append("High severity but not verified")
     if "disagree" in (d.get("status_note") or ""):
@@ -274,9 +278,16 @@ def why(d):
 def queue_ids(con, hours=24):
     """Incidents a person should look at: reported by people, recent, and not yet decided."""
     since = p._since(hours=hours)
-    return [r["id"] for r in con.execute(
+    out = [r["id"] for r in con.execute(
         "SELECT id FROM incidents WHERE (" + p.OPEN_SQL + " OR category_note IS NOT NULL) AND COALESCE(review_status, 'pending') = 'pending' "
         "AND verification != 'rejected' " + p.PEOPLE, (since,))]
+    # whatever its age: many publishers tell it and nobody official has confirmed it
+    for r in con.execute("SELECT * FROM incidents WHERE COALESCE(review_status, 'pending') = 'pending' AND verification != 'rejected' AND (SELECT count(*) FROM incident_reports r "
+                         "WHERE r.incident_id=incidents.id AND r.source IN ('news', 'youtube')) >= ? " + p.PEOPLE, (trust.MANY,)).fetchall():
+        said = publishers.listed(dict(x) for x in con.execute("SELECT source, text, url FROM incident_reports WHERE incident_id=? AND source IN ('news', 'youtube')", (r["id"],)))
+        if r["id"] not in out and len(said) >= trust.MANY and trust.judge(con, r)["level"] != "confirmed":
+            out.append(r["id"])
+    return out
 
 
 def history(con, inc_id=None, limit=100):

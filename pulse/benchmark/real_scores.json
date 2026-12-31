@@ -18,7 +18,7 @@
    "verdicts_right": 0.4,
    "verdicts": 10
   },
-  "real_after_b5": {
+  "real_after_b10": {
    "posts": 129,
    "real_problems": 96,
    "kept": 73,
@@ -31,12 +31,12 @@
    "sub_category": 1.0,
    "place": 0.926,
    "event_date": 0.956,
-   "pair_precision": 0.925,
-   "pair_recall": 0.616,
-   "verdicts_right": 0.067,
-   "verdicts": 15
+   "pair_precision": 0.903,
+   "pair_recall": 0.967,
+   "verdicts_right": 0.1,
+   "verdicts": 10
   },
-  "real_after_b10": {
+  "real_after_b11": {
    "posts": 129,
    "real_problems": 96,
    "kept": 73,
@@ -74,7 +74,7 @@
    "verdicts_right": 0.333,
    "verdicts": 3
   },
-  "real_after_b5": {
+  "real_after_b10": {
    "posts": 56,
    "real_problems": 33,
    "kept": 20,
@@ -92,7 +92,7 @@
    "verdicts_right": 0.333,
    "verdicts": 3
   },
-  "real_after_b10": {
+  "real_after_b11": {
    "posts": 56,
    "real_problems": 33,
    "kept": 20,

@@ -10,7 +10,7 @@ import { ReportProblem } from '../components/incidents/ReportProblem';
 import { UpcomingSection } from '../components/incidents/Upcoming';
 import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Skeleton } from '../components/ui/Skeleton';
-import { ago, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
+import { ago, isSolid, VERIFICATION_LABEL, VERIFICATION_STYLE } from '../api/adapter';
 import {
   Clock,
   ArrowRight,
@@ -123,11 +123,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.severity === 'HIGH').length} more at high</span>
         </div>
         <div className="px-4 py-3">
-          <span className="text-xs text-[#5A6472] block">Corroborated or confirmed</span>
+          <span className="text-xs text-[#5A6472] block">Likely, strong or confirmed</span>
           <span className="text-3xl font-bold text-[#14181F] leading-tight block">
-            {shown(counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length)}
+            {shown(counted.filter((i) => isSolid(i.verificationStatus)).length)}
           </span>
-          <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length} unverified</span>
+          <span className="text-[11px] text-[#5A6472]">{counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length} with one report</span>
         </div>
         <div className="px-4 py-3">
           <span className="text-xs text-[#5A6472] block">Waiting for a reviewer</span>

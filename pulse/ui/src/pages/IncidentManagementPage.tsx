@@ -6,7 +6,7 @@ import { SourcesRead } from '../components/incidents/SourcesRead';
 import { Plus, FileDown } from 'lucide-react';
 import { ListFilter, ListView, MoreReports, useMoreReports } from '../components/incidents/MoreReports';
 import { NOWHERE } from '../api/Categories';
-import { VERIFICATION_LABEL } from '../api/adapter';
+import { isSolid, VERIFICATION_LABEL } from '../api/adapter';
 import { useDay } from '../api/Day';
 
 interface IncidentManagementPageProps {
@@ -42,7 +42,7 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
   const complaints = counted.filter((i) => i.kind === 'service_issue').length;
   const critical = counted.filter((i) => i.severity === 'CRITICAL').length;
   const unverified = counted.filter((i) => i.verificationStatus === 'UNVERIFIED').length;
-  const solid = counted.filter((i) => i.verificationStatus === 'CORROBORATED' || i.verificationStatus === 'AGENCY_CONFIRMED').length;
+  const solid = counted.filter((i) => isSolid(i.verificationStatus)).length;
 
   // nothing was read for this date, so nothing can be counted
   const shown = (n: number) => (!total && unknown() ? '–' : n);
@@ -125,14 +125,14 @@ export const IncidentManagementPage: React.FC<IncidentManagementPageProps> = ({
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-[#C77700] font-medium block">Unverified</span>
+            <span className="text-xs text-[#C77700] font-medium block">One report</span>
             <span className="text-xl lg:text-2xl font-bold text-[#C77700] mt-0.5 block">{shown(unverified)}</span>
           </div>
           <span className="text-[10px] text-[#C77700] text-right font-medium">No other source<br />yet</span>
         </div>
         <div className="py-2.5 px-3.5 bg-[#FFFFFF] border border-[#DDE2E8] rounded-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-[#0F8F47] font-medium block">Corroborated or confirmed</span>
+            <span className="text-xs text-[#0F8F47] font-medium block">Likely, strong or confirmed</span>
             <span className="text-xl lg:text-2xl font-bold text-[#0F8F47] mt-0.5 block">{shown(solid)}</span>
           </div>
           <span className="text-[10px] text-[#0F8F47] text-right font-medium">Backed by<br />other sources</span>

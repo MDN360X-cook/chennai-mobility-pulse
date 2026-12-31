@@ -143,11 +143,13 @@ export const IncidentTable: React.FC<IncidentTableProps> = ({
             className="px-2.5 py-1.5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm text-xs text-[#14181F] focus:outline-none focus:border-[#FFC20E]"
           >
             <option value="ALL">All statuses</option>
-            <option value="AGENCY_CONFIRMED">Agency confirmed</option>
-            <option value="CORROBORATED">Corroborated</option>
-            <option value="UNVERIFIED">Unverified</option>
+            <option value="AGENCY_CONFIRMED">Confirmed</option>
+            <option value="CORROBORATED">Strong</option>
+            <option value="LIKELY">Likely</option>
+            <option value="UNVERIFIED">One report</option>
             <option value="PENDING">Not checked yet</option>
             <option value="CONFLICTING">Conflicting</option>
+            <option value="OLD_NEWS">Old news</option>
           </select>
 
           {(searchTerm || severityFilter !== 'ALL' || statusFilter !== 'ALL') && (

@@ -18,6 +18,7 @@ CERTAIN = ("happened", "happening", "planned", "predicted", "opinion", "progress
 OPERATORS = ("MTC", "TNSTC", "SETC", "private", "CMRL", "Southern Railway", "unknown")
 EXTRA = 300                                              # characters of an article or description per post: ten posts share one request
 HEAD_HOURS = 48                                          # the same headline within two days is the same story
+OLD_DAYS = 2                                             # told again this long after the first report: old news
 BACK_DAYS = 10                                           # how far back an undated accident or closure is looked for
 
 FIELDS = ''' "certainty": "happened" | "happening" | "planned" (announced for a coming day) | "predicted" (somebody expects or guesses it) | "opinion" (a view, advice, blame
@@ -261,15 +262,21 @@ def first_told(post, ext, place, at):
     import pipeline as p
     if "certainty" not in ext or post["source"] != "news" or ext["sub_category"] not in OLD or ext.get("event_date_basis") == "stated" or ext["certainty"] == "planned":
         return None
-    if any(dates.stated_range(post["text"], at, weekdays=True)):
+    return older(post["text"], ext["sub_category"], place, at)
+
+
+def older(text, sub, place, at):
+    """The time of the oldest headline about the same event in the 10 days before `at`, or None; also None when the text gives its own date."""
+    import pipeline as p
+    if any(dates.stated_range(text, at, weekdays=True)):
         return None
     g = next((g for g in p.GAZ.places if g["name"] == place), None)
     names = [place, *(a for a in (g or {}).get("aliases", []) if len(a) > 4)]
     day = at.astimezone(p.IST).date()
     lo, hi = (day - timedelta(days=BACK_DAYS)).isoformat(), day.isoformat()
-    en = {"suburban_derailment": "train derail", "road_closed": "closed"}.get(ext["sub_category"], "accident OR crash")
-    ta = {"suburban_derailment": "ரயில் தடம் புரண்டது", "road_closed": "மூடல்"}.get(ext["sub_category"], "விபத்து")
+    en = {"suburban_derailment": "train derail", "road_closed": "closed"}.get(sub, "accident OR crash")
+    ta = {"suburban_derailment": "ரயில் தடம் புரண்டது", "road_closed": "மூடல்"}.get(sub, "விபத்து")
     tamil = next((n for n in names if p.TAMIL_RE.search(n)), None)
     found = [t for q, hl in ((f'"{place}" ({en})', "en"), (f"{tamil} {ta}", "ta") if tamil else (None, None)) if q for title, t in _news(q, lo, hi, hl)
-             if at - timedelta(days=BACK_DAYS) <= t <= at - timedelta(hours=20) and same_event(ext["sub_category"], names, post["text"], title)]
+             if at - timedelta(days=BACK_DAYS) <= t <= at - timedelta(hours=20) and same_event(sub, names, text, title)]
     return min(found) if found else None

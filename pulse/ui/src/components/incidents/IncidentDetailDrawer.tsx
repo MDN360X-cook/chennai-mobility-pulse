@@ -446,6 +446,15 @@ export const IncidentDetailDrawer: React.FC<IncidentDetailDrawerProps> = ({ inci
             <div className="p-4 lg:p-5 bg-[#F3F5F8] border border-[#DDE2E8] rounded-sm space-y-2 text-sm">
               <span className="text-sm font-bold text-[#14181F]">Why this status</span>
               <p className="text-[#14181F]">{incident.verifyReason || 'Checking other sources…'}</p>
+              {incident.trustParts.length > 0 && (
+                <p className="text-xs text-[#5A6472] flex flex-wrap gap-x-3 gap-y-1">
+                  {incident.trustParts.map((t) => (
+                    <span key={t.name} title={t.note || undefined}>
+                      {t.name}: <strong className={t.state === 'confirmed' ? 'text-[#0F8F47]' : t.state === 'disputed' ? 'text-[#C77700]' : 'text-[#14181F]'}>{t.state}</strong>
+                    </span>
+                  ))}
+                </p>
+              )}
               <p className="text-xs text-[#5A6472]">
                 {incident.relatedReportCount} report{incident.relatedReportCount === 1 ? '' : 's'} from {incident.authorCount} author{incident.authorCount === 1 ? '' : 's'}.
               </p>
