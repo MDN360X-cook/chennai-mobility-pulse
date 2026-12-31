@@ -104,7 +104,11 @@ assert "nothing to undo" in refused(a.api_undo_take_out, t["taken"], a.UndoSplit
 # 1. moved to another incident, from the list of nearby ones; and set aside
 other = make("road_closed", "Tiruvallur", at(D1, 12), at(D1, 12), summary="Road blocked"); z = post("Residents block road at Tiruvallur, demand subway - The Hindu", at(D1, 12)); hold(other, z, status="ongoing"); p.recount(con, other); p.rescore(con, other); days.update_incident(con, other); con.commit()
 assert other in [q["id"] for q in a.api_nearby(i)["nearby"]]
-t = out(i, y, "move", to=other); assert held(other) == {y, z} and held(i) == {x} and row(other)["n_reports"] == 2 and row(other)["last_seen"] == at(D1, 13)
+con.execute("UPDATE incident_days SET severity=41, severity_band='Medium' WHERE incident_id=? AND date=?", (other, final[1])); con.commit()
+level = lambda j, d: tuple(con.execute("SELECT severity, severity_band FROM incident_days WHERE incident_id=? AND date=?", (j, d)).fetchone())
+t = out(i, y, "move", to=other); assert level(other, final[1]) == (41, "Medium")                # a closed date keeps its level when a report moves in
+import severity; assert level(i, final[0])[0] == severity.work_out(con, dict(row(i)), p._until(final[0]).isoformat())["score"]      # and the other one counts only what was known by then
+assert held(other) == {y, z} and held(i) == {x} and row(other)["n_reports"] == 2 and row(other)["last_seen"] == at(D1, 13)
 a.api_undo_take_out(t["taken"], a.UndoSplit(actor="Asha")); assert held(other) == {z} and held(i) == {x, y} and row(other)["last_seen"] == at(D1, 12)
 t = out(i, y, "not_mobility", reason="an advert"); k = con.execute("SELECT * FROM kept_posts WHERE source_id=?", (y,)).fetchone()
 assert t["went_to"] is None and k["state"] == "Set aside" and "Asha" in k["why"] and held(i) == {x} and split.set_aside(con, "news", y)

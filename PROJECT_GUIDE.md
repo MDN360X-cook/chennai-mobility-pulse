@@ -84,7 +84,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 - **One event, one incident:** later news of the same crash and comments under a video join the incident they are about.
 - **Verification:** claim-by-claim checks, evidence must be from around the time of the report, copies and reposts never count as extra evidence, every item has its time and a link where the source has one, five statuses.
 - **Severity:** the original formula (drives map colours) plus a new evidence-based assessment with six category engines and a separate confidence score.
-- **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 33 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
+- **Categories:** 4 main categories (Road, Bus, Metro, Suburban train) with 34 subcategories, and Uncategorised for what fits nowhere, one shared filter with counts on every page.
 - **Lines and routes:** a bus, metro or suburban problem can belong to a stop, a line, a route or the whole network. A problem without one place gets no pin.
 - **Daily records:** a date bar on every page; each date runs from 6 AM to 6 AM, is published the next morning at 9 AM and changes later only with a trace.
 - **Upcoming:** announced closures and cancellations, kept apart from incidents until a report of the day confirms them.
@@ -106,7 +106,7 @@ Public posts about Chennai traffic and transport are collected from many sources
 | Web routes | 52 (pages and API) |
 | Database tables | 21 |
 | Known places | 142 |
-| Problem categories | 4 main, 33 subcategories |
+| Problem categories | 4 main, 34 subcategories |
 | Verification statuses | 5 |
 | Tests | 30 test scripts |
 
@@ -120,11 +120,11 @@ The short version for a jury: *a post is not a fact.* The system **reads** posts
 
 What it handles:
 - **Languages:** English, Tamil and **Tanglish** (Tamil written in English letters, e.g. "Velachery la thanni nikkudhu").
-- **Four main categories with 33 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
+- **Four main categories with 34 subcategories** (`taxonomy.py`): Road (jams, accidents, potholes, waterlogging, closures, road works, signals and more), MTC Bus, Metro and Suburban Train. The 11 older names are kept in `incidents.category` as the closest match, for internal rules only.
 - **Two kinds of issue:** an `incident` happens now or on given dates; a `service_issue` is a continuing complaint such as too few buses. It is labelled "Service complaint" and is listed on the days it was reported (section B2b).
 - **Five verification statuses:** `agency_confirmed`, `corroborated`, `unverified`, `conflicting`, `rejected`.
 
-### All 33 subcategories
+### All 34 subcategories
 | Main category | ID | Name | Base severity | Goes to |
 |---|---|---|---|---|
 | Bus | `bus_delay` | Delay / not arriving | 15 | MTC |
@@ -155,6 +155,7 @@ What it handles:
 | Road | `pothole` | Pothole / road damage | 15 | GCC |
 | Road | `waterlogging` | Waterlogging | 30 | GCC |
 | Road | `road_closed` | Road or flyover closed | 40 | GCTP |
+| Road | `road_blockade` | Road blocked by a protest | 40 | GCTP |
 | Road | `road_work` | Road work / metro work diversion | 40 | GCTP |
 | Road | `signal_not_working` | Signal not working | 25 | GCTP |
 | Road | `obstruction` | Fallen tree or obstruction | 40 | GCTP |
@@ -281,7 +282,7 @@ chennai-mobility-pulse\
     import_reclaim.py    monthly refresh of those files
     reading.py           what is added to a post before the AI reads it, and the checks on its answer (B9, NEW_READING=1)
     categories.py        categories and keywords in the database: staff changes, undo, test, apply, keyword searches
-    taxonomy.py          the default 4 main categories and 33 subcategories, with labels, severity, authority and icons
+    taxonomy.py          the default 4 main categories and 34 subcategories, with labels, severity, authority and icons
     story.py             are two reports about the same crash? which video does a comment belong to?
     transit.py           bus routes, metro and suburban lines and stations; what two reports must share
     dates.py             dates in English and Tamil text, counted from the posting day
@@ -774,7 +775,7 @@ _Chennai Mobility Pulse - API + live map._
 | 491 | `sources_read(con)` | How each source's latest fetch went: [{name, state, at}]. Empty when no fetch has recorded it yet, which is not the same as failed. |
 | 501 | `api_transit()` `GET /api/transit` | The metro and suburban lines with their stations and shapes (OpenStreetMap), for the map highlight and the report form. |
 | 507 | `api_boundary()` `GET /api/boundary` | The Chennai Metropolitan Area, from data/cma_boundary.geojson: the same shape that decides which reports are accepted. |
-| 512 | `api_taxonomy()` `GET /api/taxonomy` | The 4 main categories and 33 subcategories with labels, severity, authority and icons. |
+| 512 | `api_taxonomy()` `GET /api/taxonomy` | The 4 main categories and 34 subcategories with labels, severity, authority and icons. |
 | 516 | `_subs(text)` | 'waterlogging,metro_delay' -> the list to keep, or None for no filter. |
 | 521 | `api_localities(days, feed, subs, date)` `GET /api/analytics/localities` |  |
 | 526 | `api_trend_series(days, feed, subs, date)` `GET /api/analytics/trends` |  |
@@ -1267,7 +1268,7 @@ _Are two reports about the same accident? News of one crash keeps coming for a d
 
 ### `taxonomy.py`  (242 lines)
 
-_The one list of problem types: 4 main categories and 33 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI_
+_The one list of problem types: 4 main categories and 34 subcategories. Everything else (AI prompt, keyword rules, severity, routing, UI_
 
 | Line | Function | What it does |
 |---|---|---|
@@ -1338,7 +1339,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_reports.py` | Typed reports are citizens' words, never confirm each other, limits |
 | `test_closures.py` | Closures stay open, end dates, last-fetch time |
 | `test_live_traffic.py` | TomTom is never stored; the clean-up; YouTube's 30 days |
-| `test_taxonomy.py` | The 33 subcategories, the sorting rules, headline tests |
+| `test_taxonomy.py` | The 34 subcategories, the sorting rules, headline tests |
 | `test_transit.py` | Lines, routes, dates, service complaints, merging, the form |
 | `test_events.py` | One crash told for days stays one incident, comments follow their video, mixed-up AI answers, a fetch that must count as done |
 | `test_days.py` | Daily records, closing, late reports, catch-up with a fake clock, Sync now |
@@ -1422,7 +1423,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
 
-### Part B10b: one wrong report taken out of an incident, 31 Dec 2026 (on; stored incidents not changed)
+### Part B10b: one wrong report taken out of an incident, 31 Dec 2026 (on; four stored reports moved after approval)
 
 Real case: #372 "Waterlogging at Tiruvallur" held a second report about a road blockade (`சாலை மறியல்`) that the AI had read as a diversion.
 
@@ -1432,9 +1433,10 @@ Real case: #372 "Waterlogging at Tiruvallur" held a second report about a road b
 - **Undo** puts it back. Both steps are in the review history and the timeline. The panel follows the incident to a date it still belongs to.
 - **Never joined again:** the pair is kept in `different_events` by the reports' own keys, and joins, repairs and re-reads respect it. `benchmark/real_eval.py` prints how many such pairs are saved and which are joined again. The pairs do not change the scores of the 185 checked posts.
 - **"Doesn't support this"** (`not_support`): an outside item is not used for that incident again, and the level is counted again without AI. Rain-only news no longer supports a sewage report.
-- **Reading:** `மறியல்` is a blockade, `போராட்டம்` a protest, `கழிவு நீர்` sewage. Only the road and the demand are recorded, never the people. A blockade is filed under "Road or flyover closed" until its own subcategory is decided (`taxonomy.BLOCKADE`).
+- **Reading:** `மறியல்` is a blockade, `போராட்டம்` a protest, `கழிவு நீர்` sewage. Only the road and the demand are recorded, never the people. A blockade has its own subcategory, "Road blocked by a protest" (`road_blockade`, Traffic Police, base severity 40), approved on 31 Dec.
 - **Joining:** a blockade and a waterlogging or sewage report are different events, also in the same town on the same day.
 - `repair_duplicates.py` (dry run) now ends with "Reports that may be in the wrong incident". It is a list to check by hand, and some lines are false alarms.
+- **Stored data:** after approval, the blockade report left #372 as its own incident, two metro project items left #337 for Set aside, and one AC-train report moved from #331 to #351. #394 and #335 mix several railway notices and wait for a decision.
 - New tables: `taken_out`, `different_events`, `not_support`. Tests: `test_split.py` is new.
 
 ### Part B4: severity, priority and who should act, 31 Dec 2026 (on; stored severity worked out again)

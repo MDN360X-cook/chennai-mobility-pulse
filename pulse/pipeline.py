@@ -35,7 +35,7 @@ CATEGORIES = tx.OLD                                       # the 11 names used be
 _ROAD_HITS = {"bus_delay", "bus_route_change", "bus_overcrowding", "bus_low_frequency"}
 CAUSES = {"waterlogging": _ROAD_HITS | {"congestion", "road_closed", "bus_breakdown", "suburban_delay", "suburban_cancelled", "suburban_signal_fault", "metro_station"},
           "congestion": _ROAD_HITS,
-          **{k: _ROAD_HITS | {"congestion"} for k in ("road_closed", "road_work", "signal_not_working", "pothole", "illegal_parking")},
+          **{k: _ROAD_HITS | {"congestion"} for k in ("road_closed", "road_blockade", "road_work", "signal_not_working", "pothole", "illegal_parking")},
           **{k: _ROAD_HITS | {"congestion", "road_closed"} for k in ("accident", "obstruction")},
           "bus_accident": {"congestion", "road_closed"}, "bus_breakdown": {"congestion", "road_closed"},
           "suburban_cancelled": {"bus_overcrowding", "metro_overcrowding"}, "suburban_line_block": {"bus_overcrowding", "metro_overcrowding"},
@@ -497,7 +497,7 @@ Water: "thanni nikkudhu/thengi irukku/theengi irukku"=water standing, "vellam"=f
 Road: "kuzhi"/"gundu kuzhi"/"pallam"=pothole, "plot hole"/"pot hole"/"plothole"=a common misspelling of pothole, "road mosama irukku"/"road nalla illa"/"road suthama nalla illa"=the road is in very
 bad condition (pothole), "kedakku"=lying around, "udanju"=broken, "adaichuttaanga/moodiduchu"=closed, "vazhi illa"=no way
 through, "maram vizhundhuduchu"=a tree fell, "paalam"=bridge, "diversion la anuppuraanga"=being diverted.
-Protest: "சாலை மறியல்"/"மறியல்"/"road roko"=people block the road on purpose, NOT a diversion or road work (road_closed; road_blocked true; summary "Road blocked by a protest";
+Protest: "சாலை மறியல்"/"மறியல்"/"road roko"=people block the road on purpose, NOT a diversion, a closure or road work (road_blockade; road_blocked true; summary "Road blocked by a protest";
 cause: only what is demanded, "Residents demand a subway", null when not stated; never name the people, party or group taking part). "போராட்டம்"=protest (no road
 problem unless a road or service is blocked). "கழிவு நீர்"/"கழிவுநீர்"=sewage, NOT rain water.
 Accident: "mothiduchu/mothi"=collided, "vizhundhutaanga"=people fell, "adi pattuduchu"=got hurt, "ambulance vandhuruku"=ambulance came.

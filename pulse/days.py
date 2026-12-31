@@ -38,6 +38,8 @@ def init(con):
     CREATE TABLE IF NOT EXISTS day_log(
         id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, incident_id INTEGER, at TEXT, what TEXT, note TEXT);
     """)
+    if "action_id" not in [r[1] for r in con.execute("PRAGMA table_info(day_log)")]:
+        con.execute("ALTER TABLE day_log ADD COLUMN action_id INTEGER")        # the reviewer's action a correction answers, so that each is applied once
     if "published_at" not in [r[1] for r in con.execute("PRAGMA table_info(day_records)")]:
         con.execute("ALTER TABLE day_records ADD COLUMN published_at TEXT")
 
@@ -184,8 +186,8 @@ def still_in_force(con, on=None):
                     "last_reported": last.isoformat(), "title": re.split(r"\n| - (?=[^-]{2,40}$)", (src["text"] or "").strip())[0][:160], "url": src["url"] if (src["url"] or "").startswith("http") else None})
     return sorted(out, key=lambda x: (x["valid_till"] or "9", x["id"]))
 
-def _log(con, d, inc_id, what, note):
-    con.execute("INSERT INTO day_log(date, incident_id, at, what, note) VALUES(?,?,?,?,?)", (d, inc_id, p.now_iso(), what, note))
+def _log(con, d, inc_id, what, note, action_id=None):
+    con.execute("INSERT INTO day_log(date, incident_id, at, what, note, action_id) VALUES(?,?,?,?,?,?)", (d, inc_id, p.now_iso(), what, note, action_id))
 
 def _put(con, inc_id, d, row, added_at=None):
     cols = list(row)
@@ -193,8 +195,19 @@ def _put(con, inc_id, d, row, added_at=None):
                 (inc_id, d, *row.values(), added_at))
 
 def _reviewed_after(con, inc_id, closed_at):
-    return con.execute("SELECT actor, action, details, at FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
+    return con.execute("SELECT id, actor, action, details, at FROM review_actions WHERE incident_id=? AND at > ? AND (actor != 'System' OR action='merge') ORDER BY id DESC LIMIT 1",
                        (inc_id, closed_at or "")).fetchone()
+
+def _severity_then(con, inc, d, old, split):
+    """The severity of a closed date after a split: from what was reported by then, not from what came later. A report that moved in is like one
+    that arrived late: the date keeps the level it was closed with."""
+    import action, severity
+    if split.get("mode") == "move" and split.get("went_to") == inc["id"] and old["sub_category"] == inc["sub_category"]:
+        return {k: old[k] for k in ("severity", "severity_band")}
+    if action.level(con, inc["id"]):                      # an official set it
+        return {}
+    score = severity.work_out(con, inc, p._until(d).isoformat())["score"]
+    return {"severity": score, "severity_band": p.band(score)}
 
 def update_incident(con, inc_id, today=None):
     """Bring one incident's rows up to date. Open dates simply follow the incident. In a final date only two things can happen, and both leave
@@ -218,16 +231,18 @@ def update_incident(con, inc_id, today=None):
             continue
         act = _reviewed_after(con, inc_id, final[d])
         said = act and {"split": "a report was taken out or moved here", "undo_split": "a report was put back", "not_support": "outside evidence did not support it"}.get(act["action"])
-        if said and old and not con.execute("SELECT 1 FROM day_log WHERE date=? AND incident_id=? AND what='correction' AND at >= ? AND note LIKE ?",
-                                            (d, inc_id, act["at"], f"{act['actor']}: {said}%")).fetchone():
+        if said and old and not con.execute("SELECT 1 FROM day_log WHERE date=? AND incident_id=? AND what='correction' AND (action_id=? OR action_id IS NULL AND at > ? AND note LIKE ?)",
+                                            (d, inc_id, act["id"], act["at"], f"{act['actor']}: {said}%")).fetchone():
             # a reviewer took a report out or put it back: this date is worked out again, once, and the log says so
+            if new:
+                new.update(_severity_then(con, inc, d, old, json.loads(act["details"] or "{}")))
             if new is None:
                 con.execute("DELETE FROM incident_days WHERE incident_id=? AND date=?", (inc_id, d))
             elif any(old[k] != v for k, v in new.items()):
                 _put(con, inc_id, d, new, old["added_at"])
             else:
                 continue
-            _log(con, d, inc_id, "correction", f"{act['actor']}: {said}" + ("" if new else "; nothing else was reported that day"))
+            _log(con, d, inc_id, "correction", f"{act['actor']}: {said}" + ("" if new else "; nothing else was reported that day"), act["id"])
         elif old is None and new:
             _put(con, inc_id, d, new, p.now_iso())
             _log(con, d, inc_id, "added_later", f"{tx.label(new['sub_category'])}, {new['place']}")

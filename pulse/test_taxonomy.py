@@ -1,8 +1,8 @@
 """The one list of categories, the classification rules, merging, "Related" links and reclassifying. No network, no real AI."""
 import collections, os, sys, tempfile
 import pipeline as p, taxonomy as tx
-assert len(tx.SUBS) == 34 and [m["id"] for m in tx.mains()] == ["general", "mtc_bus", "metro", "suburban", "uncategorised"]
-assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 10, "uncategorised": 1}
+assert len(tx.SUBS) == 35 and [m["id"] for m in tx.mains()] == ["general", "mtc_bus", "metro", "suburban", "uncategorised"]
+assert collections.Counter(s["main"] for s in tx.SUBS.values()) == {"mtc_bus": 8, "metro": 7, "suburban": 8, "general": 11, "uncategorised": 1}
 import assess
 for s in tx.SUBS.values():
     assert s["label"] and s["label_ta"] and p.TAMIL_RE.search(s["label_ta"]) and s["group"] in assess.WEIGHTS and s["icon"] in tx.ICONS and s["old"] in tx.OLD and s["severity"] > 0, s
@@ -54,6 +54,7 @@ assert tx.classify("Nice sunset at the beach") == (None, False)
 
 # the same rules correct the AI's choice
 S = tx.settle
+assert S("road_work", "திருவள்ளூர் டு திருத்தணி சாலை மறியல்") == ("road_blockade", None) and S("road_closed", "Adyar flyover closed") == ("road_closed", None)
 assert S("metro_stopped", "Adyar flyover closed for metro work") == ("road_closed", None)
 assert S("metro_stopped", "Metro services stopped, metro work at Adyar") == ("metro_stopped", None)
 assert S("bus_accident", "Omni bus accident at Koyambedu") == ("accident", None) and S("accident", "MTC bus accident") == ("bus_accident", None)
@@ -127,5 +128,5 @@ rows = app.incident_rows(con)
 assert tt not in [r["id"] for r in rows] and one in [r["id"] for r in rows]
 assert any(l["role"] == "cause" for r in rows if r["id"] == b["id"] for l in r["related"])
 body = app.api_taxonomy()
-assert sum(len(m["subs"]) for m in body["mains"]) == 34
-print("taxonomy: 33 subcategories and Uncategorised, rules, merging, related links, reclassifying OK")
+assert sum(len(m["subs"]) for m in body["mains"]) == 35
+print("taxonomy: 34 subcategories and Uncategorised, rules, merging, related links, reclassifying OK")
