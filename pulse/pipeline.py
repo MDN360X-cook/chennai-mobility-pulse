@@ -2347,6 +2347,7 @@ def run_forever(stop=None):
                 last_reverify = time.time(); reverify_pending(con); con.commit()
         except Exception as e:
             log.exception("worker error: %s", e); n = 0
+            con.rollback()                               # else the unfinished transaction stays open and every later write fails as "locked"
         time.sleep(1 if n else 5)
 
 if __name__ == "__main__":

@@ -1323,6 +1323,7 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 | `test_pipeline.py` | Offline checks without network or keys: language detection, normalising AI output, filters and misspellings, place matching, and other pipeline rules (a script of assertions) |
 | `test_arctic.py` | Arctic Shift collector (offline) |
 | `test_llm_order.py` | Model order and fallback |
+| `test_worker.py` | The worker goes on after "database is locked" |
 | `test_nlp_upgrade.py` | Abishek's language tools and each correction: language, minutes ago, category rules, place beside "near", MKB Nagar, Tanglish spellings, tester page |
 | `test_notices.py` | Official notice or reported problem, who ordered it, dates, alternatives, links to effects, an official's change |
 | `test_split.py` | One wrong report taken out (separate, move, set aside), undo, never joined again, support refused, blockade words, day lists |
@@ -1427,6 +1428,10 @@ Run with the project's Python (`..\venv\Scripts\python.exe`):
 ## 23. Change history
 
 Newest first. The short codes are git commits; `git show <code>` prints the exact change. Section 23.13 lists every commit.
+
+### The worker stayed stuck on "database is locked", 2 Jan 2027
+
+When a collector held the database for longer than the worker's 30 seconds of waiting, the worker kept its unfinished transaction open. Every later write then failed at once, until the server was restarted. It happened on 1 January at about 11:31 PM: posts were collected but not read. The worker now undoes the unfinished transaction after an error and tries again (`run_forever` in `pipeline.py`, `test_worker.py`).
 
 ### Part N1: Abishek's language tools, 31 Dec 2026 (on for new posts; no stored data changed)
 
