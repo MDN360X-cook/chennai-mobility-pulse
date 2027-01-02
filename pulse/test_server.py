@@ -44,7 +44,7 @@ try:
     for _ in range(80):
         try: got = call("/healthz"); break
         except OSError: time.sleep(0.5)
-    assert got[0] == 200 and got[1]["ok"] and got[1]["worker"] and got[1]["last_fetch"] is None, got
+    assert got[0] == 200 and got[1]["ok"] and got[1]["worker"] and got[1]["last_fetch"] is None and got[1]["stuck"] is None, got
     # every endpoint that changes data asks for a key, except the two report forms; a new endpoint is found here by itself
     spec, seen = call("/openapi.json")[1], []
     for path, ops in spec["paths"].items():

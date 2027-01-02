@@ -64,20 +64,20 @@ def shutdown():
 
 @app.get("/healthz")
 def healthz():
-    """For a server's health check: 200 while the database answers and the analysis worker runs, else 503."""
+    """For a server's health check: 200 while the database answers and the analysis worker runs and reads, else 503."""
     try:
         con = pipeline.db()
         try:
             con.execute("SELECT 1 FROM incidents LIMIT 1").fetchone()
-            done = pipeline.last_success(con)
+            done, stuck = pipeline.last_success(con), pipeline.stuck(con)
         finally:
             con.close()
         database = True
     except sqlite3.Error:
-        database, done = False, 0
+        database, done, stuck = False, 0, None
     worker = pipeline.DEMO or bool(getattr(app.state, "worker", None) and app.state.worker.is_alive())
-    ok = database and worker
-    return JSONResponse({"ok": ok, "database": database, "worker": worker, "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None},
+    ok = database and worker and not stuck
+    return JSONResponse({"ok": ok, "database": database, "worker": worker, "stuck": stuck, "last_fetch": datetime.fromtimestamp(done, timezone.utc).isoformat(timespec="seconds") if done else None},
                         status_code=200 if ok else 503)
 
 def _date(text):
@@ -1136,7 +1136,7 @@ def api_location(inc_id: int):
 @app.get("/api/days")
 def api_days():
     """Every Chennai date from the first record to today, each with its state, totals and sources."""
-    return _with_db(lambda c: {**days.cycle(c), "days": days.listing(c, JOB_NAMES)})
+    return _with_db(lambda c: {**days.cycle(c), "stuck": pipeline.stuck(c), "days": days.listing(c, JOB_NAMES)})
 
 @app.get("/api/days/{date}")
 def api_day(date: str):

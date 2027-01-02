@@ -2318,6 +2318,35 @@ def reverify_due(con, last_reverify, now):
     done = last_fetch(con)
     return done > last_reverify and now - done > 600
 
+def awake():
+    """Seconds this computer has been awake. A laptop that slept for hours must not look like a worker that stopped."""
+    if os.name == "nt":
+        import ctypes
+        t = ctypes.c_ulonglong()
+        if ctypes.windll.kernel32.QueryUnbiasedInterruptTime(ctypes.byref(t)):
+            return t.value / 1e7
+    return time.monotonic()                              # on Linux this clock also stands still during sleep
+
+STUCK_MINUTES = 30
+_work = {"moved": awake(), "left": 0, "error": ""}         # when reading last moved on, how many posts were ready then, the last error
+
+def _ready(con):
+    return con.execute("SELECT COUNT(*) FROM raw_posts WHERE processed=0 AND (next_try IS NULL OR next_try <= ?)", (now_iso(),)).fetchone()[0]
+
+def _moved(con):
+    """Called after every round without an error. Nothing ready, fewer posts ready, or a wait for the free AI limit: all is well."""
+    left = _ready(con)
+    if not left or left < _work["left"] or time.time() < _ai["until"]:
+        _work.update(moved=awake(), error="")
+    _work["left"] = left
+
+def stuck(con):
+    """Posts are ready, but none was read for half an hour, whatever the cause: {"waiting", "minutes", "error"}. Else None."""
+    minutes = int((awake() - _work["moved"]) // 60)
+    if DEMO or minutes < STUCK_MINUTES or not (left := _ready(con)):
+        return None
+    return {"waiting": left, "minutes": minutes, "error": _work["error"]}
+
 def run_forever(stop=None):
     con = db()
     if (done := reclassify(con)):
@@ -2345,8 +2374,9 @@ def run_forever(stop=None):
                 n = same.settle(con) or details.run(con)
             if reverify_due(con, last_reverify, time.time()):
                 last_reverify = time.time(); reverify_pending(con); con.commit()
+            _moved(con)
         except Exception as e:
-            log.exception("worker error: %s", e); n = 0
+            log.exception("worker error: %s", e); n = 0; _work["error"] = type(e).__name__
             con.rollback()                               # else the unfinished transaction stays open and every later write fails as "locked"
         time.sleep(1 if n else 5)
 

@@ -40,6 +40,7 @@ process on the same database refuses to start.
 
 ## Health and backups
 - `GET /healthz` answers 200 while the database and the analysis worker run, else 503. Docker checks it every minute.
+  It also answers 503, with `stuck`, when posts are ready but none was read for 30 minutes: restart the server then. A wait for the free AI limit does not count.
 - Once a day the database is copied to `/data/backups/daily_YYYY-MM-DD.db`. The newest 7 are kept; copies with other names are never deleted.
   They are on the same disk, so also copy that folder elsewhere.
 - To restore: stop the container, delete `/data/pulse.db-wal` and `/data/pulse.db-shm`, replace `/data/pulse.db` with a backup, start again.

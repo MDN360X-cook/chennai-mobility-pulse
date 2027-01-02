@@ -42,6 +42,8 @@ export interface Cycle {
   /** the publish hour has passed and the morning fetch is not done */
   late: boolean;
   waiting: number;
+  /** posts are ready but none was read for half an hour; not set while they wait for the free AI limit */
+  stuck?: { waiting: number; minutes: number; error: string } | null;
 }
 
 interface Day {

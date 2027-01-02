@@ -1433,6 +1433,8 @@ Newest first. The short codes are git commits; `git show <code>` prints the exac
 
 When a collector held the database for longer than the worker's 30 seconds of waiting, the worker kept its unfinished transaction open. Every later write then failed at once, until the server was restarted. It happened on 1 January at about 11:31 PM: posts were collected but not read. The worker now undoes the unfinished transaction after an error and tries again (`run_forever` in `pipeline.py`, `test_worker.py`).
 
+**Warning, added the same day.** For 12 hours the page and `/healthz` said that all was well. Now, when posts are ready but none was read for 30 minutes, the date bar says in red "Reading has stopped: N posts waiting, none read for M minutes. Restart the server.", and `/healthz` answers 503 with `stuck`. It covers any cause. A wait for the free AI limit, posts that are planned for a later try, and hours in which the laptop slept do not count (`stuck`, `awake` in `pipeline.py`). The server cannot warn when it is switched off.
+
 ### Part N1: Abishek's language tools, 31 Dec 2026 (on for new posts; no stored data changed)
 
 Abishek's work was on the branch `combined`. Single parts were taken and corrected; the branch was not merged.
@@ -1548,7 +1550,16 @@ Real case: #372 "Waterlogging at Tiruvallur" held a second report about a road b
 - "Uncategorised" has its own question mark logo. It used the accident logo before.
 - Problems of the whole network, and of a road with no known stretch, still have no pin: the map counts them in its corner note.
 
-### 23.00000000 Part B9: better reading, 31 Dec 2026 (built, not measured, switched off)
+### 23.00000000 Part B9: better reading, 31 Dec 2026 (built, measured on 1 Jan 2027, switched off)
+
+**Result on the real test set (old reading -> B9, in %):**
+
+| | Kept | Shown anywhere | Wrongly kept (posts) | Category | Place | Date | Joined |
+|---|---|---|---|---|---|---|---|
+| Open part | 71 -> 70 | 92 -> 95 | 5 -> 1 | 100 -> 96 | 93 -> 94 | 96 -> 97 | 62 -> 63 |
+| Hidden part | 58 -> 61 | 79 -> 73 | 1 -> 3 | 100 -> 95 | 100 -> 90 | not noted here | 67 -> 50 |
+
+It is better on the open part, but worse on the hidden part in place, category and joining. So it stays off (`NEW_READING=0`).
 
 The code is in `reading.py` and is used only with `NEW_READING=1`. It is **off**: no accuracy is claimed until it has read the 185 checked posts. The first run needs about 40 AI requests, which would have been taken from the 6 AM fetch.
 

@@ -109,6 +109,7 @@ export const DateBar: React.FC = () => {
         {cycle?.preparing && date === cycle.published && <strong className="text-[#14181F] font-semibold"> · {next(cycle)}</strong>}
         {read.length > 0 && ` · ${read.length} source${read.length === 1 ? '' : 's'} read`}
         {failed.length > 0 && <span className="text-[#C77700]"> · Could not be read: {failed.join(', ')}</span>}
+        {cycle?.stuck && <strong role="alert" className="text-[#D12B1F] font-semibold"> · Reading has stopped: {cycle.stuck.waiting} post{cycle.stuck.waiting === 1 ? '' : 's'} waiting, none read for {cycle.stuck.minutes < 120 ? `${cycle.stuck.minutes} minutes` : `${Math.floor(cycle.stuck.minutes / 60)} hours`}. Restart the server.</strong>}
       </span>
     </div>
   );
